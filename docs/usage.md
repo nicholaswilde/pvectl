@@ -20,7 +20,7 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | Command | Description | Example |
 | :--- | :--- | :--- |
 | `ls` | List nodes, LXCs, and VMs | `pvectl ls --type lxc --status running` |
-| `exec` | Execute commands on one or more guests (`--running` for single-target or fan-out, `--fuzzy` for single-target, `--stream`, `--stdin`) | `pvectl exec --running --fuzzy home_assistant -- uptime` |
+| `exec` | Execute commands or local scripts on one or more guests (`--cwd`, `--env`, `--script`, `--running` for single-target or fan-out, `--fuzzy` for single-target, `--stream` with unbounded default timeout unless `-t`/`--timeout` is set, `--stdin`) | `pvectl exec --cwd /opt/app --env FOO=bar --stream home_assistant -- make build` |
 | `push` | Copy a local file into a guest (`--mode`/`--perms` octal permissions) | `pvectl push ./update.sh caddy:/usr/local/bin/update.sh` |
 | `pull` | Copy a file from a guest to the local machine | `pvectl pull caddy:/etc/webhook/hooks.json ./hooks.json` |
 | `ip` | Resolve primary IPv4/IPv6 address (`--running`, `--fuzzy`) | `pvectl ip caddy --ipv6` |

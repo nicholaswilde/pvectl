@@ -25,7 +25,9 @@ pub async fn run(cli: Cli, out: &mut dyn Write) -> Result<()> {
             let cfg = load_config(&overrides)?;
             match other {
                 Commands::Ls(args) => commands::ls::run(args, &cfg, out).await,
-                Commands::Exec(args) => commands::exec::run(args, &cfg, out).await,
+                Commands::Exec(args) => {
+                    commands::exec::run(args, &cfg, overrides.timeout_secs, out).await
+                }
                 Commands::Push(args) => commands::transfer::run_push(args, &cfg, out).await,
                 Commands::Pull(args) => commands::transfer::run_pull(args, &cfg, out).await,
                 Commands::Ip(args) => commands::ip::run(args, &cfg, out).await,

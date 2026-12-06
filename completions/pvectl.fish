@@ -72,6 +72,9 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand ls" -s t -l timeout -d 'Re
 complete -c pvectl -n "__fish_pvectl_using_subcommand ls" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ls" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l match -d 'Glob pattern matching guest hostname (e.g. \'web-*\')' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l cwd -d 'Working directory inside the guest before running the command' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l env -d 'Environment variable to set inside the guest (KEY=VAL, repeatable)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l script -d 'Local script file to execute on the guest(s)' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -s n -l node -d 'Filter or target a specific Proxmox node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -s o -l output -d 'Output format' -r -f -a "table\t''
@@ -82,7 +85,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -s t -l timeout -d '
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l all -d 'Execute across all discovered guests'
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l running -d 'Restrict target resolution or fan-out to running guests'
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l fuzzy -d 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l stream -d 'Stream stdout/stderr directly to the terminal (single-target only)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l stream -d 'Stream stdout/stderr directly to the terminal (single-target only; defaults timeout to 0 unless -t/--timeout is set)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l stdin -d 'Forward stdin to the remote command (single-target only)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -s h -l help -d 'Print help'

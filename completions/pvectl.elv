@@ -76,6 +76,9 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;exec'= {
             cand --match 'Glob pattern matching guest hostname (e.g. ''web-*'')'
+            cand --cwd 'Working directory inside the guest before running the command'
+            cand --env 'Environment variable to set inside the guest (KEY=VAL, repeatable)'
+            cand --script 'Local script file to execute on the guest(s)'
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
             cand -n 'Filter or target a specific Proxmox node'
@@ -88,7 +91,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --all 'Execute across all discovered guests'
             cand --running 'Restrict target resolution or fan-out to running guests'
             cand --fuzzy 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)'
-            cand --stream 'Stream stdout/stderr directly to the terminal (single-target only)'
+            cand --stream 'Stream stdout/stderr directly to the terminal (single-target only; defaults timeout to 0 unless -t/--timeout is set)'
             cand --stdin 'Forward stdin to the remote command (single-target only)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'

@@ -1394,6 +1394,9 @@ async fn test_run_ct_exec_and_wake() {
                 match_glob: None,
                 running: false,
                 fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: false,
                 stdin: false,
                 cmd: vec!["uptime".into()],
@@ -1407,6 +1410,9 @@ async fn test_run_ct_exec_and_wake() {
                 match_glob: Some("[bad".into()),
                 running: false,
                 fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: false,
                 stdin: false,
                 cmd: vec!["uptime".into()],
@@ -1420,6 +1426,9 @@ async fn test_run_ct_exec_and_wake() {
                 match_glob: Some("no-match-*".into()),
                 running: true,
                 fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: false,
                 stdin: false,
                 cmd: vec!["uptime".into()],
@@ -1433,6 +1442,9 @@ async fn test_run_ct_exec_and_wake() {
                 match_glob: None,
                 running: false,
                 fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: true,
                 stdin: false,
                 cmd: vec!["uptime".into()],
@@ -1446,6 +1458,9 @@ async fn test_run_ct_exec_and_wake() {
                 match_glob: Some("k3s-*".into()),
                 running: false,
                 fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: true,
                 stdin: false,
                 cmd: vec!["uptime".into()],
@@ -1459,6 +1474,9 @@ async fn test_run_ct_exec_and_wake() {
                 match_glob: None,
                 running: false,
                 fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: false,
                 stdin: true,
                 cmd: vec!["cat".into()],
@@ -1472,6 +1490,9 @@ async fn test_run_ct_exec_and_wake() {
                 match_glob: Some("k3s-*".into()),
                 running: false,
                 fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: false,
                 stdin: true,
                 cmd: vec!["cat".into()],
@@ -1485,6 +1506,9 @@ async fn test_run_ct_exec_and_wake() {
                 match_glob: None,
                 running: false,
                 fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: true,
                 stdin: false,
                 cmd: vec!["uptime".into()],
@@ -1512,6 +1536,9 @@ async fn test_run_ct_exec_and_wake() {
                     match_glob: None,
                     running: false,
                     fuzzy: false,
+                    cwd: None,
+                    env: vec![],
+                    script: None,
                     stream: false,
                     stdin: false,
                     cmd: vec!["uname".into(), "-a".into()],
@@ -1537,6 +1564,9 @@ async fn test_run_ct_exec_and_wake() {
                 match_glob: None,
                 running: false,
                 fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: true,
                 stdin: false,
                 cmd: vec!["uname".into(), "-a".into()],
@@ -1560,6 +1590,9 @@ async fn test_run_ct_exec_and_wake() {
                     match_glob: Some("k3s-*".into()),
                     running: true,
                     fuzzy: false,
+                    cwd: None,
+                    env: vec![],
+                    script: None,
                     stream: false,
                     stdin: false,
                     cmd: vec!["uname".into(), "-a".into()],
@@ -1618,6 +1651,9 @@ async fn test_run_ct_exec_and_wake() {
                 match_glob: None,
                 running: false,
                 fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: false,
                 stdin: false,
                 cmd: vec!["false".into()],
@@ -1641,6 +1677,9 @@ async fn test_run_ct_exec_and_wake() {
                 match_glob: None,
                 running: false,
                 fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: true,
                 stdin: false,
                 cmd: vec!["false".into()],
@@ -3885,6 +3924,9 @@ async fn test_exec_ip_running_fuzzy_and_cluster_status() {
                 match_glob: None,
                 running: false,
                 fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: false,
                 stdin: false,
                 cmd: vec!["hostname".into()],
@@ -3909,6 +3951,9 @@ async fn test_exec_ip_running_fuzzy_and_cluster_status() {
                 match_glob: None,
                 running: true,
                 fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: false,
                 stdin: false,
                 cmd: vec!["hostname".into()],
@@ -3933,6 +3978,9 @@ async fn test_exec_ip_running_fuzzy_and_cluster_status() {
                 match_glob: None,
                 running: false,
                 fuzzy: true,
+                cwd: None,
+                env: vec![],
+                script: None,
                 stream: false,
                 stdin: false,
                 cmd: vec!["uptime".into()],
@@ -4528,4 +4576,328 @@ async fn test_resolve_command() {
     .await
     .unwrap_err();
     assert!(matches!(err, PvectlError::AmbiguousTarget { .. }));
+}
+
+#[tokio::test]
+async fn test_exec_cwd_env_script_and_stream_timeout() {
+    let env_name = "PVECTL_TEST_EXEC_EXT_TOK";
+    unsafe { std::env::set_var(env_name, "user@pam!tok=secret") };
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 201, "name": "k3s-node1", "status": "running" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec"))
+        .and(wiremock::matchers::body_json(json!({
+            "command": [
+                "sh",
+                "-c",
+                "cd -- /opt/app && export FOO=bar MSG='hello world' && exec \"$@\"",
+                "pvectl",
+                "uname",
+                "-a"
+            ]
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": { "pid": 401 } })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec-status"))
+        .and(query_param("pid", "401"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "exited": 1, "exitcode": 0, "out-data": "cwd-env-ok\n", "err-data": "" }
+        })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            "[defaults]\noutput = \"plain\"\nconcurrency = 2\ntimeout_secs = 1\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"{env_name}\"\ninsecure = true\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    // 1. --cwd and repeatable --env wrap QEMU agent exec command
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Exec(ExecArgs {
+                target: Some("201".into()),
+                all: false,
+                match_glob: None,
+                running: false,
+                fuzzy: false,
+                cwd: Some("/opt/app".into()),
+                env: vec!["FOO=bar".into(), "MSG=hello world".into()],
+                script: None,
+                stream: false,
+                stdin: false,
+                cmd: vec!["uname".into(), "-a".into()],
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "cwd-env-ok\n");
+
+    // 2. --script sends sh -c wrapper with script body and positional arg
+    let script_path = dir.path().join("deploy.sh");
+    fs::write(&script_path, "#!/bin/sh\necho \"deploy:$1\"\n").unwrap();
+
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec"))
+        .and(wiremock::matchers::body_string_contains("deploy:$1"))
+        .and(wiremock::matchers::body_string_contains("chmod 0700"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": { "pid": 402 } })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec-status"))
+        .and(query_param("pid", "402"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "exited": 1, "exitcode": 0, "out-data": "deploy:arg1\n", "err-data": "" }
+        })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Exec(ExecArgs {
+                target: Some("201".into()),
+                all: false,
+                match_glob: None,
+                running: false,
+                fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: Some(script_path),
+                stream: false,
+                stdin: false,
+                cmd: vec!["arg1".into()],
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "deploy:arg1\n");
+
+    // 3. Invalid --env, empty --cwd, and missing --script fail with InvalidInput
+    for bad_args in [
+        ExecArgs {
+            target: Some("201".into()),
+            all: false,
+            match_glob: None,
+            running: false,
+            fuzzy: false,
+            cwd: None,
+            env: vec!["NO_EQUALS".into()],
+            script: None,
+            stream: false,
+            stdin: false,
+            cmd: vec!["true".into()],
+        },
+        ExecArgs {
+            target: Some("201".into()),
+            all: false,
+            match_glob: None,
+            running: false,
+            fuzzy: false,
+            cwd: Some("".into()),
+            env: vec![],
+            script: None,
+            stream: false,
+            stdin: false,
+            cmd: vec!["true".into()],
+        },
+        ExecArgs {
+            target: Some("201".into()),
+            all: false,
+            match_glob: None,
+            running: false,
+            fuzzy: false,
+            cwd: None,
+            env: vec![],
+            script: Some(dir.path().join("missing.sh")),
+            stream: false,
+            stdin: false,
+            cmd: vec![],
+        },
+    ] {
+        let mut out = Vec::new();
+        let err = pvectl::run(
+            sample_cli(Commands::Exec(bad_args), cfg_path.clone(), None, None),
+            &mut out,
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::InvalidInput(_)), "got: {err:?}");
+    }
+
+    // 4. --stream defaults timeout to 0 (unbounded) past config timeout_secs=1,
+    //    while explicit -t 1 enforces the 1s timeout.
+    let stream_srv = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&stream_srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 201, "name": "k3s-node1", "status": "running" }
+            ]
+        })))
+        .mount(&stream_srv)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": { "pid": 500 } })))
+        .mount(&stream_srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec-status"))
+        .and(query_param("pid", "500"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": { "exited": 0 } })))
+        .up_to_n_times(6)
+        .mount(&stream_srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec-status"))
+        .and(query_param("pid", "500"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "exited": 1, "exitcode": 0, "out-data": "stream-after-1s\n", "err-data": "" }
+        })))
+        .mount(&stream_srv)
+        .await;
+
+    let stream_cfg = dir.path().join("stream.toml");
+    fs::write(
+        &stream_cfg,
+        format!(
+            "[defaults]\noutput = \"table\"\nconcurrency = 2\ntimeout_secs = 1\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"{env_name}\"\ninsecure = true\n",
+            stream_srv.uri()
+        ),
+    )
+    .unwrap();
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Exec(ExecArgs {
+                target: Some("201".into()),
+                all: false,
+                match_glob: None,
+                running: false,
+                fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
+                stream: true,
+                stdin: false,
+                cmd: vec!["slow-build".into()],
+            }),
+            stream_cfg.clone(),
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "stream-after-1s\n");
+
+    let timeout_srv = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&timeout_srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 201, "name": "k3s-node1", "status": "running" }
+            ]
+        })))
+        .mount(&timeout_srv)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": { "pid": 501 } })))
+        .mount(&timeout_srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec-status"))
+        .and(query_param("pid", "501"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": { "exited": 0 } })))
+        .mount(&timeout_srv)
+        .await;
+
+    let timeout_cfg = dir.path().join("stream-timeout.toml");
+    fs::write(
+        &timeout_cfg,
+        format!(
+            "[defaults]\noutput = \"table\"\nconcurrency = 2\ntimeout_secs = 1\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"{env_name}\"\ninsecure = true\n",
+            timeout_srv.uri()
+        ),
+    )
+    .unwrap();
+
+    let mut cli_explicit = sample_cli(
+        Commands::Exec(ExecArgs {
+            target: Some("201".into()),
+            all: false,
+            match_glob: None,
+            running: false,
+            fuzzy: false,
+            cwd: None,
+            env: vec![],
+            script: None,
+            stream: true,
+            stdin: false,
+            cmd: vec!["slow-build".into()],
+        }),
+        timeout_cfg,
+        Some(OutputFormat::Table),
+        None,
+    );
+    cli_explicit.timeout = Some(1);
+    let mut out = Vec::new();
+    let err = pvectl::run(cli_explicit, &mut out).await.unwrap_err();
+    assert!(
+        matches!(err, PvectlError::Timeout { secs: 1, .. }),
+        "expected Timeout(1), got: {err:?}"
+    );
 }

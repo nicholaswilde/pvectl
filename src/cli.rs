@@ -182,7 +182,19 @@ pub struct ExecArgs {
     #[arg(long)]
     pub fuzzy: bool,
 
-    /// Stream stdout/stderr directly to the terminal (single-target only)
+    /// Working directory inside the guest before running the command
+    #[arg(long, value_name = "DIR")]
+    pub cwd: Option<String>,
+
+    /// Environment variable to set inside the guest (KEY=VAL, repeatable)
+    #[arg(long = "env", value_name = "KEY=VAL")]
+    pub env: Vec<String>,
+
+    /// Local script file to execute on the guest(s)
+    #[arg(long, value_name = "PATH")]
+    pub script: Option<PathBuf>,
+
+    /// Stream stdout/stderr directly to the terminal (single-target only; defaults timeout to 0 unless -t/--timeout is set)
     #[arg(long)]
     pub stream: bool,
 
@@ -190,8 +202,8 @@ pub struct ExecArgs {
     #[arg(long)]
     pub stdin: bool,
 
-    /// Command and arguments to execute inside guest(s)
-    #[arg(last = true, required = true)]
+    /// Command and arguments to execute inside guest(s) (or positional args when using --script)
+    #[arg(last = true, required_unless_present = "script")]
     pub cmd: Vec<String>,
 }
 
@@ -1847,5 +1859,99 @@ mod tests {
 
         assert!(Cli::try_parse_from(["pvectl", "resolve", "--type", "node", "pve04"]).is_err());
         assert!(Cli::try_parse_from(["pvectl", "resolve"]).is_err());
+    }
+
+    #[test]
+    fn test_parse_exec_cwd_env_script_and_stream_timeout() {
+        let with_cwd_env = Cli::try_parse_from([
+            "pvectl",
+            "exec",
+            "--cwd",
+            "/opt/app",
+            "--env",
+            "FOO=bar",
+            "--env",
+            "MSG=hello world, x=1",
+            "caddy",
+            "--",
+            "docker",
+            "compose",
+            "ps",
+        ])
+        .unwrap();
+        match with_cwd_env.command {
+            Commands::Exec(a) => {
+                assert_eq!(a.target.as_deref(), Some("caddy"));
+                assert_eq!(a.cwd.as_deref(), Some("/opt/app"));
+                assert_eq!(a.env, vec!["FOO=bar", "MSG=hello world, x=1"]);
+                assert_eq!(a.script, None);
+                assert_eq!(a.cmd, vec!["docker", "compose", "ps"]);
+            }
+            _ => panic!("expected exec"),
+        }
+
+        let script_only =
+            Cli::try_parse_from(["pvectl", "exec", "--script", "./deploy.sh", "caddy"]).unwrap();
+        match script_only.command {
+            Commands::Exec(a) => {
+                assert_eq!(a.target.as_deref(), Some("caddy"));
+                assert_eq!(
+                    a.script.as_deref(),
+                    Some(PathBuf::from("./deploy.sh").as_path())
+                );
+                assert!(a.cmd.is_empty());
+            }
+            _ => panic!("expected exec"),
+        }
+
+        let script_with_args = Cli::try_parse_from([
+            "pvectl",
+            "exec",
+            "--script",
+            "./deploy.sh",
+            "caddy",
+            "--",
+            "--dry-run",
+            "prod",
+        ])
+        .unwrap();
+        match script_with_args.command {
+            Commands::Exec(a) => {
+                assert_eq!(a.target.as_deref(), Some("caddy"));
+                assert_eq!(
+                    a.script.as_deref(),
+                    Some(PathBuf::from("./deploy.sh").as_path())
+                );
+                assert_eq!(a.cmd, vec!["--dry-run", "prod"]);
+            }
+            _ => panic!("expected exec"),
+        }
+
+        // Missing both --script and -- <cmd...> fails
+        assert!(Cli::try_parse_from(["pvectl", "exec", "caddy"]).is_err());
+
+        // --stream leaves cli.timeout == None unless -t/--timeout is explicitly given
+        let stream_default =
+            Cli::try_parse_from(["pvectl", "exec", "--stream", "caddy", "--", "uptime"]).unwrap();
+        assert_eq!(stream_default.timeout, None);
+
+        let stream_before = Cli::try_parse_from([
+            "pvectl", "-t", "60", "exec", "--stream", "caddy", "--", "uptime",
+        ])
+        .unwrap();
+        assert_eq!(stream_before.timeout, Some(60));
+
+        let stream_after = Cli::try_parse_from([
+            "pvectl",
+            "exec",
+            "--timeout",
+            "60",
+            "--stream",
+            "caddy",
+            "--",
+            "uptime",
+        ])
+        .unwrap();
+        assert_eq!(stream_after.timeout, Some(60));
     }
 }

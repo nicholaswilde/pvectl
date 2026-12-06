@@ -3314,3 +3314,111 @@ async fn cli_resolve_command() {
         .failure()
         .code(1);
 }
+
+#[tokio::test]
+async fn cli_mock_ssh_exec_cwd_env_script_and_stream_timeout() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 101, "name": "caddy", "status": "running" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg,
+        format!(
+            "[defaults]\noutput = \"plain\"\nconcurrency = 4\ntimeout_secs = 1\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\nssh_host = \"pve04\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_str = cfg.to_str().unwrap();
+    let mock_path = install_mock_ssh(dir.path());
+
+    // 1. --cwd + repeatable --env capture args
+    let args_capture = dir.path().join("ssh_args_cwd_env.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &args_capture)
+        .env("MOCK_SSH_STDOUT", "cwd-env-ok")
+        .args([
+            "--config", cfg_str, "exec", "--cwd", "/opt/app", "--env", "K1=v1", "--env", "K2=a b",
+            "caddy", "--", "ls", "-la",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("cwd-env-ok"));
+    let captured = fs::read_to_string(&args_capture).unwrap();
+    assert!(captured.contains("pct"));
+    assert!(captured.contains("101"));
+    assert!(captured.contains("sh"));
+    assert!(captured.contains("-c"));
+    assert!(captured.contains("cd -- /opt/app && export K1=v1 K2="));
+    assert!(captured.contains("a b"));
+
+    // 2. --script without `-- <cmd>`
+    let script_path = dir.path().join("run.sh");
+    fs::write(&script_path, "#!/bin/sh\necho script-ran\n").unwrap();
+    let script_capture = dir.path().join("ssh_args_script.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &script_capture)
+        .env("MOCK_SSH_STDOUT", "script-ok")
+        .args([
+            "--config",
+            cfg_str,
+            "exec",
+            "--script",
+            script_path.to_str().unwrap(),
+            "caddy",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("script-ok"));
+    let script_captured = fs::read_to_string(&script_capture).unwrap();
+    assert!(script_captured.contains("pct"));
+    assert!(script_captured.contains("echo script-ran"));
+
+    // 3. --stream defaults timeout to 0 (unbounded), bypassing config timeout_secs = 1
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .env("MOCK_SSH_SLEEP", "2")
+        .env("MOCK_SSH_STDOUT", "stream-unbounded-ok")
+        .args([
+            "--config", cfg_str, "exec", "--stream", "caddy", "--", "sleep", "2",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("stream-unbounded-ok"));
+
+    // 4. Explicit -t 1 with --stream enforces the 1s timeout
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .env("MOCK_SSH_SLEEP", "2")
+        .args([
+            "--config", cfg_str, "-t", "1", "exec", "--stream", "caddy", "--", "sleep", "2",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("timed out after 1s"));
+}

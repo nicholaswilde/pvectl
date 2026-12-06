@@ -61,6 +61,9 @@ _arguments "${_arguments_options[@]}" : \
 (exec)
 _arguments "${_arguments_options[@]}" : \
 '--match=[Glob pattern matching guest hostname (e.g. '\''web-*'\'')]:GLOB:_default' \
+'--cwd=[Working directory inside the guest before running the command]:DIR:_default' \
+'*--env=[Environment variable to set inside the guest (KEY=VAL, repeatable)]:KEY=VAL:_default' \
+'--script=[Local script file to execute on the guest(s)]:PATH:_files' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -73,14 +76,14 @@ _arguments "${_arguments_options[@]}" : \
 '--all[Execute across all discovered guests]' \
 '--running[Restrict target resolution or fan-out to running guests]' \
 '--fuzzy[Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)]' \
-'--stream[Stream stdout/stderr directly to the terminal (single-target only)]' \
+'--stream[Stream stdout/stderr directly to the terminal (single-target only; defaults timeout to 0 unless -t/--timeout is set)]' \
 '--stdin[Forward stdin to the remote command (single-target only)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
 '::target -- Guest hostname or VMID (omit when using --all or --match):_default' \
-'*::cmd -- Command and arguments to execute inside guest(s):_default' \
+'*::cmd -- Command and arguments to execute inside guest(s) (or positional args when using --script):_default' \
 && ret=0
 ;;
 (push)

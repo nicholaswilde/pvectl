@@ -1902,13 +1902,25 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__exec)
-            opts="-C -n -o -t -k -h --all --match --running --fuzzy --stream --stdin --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --all --match --running --fuzzy --cwd --env --script --stream --stdin --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
                 --match)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --cwd)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --env)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --script)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
