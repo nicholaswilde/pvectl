@@ -166,6 +166,8 @@ pub struct LogEntry {
 /// Storage entry returned by `/nodes/{node}/storage`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StorageEntry {
+    #[serde(default)]
+    pub node: String,
     pub storage: String,
     #[serde(rename = "type", default)]
     pub storage_type: Option<String>,
@@ -175,6 +177,56 @@ pub struct StorageEntry {
     pub active: Option<u8>,
     #[serde(default)]
     pub enabled: Option<u8>,
+    #[serde(default)]
+    pub used: Option<u64>,
+    #[serde(default)]
+    pub avail: Option<u64>,
+    #[serde(default)]
+    pub total: Option<u64>,
+    #[serde(default)]
+    pub used_fraction: Option<f64>,
+    #[serde(default)]
+    pub shared: Option<u8>,
+}
+
+impl StorageEntry {
+    /// Returns true when the storage pool is reported as active (`active == Some(1)`).
+    pub fn is_active(&self) -> bool {
+        self.active == Some(1)
+    }
+
+    /// Effective display status (`disabled`, `active`, `inactive`, or `unknown`).
+    pub fn display_status(&self) -> &'static str {
+        if self.enabled == Some(0) {
+            "disabled"
+        } else if self.active == Some(1) {
+            "active"
+        } else if self.active == Some(0) {
+            "inactive"
+        } else {
+            "unknown"
+        }
+    }
+
+    /// Returns true if `content` includes `target` (comma-separated, case-insensitive).
+    pub fn has_content(&self, target: &str) -> bool {
+        let needle = target.trim();
+        if needle.is_empty() {
+            return false;
+        }
+        self.content
+            .as_deref()
+            .map(|c| c.split(',').any(|p| p.trim().eq_ignore_ascii_case(needle)))
+            .unwrap_or(false)
+    }
+
+    /// Returns percentage used (0.0..=100.0) computed from `used`/`total` or `used_fraction`.
+    pub fn usage_percent(&self) -> Option<f64> {
+        match (self.used, self.total) {
+            (Some(used), Some(total)) if total > 0 => Some((used as f64 / total as f64) * 100.0),
+            _ => self.used_fraction.map(|f| f * 100.0),
+        }
+    }
 }
 
 /// LXC OS template entry returned by `/nodes/{node}/storage/{storage}/content?content=vztmpl`.
@@ -207,4 +259,81 @@ pub struct AgentExecStatus {
     pub out_data: Option<String>,
     #[serde(rename = "err-data", default)]
     pub err_data: Option<String>,
+}
+
+/// Response from `GET /nodes/{node}/tasks/{upid}/status`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskStatus {
+    #[serde(default)]
+    pub upid: Option<String>,
+    #[serde(default)]
+    pub node: Option<String>,
+    #[serde(rename = "type", default)]
+    pub task_type: Option<String>,
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub user: Option<String>,
+    pub status: String,
+    #[serde(default)]
+    pub exitstatus: Option<String>,
+    #[serde(default)]
+    pub pid: Option<u64>,
+    #[serde(default)]
+    pub starttime: Option<i64>,
+}
+
+impl TaskStatus {
+    /// Returns true once Proxmox reports the task is no longer running (`status == "stopped"`).
+    pub fn is_stopped(&self) -> bool {
+        self.status.eq_ignore_ascii_case("stopped")
+    }
+
+    /// Returns true if the task completed with `exitstatus == "OK"`.
+    pub fn is_ok(&self) -> bool {
+        self.exitstatus.as_deref() == Some("OK")
+    }
+}
+
+/// Task history / active task entry returned by `GET /nodes/{node}/tasks`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskEntry {
+    pub upid: String,
+    #[serde(default)]
+    pub node: String,
+    #[serde(rename = "type", default)]
+    pub task_type: String,
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub user: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub starttime: Option<i64>,
+    #[serde(default)]
+    pub endtime: Option<i64>,
+}
+
+impl TaskEntry {
+    /// Effective display status: `"running"` if Proxmox omitted `status` and `endtime`.
+    pub fn display_status(&self) -> &str {
+        match self.status.as_deref().map(str::trim) {
+            Some(s) if !s.is_empty() => s,
+            _ if self.endtime.is_none() => "running",
+            _ => "unknown",
+        }
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.display_status().eq_ignore_ascii_case("running")
+    }
+
+    pub fn is_ok(&self) -> bool {
+        self.display_status() == "OK"
+    }
+
+    pub fn is_error(&self) -> bool {
+        !self.is_running() && !self.is_ok()
+    }
 }

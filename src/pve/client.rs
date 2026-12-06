@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::{Client, Method, StatusCode};
 use serde::de::DeserializeOwned;
@@ -9,8 +9,8 @@ use url::Url;
 use crate::error::{PvectlError, Result};
 use crate::pve::models::{
     AgentExecStart, AgentExecStatus, GuestKind, GuestSummary, InterfaceInfo, LogEntry, NodeInfo,
-    QemuAgentNetworksResponse, RawLxcInterface, SnapshotInfo, StorageEntry, TemplateInfo,
-    VersionInfo,
+    QemuAgentNetworksResponse, RawLxcInterface, SnapshotInfo, StorageEntry, TaskEntry, TaskStatus,
+    TemplateInfo, VersionInfo,
 };
 
 #[derive(Deserialize)]
@@ -23,6 +23,16 @@ struct TicketData {
     ticket: String,
     #[serde(rename = "CSRFPreventionToken")]
     csrf_token: String,
+}
+
+/// Optional parameters for cloning an LXC container or QEMU VM.
+#[derive(Debug, Clone, Default)]
+pub struct CloneOptions<'a> {
+    pub newid: u64,
+    pub name: Option<&'a str>,
+    pub target: Option<&'a str>,
+    pub storage: Option<&'a str>,
+    pub full: bool,
 }
 
 /// Async Proxmox VE `/api2/json` REST API client.
@@ -322,6 +332,62 @@ impl ProxmoxClient {
         self.request(Method::GET, &path, None).await
     }
 
+    /// Allocate the next available VMID from `/cluster/nextid`.
+    pub async fn get_next_vmid(&self) -> Result<u64> {
+        let val: Value = self.request(Method::GET, "cluster/nextid", None).await?;
+        val.as_u64()
+            .or_else(|| val.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+            .ok_or_else(|| {
+                PvectlError::Other(format!(
+                    "expected numeric VMID from cluster/nextid on node '{}', got: {val}",
+                    self.node_name
+                ))
+            })
+    }
+
+    /// Clone an LXC container or QEMU VM (returns the Proxmox task UPID).
+    pub async fn clone_guest(
+        &self,
+        node: &str,
+        kind: GuestKind,
+        vmid: u64,
+        opts: &CloneOptions<'_>,
+    ) -> Result<Value> {
+        let path = format!("nodes/{node}/{}/{vmid}/clone", kind.api_segment());
+        let mut payload = json!({ "newid": opts.newid });
+        if let Some(name) = opts.name {
+            match kind {
+                GuestKind::Lxc => payload["hostname"] = json!(name),
+                GuestKind::Qemu => payload["name"] = json!(name),
+            }
+        }
+        if let Some(target) = opts.target {
+            payload["target"] = json!(target);
+        }
+        if let Some(storage) = opts.storage {
+            payload["storage"] = json!(storage);
+        }
+        if opts.full {
+            payload["full"] = json!(1);
+        }
+        self.request(Method::POST, &path, Some(&payload)).await
+    }
+
+    /// Destroy (remove) an LXC container or QEMU VM (returns the Proxmox task UPID).
+    pub async fn destroy_guest(
+        &self,
+        node: &str,
+        kind: GuestKind,
+        vmid: u64,
+        purge: bool,
+    ) -> Result<Value> {
+        let mut path = format!("nodes/{node}/{}/{vmid}", kind.api_segment());
+        if purge {
+            path.push_str("?purge=1");
+        }
+        self.request(Method::DELETE, &path, None).await
+    }
+
     pub async fn get_snapshots(
         &self,
         node: &str,
@@ -396,7 +462,13 @@ impl ProxmoxClient {
 
     pub async fn get_storages(&self, node: &str) -> Result<Vec<StorageEntry>> {
         let path = format!("nodes/{node}/storage");
-        self.request(Method::GET, &path, None).await
+        let mut items: Vec<StorageEntry> = self.request(Method::GET, &path, None).await?;
+        for item in &mut items {
+            if item.node.is_empty() {
+                item.node = node.to_string();
+            }
+        }
+        Ok(items)
     }
 
     pub async fn get_templates(&self, node: &str, storage: &str) -> Result<Vec<TemplateInfo>> {
@@ -433,8 +505,133 @@ impl ProxmoxClient {
         let path = format!("nodes/{node}/qemu/{vmid}/agent/exec-status?pid={pid}");
         self.request(Method::GET, &path, None).await
     }
+
+    pub async fn get_task_status(&self, node: &str, upid: &str) -> Result<TaskStatus> {
+        let encoded_upid = encode_path_segment(upid);
+        let path = format!("nodes/{node}/tasks/{encoded_upid}/status");
+        self.request(Method::GET, &path, None).await
+    }
+
+    pub async fn get_tasks(
+        &self,
+        node: &str,
+        limit: usize,
+        errors: bool,
+        status_filter: Option<&str>,
+        source: Option<&str>,
+    ) -> Result<Vec<TaskEntry>> {
+        let mut path = format!("nodes/{node}/tasks?limit={limit}");
+        if errors {
+            path.push_str("&errors=1");
+        }
+        if let Some(sf) = status_filter {
+            path.push_str("&statusfilter=");
+            path.push_str(&encode_path_segment(sf));
+        }
+        if let Some(src) = source {
+            path.push_str("&source=");
+            path.push_str(&encode_path_segment(src));
+        }
+        let mut items: Vec<TaskEntry> = self.request(Method::GET, &path, None).await?;
+        for item in &mut items {
+            if item.node.is_empty() {
+                item.node = node.to_string();
+            }
+        }
+        Ok(items)
+    }
+
+    /// Poll `GET /nodes/{node}/tasks/{upid}/status` until stopped or `timeout_secs` elapses.
+    pub async fn wait_for_task(
+        &self,
+        node: &str,
+        upid: &str,
+        timeout_secs: u64,
+    ) -> Result<TaskStatus> {
+        self.wait_for_task_with_interval(node, upid, timeout_secs, Duration::from_millis(200))
+            .await
+    }
+
+    /// Poll task status with an explicit poll interval, failing on timeout or `exitstatus != "OK"`.
+    pub async fn wait_for_task_with_interval(
+        &self,
+        node: &str,
+        upid: &str,
+        timeout_secs: u64,
+        poll_interval: Duration,
+    ) -> Result<TaskStatus> {
+        let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+        loop {
+            let status = self.get_task_status(node, upid).await?;
+            if status.is_stopped() {
+                if status.is_ok() {
+                    return Ok(status);
+                }
+                let exitstatus = status.exitstatus.unwrap_or_else(|| "unknown".to_string());
+                return Err(PvectlError::TaskFailed {
+                    node: node.to_string(),
+                    upid: upid.to_string(),
+                    exitstatus,
+                });
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return Err(PvectlError::Timeout {
+                    secs: timeout_secs,
+                    context: format!("waiting for task '{upid}' on node '{node}'"),
+                });
+            }
+            tokio::time::sleep(poll_interval.min(deadline.saturating_duration_since(now))).await;
+        }
+    }
+
+    /// Extract a UPID string from a Proxmox API JSON response and poll it to completion.
+    pub async fn wait_for_upid_value(
+        &self,
+        node: &str,
+        upid_value: &Value,
+        timeout_secs: u64,
+    ) -> Result<TaskStatus> {
+        let upid = upid_value
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                PvectlError::Other(format!(
+                    "expected non-empty UPID string from node '{node}', got: {upid_value}"
+                ))
+            })?;
+        self.wait_for_task(node, upid, timeout_secs).await
+    }
+}
+
+fn encode_path_segment(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for byte in s.bytes() {
+        if byte.is_ascii_alphanumeric()
+            || matches!(byte, b'-' | b'.' | b'_' | b'~' | b':' | b'@' | b'!')
+        {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 fn strip_cidr(addr: &str) -> String {
     addr.split('/').next().unwrap_or(addr).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_encode_path_segment() {
+        let upid = "UPID:pve04:00001234:000ABCDE:67521000:vzstart:101:root@pam!pvectl:";
+        assert_eq!(encode_path_segment(upid), upid);
+
+        assert_eq!(encode_path_segment("a/b?c#d%e f"), "a%2Fb%3Fc%23d%25e%20f");
+    }
 }

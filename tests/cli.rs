@@ -5,7 +5,7 @@ use std::process::Command as StdCommand;
 use assert_cmd::Command;
 use predicates::prelude::*;
 use tempfile::tempdir;
-use wiremock::matchers::{method, path, query_param};
+use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn fixture(name: &str) -> String {
@@ -1124,4 +1124,363 @@ insecure = true
         .assert()
         .failure()
         .code(1);
+}
+
+#[tokio::test]
+async fn cli_wiremock_wait_and_tasks() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    let upid_ok = "UPID:pve04:00001001:000ABC01:67521000:vzstart:101:root@pam:";
+    let upid_fail = "UPID:pve04:00001002:000ABC02:67521001:vzstop:101:root@pam:";
+    let upid_snap = "UPID:pve04:00001003:000ABC03:67521002:vzsnapshot:101:root@pam:";
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/start"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": upid_ok})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/stop"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": upid_fail})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/snapshot"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": upid_snap})),
+        )
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api2/json/nodes/pve04/tasks/{upid_ok}/status"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "data": { "status": "stopped", "exitstatus": "OK" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api2/json/nodes/pve04/tasks/{upid_fail}/status"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "data": { "status": "stopped", "exitstatus": "TASK ERROR: stop failed" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api2/json/nodes/pve04/tasks/{upid_snap}/status"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "data": { "status": "stopped", "exitstatus": "OK" }
+        })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("limit", "50"))
+        .and(query_param("source", "all"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("tasks.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("limit", "50"))
+        .and(query_param("errors", "1"))
+        .and(query_param("source", "archive"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("tasks.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("limit", "50"))
+        .and(query_param("source", "active"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("tasks.json")))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = write_mock_config(dir.path(), &server.uri());
+
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "ct",
+            "start",
+            "101",
+            "--wait",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("OK"));
+
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "ct",
+            "stop",
+            "101",
+            "--wait",
+        ])
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("stop failed"));
+
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "snap",
+            "create",
+            "101",
+            "snap-wait",
+            "--wait",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("snap-wait"))
+        .stdout(predicate::str::contains("OK"));
+
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--config", cfg.to_str().unwrap(), "tasks"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("vzsnapshot"));
+
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--config", cfg.to_str().unwrap(), "tasks", "--errors"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("00001003"));
+
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "tasks",
+            "--status",
+            "running",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("00001001"));
+
+    // storage subcommand
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("storages.json")))
+        .mount(&server)
+        .await;
+
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--config", cfg.to_str().unwrap(), "storage"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("local"))
+        .stdout(predicate::str::contains("local-lvm"))
+        .stdout(predicate::str::contains("nfs-backup"));
+
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--config", cfg.to_str().unwrap(), "storage", "--active"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("local-lvm"))
+        .stdout(predicate::str::contains("nfs-backup").not());
+
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "storage",
+            "--content",
+            "iso",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("nfs-backup"))
+        .stdout(predicate::str::contains("local-lvm").not());
+
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--config", cfg.to_str().unwrap(), "-o", "plain", "storage"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("10.0G"))
+        .stdout(predicate::str::contains("10.0%"));
+
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--config", cfg.to_str().unwrap(), "-o", "json", "storage"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"used_fraction\": 0.5"));
+
+    // auth subcommand CLI surface & secret safety
+    pvectl_bare(dir.path())
+        .args(["auth", "set", "pve04", "root@pam!id=secret"])
+        .assert()
+        .failure();
+
+    pvectl_bare(dir.path())
+        .args(["auth", "set", "pve04", "--stdin"])
+        .write_stdin("not-a-valid-secret-xyz\n")
+        .assert()
+        .failure()
+        .code(1)
+        .stdout(predicate::str::contains("not-a-valid-secret-xyz").not())
+        .stderr(predicate::str::contains("not-a-valid-secret-xyz").not());
+
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=supersecret999")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "-o",
+            "json",
+            "auth",
+            "status",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("pve04"))
+        .stdout(predicate::str::contains("\"source\": \"env\""))
+        .stdout(predicate::str::contains("supersecret999").not())
+        .stderr(predicate::str::contains("supersecret999").not());
+}
+
+#[tokio::test]
+async fn cli_guest_clone_and_rm() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    let upid_vm_clone = "UPID:pve04:00004001:000ABCDE:67521000:qmclone:201:root@pam!pvectl:";
+    let upid_ct_rm = "UPID:pve04:00004002:000ABCDF:67521001:vzdestroy:101:root@pam!pvectl:";
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/nextid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": "255"})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/clone"))
+        .and(body_json(serde_json::json!({
+            "newid": 255,
+            "name": "k3s-node2"
+        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": upid_vm_clone})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/lxc/101"))
+        .and(query_param("purge", "1"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": upid_ct_rm})),
+        )
+        .mount(&server)
+        .await;
+    for upid in [upid_vm_clone, upid_ct_rm] {
+        Mock::given(method("GET"))
+            .and(path(format!("/api2/json/nodes/pve04/tasks/{upid}/status")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": { "status": "stopped", "exitstatus": "OK" }
+            })))
+            .mount(&server)
+            .await;
+    }
+
+    let dir = tempdir().unwrap();
+    let cfg = write_mock_config(dir.path(), &server.uri());
+
+    // Refuses ct rm without --force / --yes
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--config", cfg.to_str().unwrap(), "ct", "rm", "101"])
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("--force"));
+
+    // vm clone with auto-allocated VMID and --wait
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "vm",
+            "clone",
+            "201",
+            "--name",
+            "k3s-node2",
+            "--wait",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("255"))
+        .stdout(predicate::str::contains("k3s-node2"))
+        .stdout(predicate::str::contains("OK"));
+
+    // ct rm --yes --purge --wait
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "ct",
+            "rm",
+            "101",
+            "--yes",
+            "--purge",
+            "--wait",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("destroy"))
+        .stdout(predicate::str::contains("OK"));
 }

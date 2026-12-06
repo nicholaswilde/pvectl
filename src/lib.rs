@@ -31,8 +31,11 @@ pub async fn run(cli: Cli, out: &mut dyn Write) -> Result<()> {
                 Commands::Vm(args) => commands::vm::run(args, &cfg, out).await,
                 Commands::Snap(args) => commands::snap::run(args, &cfg, out).await,
                 Commands::Logs(args) => commands::logs::run(args, &cfg, out).await,
+                Commands::Tasks(args) => commands::tasks::run(args, &cfg, out).await,
+                Commands::Storage(args) => commands::storage::run(args, &cfg, out).await,
                 Commands::Wake(args) => commands::wake::run(args, &cfg, out).await,
                 Commands::Templates(args) => commands::templates::run(args, &cfg, out).await,
+                Commands::Auth(args) => commands::auth::run(args, &cfg, out),
                 Commands::Doctor => commands::doctor::run(&cfg, out).await,
                 Commands::Init(_)
                 | Commands::Completions { .. }

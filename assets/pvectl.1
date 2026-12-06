@@ -67,6 +67,12 @@ Manage guest snapshots
 pvectl\-logs(1)
 Fetch and filter node syslog entries
 .TP
+pvectl\-tasks(1)
+List recent, running, or failed node tasks
+.TP
+pvectl\-storage(1)
+Inspect node storage pools and capacity across configured nodes
+.TP
 pvectl\-wake(1)
 Wake an offline node via Wake\-on\-LAN and poll readiness
 .TP
@@ -75,6 +81,9 @@ List available LXC OS templates across nodes and storages
 .TP
 pvectl\-init(1)
 Write a starter .pvectl.toml configuration file
+.TP
+pvectl\-auth(1)
+Manage Proxmox API tokens in the OS keyring
 .TP
 pvectl\-doctor(1)
 Verify Proxmox API reachability, tokens, and SSH connectivity

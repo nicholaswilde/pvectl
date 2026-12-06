@@ -1,0 +1,219 @@
+use std::io::Write;
+use std::sync::Arc;
+
+use chrono::{DateTime, Utc};
+use futures::future::join_all;
+use tokio::sync::Semaphore;
+
+use crate::cli::{TaskStatusFilter, TasksArgs};
+use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
+use crate::error::{PvectlError, Result};
+use crate::output::{format_uptime, style_status, write_output};
+use crate::pve::models::TaskEntry;
+use crate::pve::MultiNodeCoordinator;
+
+/// List recent, running, or failed Proxmox tasks across configured nodes.
+pub async fn run(args: TasksArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    if args.errors
+        && matches!(
+            args.status,
+            Some(TaskStatusFilter::Running | TaskStatusFilter::Ok)
+        )
+    {
+        return Err(PvectlError::InvalidInput(
+            "--errors cannot be combined with --status running or --status ok".to_string(),
+        ));
+    }
+
+    let effective_status = if args.errors {
+        Some(TaskStatusFilter::Error)
+    } else {
+        args.status
+    };
+
+    let (api_errors, api_status_filter, api_source) = match effective_status {
+        None => (false, None, Some("all")),
+        Some(TaskStatusFilter::Running) => (false, None, Some("active")),
+        Some(TaskStatusFilter::Ok) => (false, Some("ok"), Some("archive")),
+        Some(TaskStatusFilter::Error) => (true, None, Some("archive")),
+    };
+
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
+    let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
+    let limit = args.limit;
+
+    let futures = nodes.into_iter().map(|node_cfg| {
+        let sem = Arc::clone(&sem);
+        let node_cfg = node_cfg.clone();
+        let coord = &coord;
+        async move {
+            let _permit = sem.acquire().await.ok();
+            let client = coord.client_for_node(&node_cfg)?;
+            client
+                .get_tasks(
+                    &node_cfg.name,
+                    limit,
+                    api_errors,
+                    api_status_filter,
+                    api_source,
+                )
+                .await
+        }
+    });
+
+    let results = join_all(futures).await;
+    let mut all_tasks = Vec::new();
+    let mut errors = Vec::new();
+
+    for res in results {
+        match res {
+            Ok(entries) => {
+                all_tasks.extend(filter_tasks(&entries, effective_status));
+            }
+            Err(e) => errors.push(e),
+        }
+    }
+
+    if all_tasks.is_empty() && !errors.is_empty() {
+        return Err(errors.remove(0));
+    }
+    for err in errors {
+        eprintln!("warning: {err}");
+    }
+
+    all_tasks.sort_by(|a, b| {
+        b.starttime
+            .cmp(&a.starttime)
+            .then_with(|| a.node.cmp(&b.node))
+            .then_with(|| a.upid.cmp(&b.upid))
+    });
+
+    let rows: Vec<Vec<String>> = all_tasks
+        .iter()
+        .map(|t| {
+            let status_raw = t.display_status();
+            let status = if cfg.output == OutputFormat::Table {
+                style_status(status_raw)
+            } else {
+                status_raw.to_string()
+            };
+            let started = t
+                .starttime
+                .and_then(|ts| DateTime::<Utc>::from_timestamp(ts, 0))
+                .map(|dt| dt.format("%Y-%m-%d %H:%M:%S UTC").to_string())
+                .unwrap_or_else(|| "-".to_string());
+            let duration = format_task_duration(t.starttime, t.endtime);
+            vec![
+                t.node.clone(),
+                t.task_type.clone(),
+                t.id.clone().unwrap_or_else(|| "-".to_string()),
+                status,
+                started,
+                duration,
+                t.upid.clone(),
+            ]
+        })
+        .collect();
+
+    write_output(
+        out,
+        cfg.output,
+        &[
+            "NODE", "TYPE", "ID", "STATUS", "STARTED", "DURATION", "UPID",
+        ],
+        rows,
+        &all_tasks,
+    )
+}
+
+/// Filter Proxmox task entries by requested status (`running`, `ok`, or `error`).
+pub fn filter_tasks(entries: &[TaskEntry], status: Option<TaskStatusFilter>) -> Vec<TaskEntry> {
+    entries
+        .iter()
+        .filter(|entry| match status {
+            None => true,
+            Some(TaskStatusFilter::Running) => entry.is_running(),
+            Some(TaskStatusFilter::Ok) => entry.is_ok(),
+            Some(TaskStatusFilter::Error) => entry.is_error(),
+        })
+        .cloned()
+        .collect()
+}
+
+/// Format elapsed duration between `starttime` and `endtime` Unix timestamps.
+pub fn format_task_duration(starttime: Option<i64>, endtime: Option<i64>) -> String {
+    match (starttime, endtime) {
+        (Some(start), Some(end)) if end == start => "0s".to_string(),
+        (Some(start), Some(end)) if end > start => format_uptime((end - start) as u64),
+        _ => "-".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn task(upid: &str, status: Option<&str>, start: Option<i64>, end: Option<i64>) -> TaskEntry {
+        TaskEntry {
+            upid: upid.to_string(),
+            node: "pve04".to_string(),
+            task_type: "vzstart".to_string(),
+            id: Some("101".to_string()),
+            user: Some("root@pam".to_string()),
+            status: status.map(ToString::to_string),
+            starttime: start,
+            endtime: end,
+        }
+    }
+
+    #[test]
+    fn test_task_entry_display_status_and_filter() {
+        let running = task("UPID:run", None, Some(1000), None);
+        let ok = task("UPID:ok", Some("OK"), Some(1000), Some(1005));
+        let err = task(
+            "UPID:err",
+            Some("command 'lxc-start' failed: exit code 1"),
+            Some(1000),
+            Some(1002),
+        );
+        let unknown = task("UPID:unk", Some(" "), Some(1000), Some(1001));
+
+        assert_eq!(running.display_status(), "running");
+        assert_eq!(ok.display_status(), "OK");
+        assert_eq!(unknown.display_status(), "unknown");
+
+        let all = vec![running, ok, err];
+        assert_eq!(filter_tasks(&all, None).len(), 3);
+        assert_eq!(
+            filter_tasks(&all, Some(TaskStatusFilter::Running))
+                .into_iter()
+                .map(|t| t.upid)
+                .collect::<Vec<_>>(),
+            vec!["UPID:run"]
+        );
+        assert_eq!(
+            filter_tasks(&all, Some(TaskStatusFilter::Ok))
+                .into_iter()
+                .map(|t| t.upid)
+                .collect::<Vec<_>>(),
+            vec!["UPID:ok"]
+        );
+        assert_eq!(
+            filter_tasks(&all, Some(TaskStatusFilter::Error))
+                .into_iter()
+                .map(|t| t.upid)
+                .collect::<Vec<_>>(),
+            vec!["UPID:err"]
+        );
+    }
+
+    #[test]
+    fn test_format_task_duration() {
+        assert_eq!(format_task_duration(Some(100), Some(100)), "0s");
+        assert_eq!(format_task_duration(Some(100), Some(142)), "42s");
+        assert_eq!(format_task_duration(Some(100), Some(3700)), "1h0m");
+        assert_eq!(format_task_duration(Some(100), None), "-");
+        assert_eq!(format_task_duration(Some(200), Some(100)), "-");
+    }
+}

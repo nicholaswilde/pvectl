@@ -41,6 +41,13 @@ pub enum PvectlError {
     #[error("operation timed out after {secs}s: {context}")]
     Timeout { secs: u64, context: String },
 
+    #[error("Proxmox task '{upid}' on node '{node}' failed: {exitstatus}")]
+    TaskFailed {
+        node: String,
+        upid: String,
+        exitstatus: String,
+    },
+
     #[error("SSH error on '{host}': {message}")]
     Ssh { host: String, message: String },
 

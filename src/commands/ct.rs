@@ -2,10 +2,11 @@ use std::io::Write;
 
 use serde::Serialize;
 
-use crate::cli::{CtArgs, CtCommands, CtCreateArgs};
+use crate::cli::{CtArgs, CtCommands, CtCreateArgs, GuestCloneArgs, GuestRmArgs};
 use crate::config::{OutputFormat, ResolvedConfig, ResolvedLxcDefaults};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
+use crate::pve::client::CloneOptions;
 use crate::pve::models::GuestKind;
 use crate::pve::MultiNodeCoordinator;
 use crate::ssh::{run_pct_exec, run_ssh, SshOptions};
@@ -23,19 +24,23 @@ struct CtPlan {
 pub async fn run(args: CtArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     match args.command {
         CtCommands::Create(create_args) => run_create(create_args, cfg, out).await,
-        CtCommands::Start { target } => {
-            run_guest_power(&target, GuestKind::Lxc, "start", cfg, out).await
+        CtCommands::Start { target, wait } => {
+            run_guest_power(&target, GuestKind::Lxc, "start", wait, cfg, out).await
         }
-        CtCommands::Stop { target } => {
-            run_guest_power(&target, GuestKind::Lxc, "stop", cfg, out).await
+        CtCommands::Stop { target, wait } => {
+            run_guest_power(&target, GuestKind::Lxc, "stop", wait, cfg, out).await
         }
-        CtCommands::Shutdown { target } => {
-            run_guest_power(&target, GuestKind::Lxc, "shutdown", cfg, out).await
+        CtCommands::Shutdown { target, wait } => {
+            run_guest_power(&target, GuestKind::Lxc, "shutdown", wait, cfg, out).await
         }
-        CtCommands::Restart { target } => {
-            run_guest_power(&target, GuestKind::Lxc, "reboot", cfg, out).await
+        CtCommands::Restart { target, wait } => {
+            run_guest_power(&target, GuestKind::Lxc, "reboot", wait, cfg, out).await
         }
         CtCommands::Status { target } => run_guest_status(&target, GuestKind::Lxc, cfg, out).await,
+        CtCommands::Clone(clone_args) => {
+            run_guest_clone(clone_args, GuestKind::Lxc, cfg, out).await
+        }
+        CtCommands::Rm(rm_args) => run_guest_rm(rm_args, GuestKind::Lxc, cfg, out).await,
     }
 }
 
@@ -180,6 +185,7 @@ pub(crate) async fn run_guest_power(
     target: &str,
     expected_kind: GuestKind,
     action: &str,
+    wait: bool,
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
@@ -194,6 +200,15 @@ pub(crate) async fn run_guest_power(
         .guest_power_action(&guest.node, guest.kind, guest.vmid, action)
         .await?;
 
+    let task_status = if wait {
+        let st = client
+            .wait_for_upid_value(&guest.node, &upid, cfg.timeout_secs)
+            .await?;
+        Some(st.exitstatus.unwrap_or_else(|| "OK".to_string()))
+    } else {
+        None
+    };
+
     #[derive(Serialize)]
     struct PowerResult {
         node: String,
@@ -201,6 +216,8 @@ pub(crate) async fn run_guest_power(
         name: String,
         action: String,
         upid: serde_json::Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_status: Option<String>,
     }
     let res = PowerResult {
         node: guest.node,
@@ -208,20 +225,43 @@ pub(crate) async fn run_guest_power(
         name: guest.name,
         action: action.to_string(),
         upid,
+        task_status: task_status.clone(),
     };
-    let rows = vec![vec![
-        res.node.clone(),
-        res.vmid.to_string(),
-        res.name.clone(),
-        res.action.clone(),
-    ]];
-    write_output(
-        out,
-        cfg.output,
-        &["NODE", "VMID", "NAME", "ACTION"],
-        rows,
-        &res,
-    )
+    if let Some(status) = task_status {
+        let styled = if cfg.output == OutputFormat::Table {
+            style_status(&status)
+        } else {
+            status
+        };
+        let rows = vec![vec![
+            res.node.clone(),
+            res.vmid.to_string(),
+            res.name.clone(),
+            res.action.clone(),
+            styled,
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "NAME", "ACTION", "STATUS"],
+            rows,
+            &res,
+        )
+    } else {
+        let rows = vec![vec![
+            res.node.clone(),
+            res.vmid.to_string(),
+            res.name.clone(),
+            res.action.clone(),
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "NAME", "ACTION"],
+            rows,
+            &res,
+        )
+    }
 }
 
 pub(crate) async fn run_guest_status(
@@ -263,6 +303,213 @@ pub(crate) async fn run_guest_status(
         rows,
         &val,
     )
+}
+
+pub(crate) async fn run_guest_clone(
+    args: GuestCloneArgs,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, _node, client) = coord
+        .resolve_guest(cfg, &args.source, cfg.default_node.as_deref())
+        .await?;
+
+    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
+
+    let newid = match args.newid {
+        Some(id) => id,
+        None => client.get_next_vmid().await?,
+    };
+
+    let opts = CloneOptions {
+        newid,
+        name: args.name.as_deref(),
+        target: args.target_node.as_deref(),
+        storage: args.storage.as_deref(),
+        full: args.full,
+    };
+
+    let upid = client
+        .clone_guest(&guest.node, guest.kind, guest.vmid, &opts)
+        .await?;
+
+    let task_status = if args.wait {
+        let st = client
+            .wait_for_upid_value(&guest.node, &upid, cfg.timeout_secs)
+            .await?;
+        Some(st.exitstatus.unwrap_or_else(|| "OK".to_string()))
+    } else {
+        None
+    };
+
+    #[derive(Serialize)]
+    struct CloneResult {
+        node: String,
+        source_vmid: u64,
+        source_name: String,
+        newid: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        target_node: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        storage: Option<String>,
+        full: bool,
+        upid: serde_json::Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_status: Option<String>,
+    }
+
+    let res = CloneResult {
+        node: guest.node.clone(),
+        source_vmid: guest.vmid,
+        source_name: guest.name,
+        newid,
+        name: args.name,
+        target_node: args.target_node.unwrap_or(guest.node),
+        storage: args.storage,
+        full: args.full,
+        upid,
+        task_status: task_status.clone(),
+    };
+
+    let name_col = res.name.as_deref().unwrap_or("-").to_string();
+    if let Some(status) = task_status {
+        let styled = if cfg.output == OutputFormat::Table {
+            style_status(&status)
+        } else {
+            status
+        };
+        let rows = vec![vec![
+            res.node.clone(),
+            res.source_vmid.to_string(),
+            res.newid.to_string(),
+            name_col,
+            res.target_node.clone(),
+            styled,
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "SOURCE", "NEWID", "NAME", "TARGET", "STATUS"],
+            rows,
+            &res,
+        )
+    } else {
+        let rows = vec![vec![
+            res.node.clone(),
+            res.source_vmid.to_string(),
+            res.newid.to_string(),
+            name_col,
+            res.target_node.clone(),
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "SOURCE", "NEWID", "NAME", "TARGET"],
+            rows,
+            &res,
+        )
+    }
+}
+
+pub(crate) async fn run_guest_rm(
+    args: GuestRmArgs,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    if !args.force {
+        let kind_cmd = match expected_kind {
+            GuestKind::Lxc => "ct",
+            GuestKind::Qemu => "vm",
+        };
+        return Err(PvectlError::InvalidInput(format!(
+            "refusing to destroy {} '{}' without --force or --yes (pass `pvectl {kind_cmd} rm {} --force`)",
+            expected_kind.label(),
+            args.target,
+            args.target
+        )));
+    }
+
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, _node, client) = coord
+        .resolve_guest(cfg, &args.target, cfg.default_node.as_deref())
+        .await?;
+
+    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
+
+    let upid = client
+        .destroy_guest(&guest.node, guest.kind, guest.vmid, args.purge)
+        .await?;
+
+    let task_status = if args.wait {
+        let st = client
+            .wait_for_upid_value(&guest.node, &upid, cfg.timeout_secs)
+            .await?;
+        Some(st.exitstatus.unwrap_or_else(|| "OK".to_string()))
+    } else {
+        None
+    };
+
+    #[derive(Serialize)]
+    struct RmResult {
+        node: String,
+        vmid: u64,
+        name: String,
+        action: String,
+        purge: bool,
+        upid: serde_json::Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_status: Option<String>,
+    }
+
+    let res = RmResult {
+        node: guest.node,
+        vmid: guest.vmid,
+        name: guest.name,
+        action: "destroy".to_string(),
+        purge: args.purge,
+        upid,
+        task_status: task_status.clone(),
+    };
+
+    if let Some(status) = task_status {
+        let styled = if cfg.output == OutputFormat::Table {
+            style_status(&status)
+        } else {
+            status
+        };
+        let rows = vec![vec![
+            res.node.clone(),
+            res.vmid.to_string(),
+            res.name.clone(),
+            res.action.clone(),
+            styled,
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "NAME", "ACTION", "STATUS"],
+            rows,
+            &res,
+        )
+    } else {
+        let rows = vec![vec![
+            res.node.clone(),
+            res.vmid.to_string(),
+            res.name.clone(),
+            res.action.clone(),
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "NAME", "ACTION"],
+            rows,
+            &res,
+        )
+    }
 }
 
 /// Render `pct create` arguments from CLI overrides and `lxc_defaults`.

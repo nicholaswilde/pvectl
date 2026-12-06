@@ -1,11 +1,12 @@
 use std::fs;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use pvectl::error::PvectlError;
-use pvectl::pve::client::ProxmoxClient;
+use pvectl::pve::client::{CloneOptions, ProxmoxClient};
 use pvectl::pve::models::GuestKind;
 use serde_json::json;
-use wiremock::matchers::{header, method, path, query_param};
+use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn fixture(name: &str) -> String {
@@ -185,7 +186,25 @@ async fn test_snapshots_syslog_templates_and_agent_exec() {
     assert_eq!(logs_since.len(), 3);
 
     let storages = client.get_storages("pve04").await.unwrap();
+    assert_eq!(storages.len(), 3);
+    assert_eq!(storages[0].node, "pve04");
     assert_eq!(storages[0].storage, "local");
+    assert_eq!(storages[0].storage_type.as_deref(), Some("dir"));
+    assert_eq!(storages[0].used, Some(10_737_418_240));
+    assert_eq!(storages[0].avail, Some(96_636_764_160));
+    assert_eq!(storages[0].total, Some(107_374_182_400));
+    assert_eq!(storages[0].used_fraction, Some(0.1));
+    assert_eq!(storages[0].shared, Some(0));
+    assert_eq!(storages[0].display_status(), "active");
+    assert!((storages[0].usage_percent().unwrap() - 10.0).abs() < 1e-6);
+
+    assert_eq!(storages[1].storage, "local-lvm");
+    assert!((storages[1].usage_percent().unwrap() - 50.0).abs() < 1e-6);
+
+    assert_eq!(storages[2].storage, "nfs-backup");
+    assert_eq!(storages[2].display_status(), "inactive");
+    assert_eq!(storages[2].shared, Some(1));
+    assert_eq!(storages[2].usage_percent(), None);
 
     let tpls = client.get_templates("pve04", "local").await.unwrap();
     assert_eq!(tpls.len(), 1);
@@ -294,4 +313,328 @@ async fn test_ticket_login_and_error_paths() {
         c_bad.login("root@pam", "bad").await.unwrap_err(),
         PvectlError::Network { .. }
     ));
+}
+
+#[tokio::test]
+async fn test_tasks_status_list_and_wait_polling() {
+    let server = MockServer::start().await;
+    let upid_ok = "UPID:pve04:00001234:000ABCDE:67521000:vzstart:101:root@pam!pvectl:";
+    let upid_poll = "UPID:pve04:00001235:000ABCDF:67521001:vzstop:101:root@pam!pvectl:";
+    let upid_fail = "UPID:pve04:00001236:000ABCE0:67521002:vzstart:102:root@pam:";
+    let upid_timeout = "UPID:pve04:00001237:000ABCE1:67521003:vzstart:103:root@pam:";
+
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api2/json/nodes/pve04/tasks/{upid_ok}/status"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "upid": upid_ok,
+                "node": "pve04",
+                "type": "vzstart",
+                "id": "101",
+                "user": "root@pam!pvectl",
+                "status": "stopped",
+                "exitstatus": "OK",
+                "pid": 1234,
+                "starttime": 1764972000
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    // Multi-poll: first request returns running, second returns stopped + OK.
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api2/json/nodes/pve04/tasks/{upid_poll}/status"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "pid": 1235 }
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api2/json/nodes/pve04/tasks/{upid_poll}/status"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "stopped", "exitstatus": "OK" }
+        })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api2/json/nodes/pve04/tasks/{upid_fail}/status"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "status": "stopped",
+                "exitstatus": "command 'lxc-start -n 102' failed: exit code 1"
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api2/json/nodes/pve04/tasks/{upid_timeout}/status"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running" }
+        })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("limit", "50"))
+        .and(query_param("source", "all"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("tasks.json")))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("limit", "10"))
+        .and(query_param("errors", "1"))
+        .and(query_param("source", "archive"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("tasks.json")))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("limit", "20"))
+        .and(query_param("statusfilter", "ok"))
+        .and(query_param("source", "archive"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("tasks.json")))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("limit", "5"))
+        .and(query_param("source", "active"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("tasks.json")))
+        .mount(&server)
+        .await;
+
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    let st_ok = client.get_task_status("pve04", upid_ok).await.unwrap();
+    assert!(st_ok.is_stopped());
+    assert!(st_ok.is_ok());
+
+    let st_fail = client.get_task_status("pve04", upid_fail).await.unwrap();
+    assert!(st_fail.is_stopped());
+    assert!(!st_fail.is_ok());
+
+    let polled = client
+        .wait_for_task_with_interval("pve04", upid_poll, 5, Duration::from_millis(10))
+        .await
+        .unwrap();
+    assert!(polled.is_stopped() && polled.is_ok());
+
+    let immediate = client
+        .wait_for_upid_value("pve04", &json!(upid_ok), 5)
+        .await
+        .unwrap();
+    assert!(immediate.is_ok());
+
+    let fail_err = client
+        .wait_for_task_with_interval("pve04", upid_fail, 5, Duration::from_millis(10))
+        .await
+        .unwrap_err();
+    assert!(matches!(fail_err, PvectlError::TaskFailed { .. }));
+    assert_eq!(fail_err.exit_code(), 1);
+
+    let to_err = client
+        .wait_for_task_with_interval("pve04", upid_timeout, 0, Duration::from_millis(10))
+        .await
+        .unwrap_err();
+    assert!(matches!(to_err, PvectlError::Timeout { secs: 0, .. }));
+    assert_eq!(to_err.exit_code(), 1);
+
+    let bad_upid = client
+        .wait_for_upid_value("pve04", &json!("  "), 5)
+        .await
+        .unwrap_err();
+    assert!(matches!(bad_upid, PvectlError::Other(_)));
+    let non_str_upid = client
+        .wait_for_upid_value("pve04", &json!(123), 5)
+        .await
+        .unwrap_err();
+    assert!(matches!(non_str_upid, PvectlError::Other(_)));
+
+    let all_tasks = client
+        .get_tasks("pve04", 50, false, None, Some("all"))
+        .await
+        .unwrap();
+    assert_eq!(all_tasks.len(), 3);
+    assert_eq!(all_tasks[0].display_status(), "running");
+    assert_eq!(all_tasks[1].display_status(), "OK");
+    assert!(all_tasks[2].is_error());
+
+    let err_tasks = client
+        .get_tasks("pve04", 10, true, None, Some("archive"))
+        .await
+        .unwrap();
+    assert_eq!(err_tasks.len(), 3);
+
+    let ok_tasks = client
+        .get_tasks("pve04", 20, false, Some("ok"), Some("archive"))
+        .await
+        .unwrap();
+    assert_eq!(ok_tasks.len(), 3);
+
+    let active_tasks = client
+        .get_tasks("pve04", 5, false, None, Some("active"))
+        .await
+        .unwrap();
+    assert_eq!(active_tasks.len(), 3);
+}
+
+#[tokio::test]
+async fn test_clone_nextid_and_destroy_guest() {
+    let server = MockServer::start().await;
+
+    // get_next_vmid: string, numeric, and invalid
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/nextid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": "105"})))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/nextid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": 106})))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/nextid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": "abc"})))
+        .mount(&server)
+        .await;
+
+    // clone_guest (LXC): uses `hostname` and optional target/storage/full
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/clone"))
+        .and(body_json(json!({
+            "newid": 150,
+            "hostname": "web01",
+            "target": "pve05",
+            "storage": "local-lvm",
+            "full": 1
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "UPID:pve04:00002001:000ABCDE:67521000:vzclone:101:root@pam!pvectl:"
+        })))
+        .mount(&server)
+        .await;
+
+    // clone_guest (QEMU): uses `name` and omits unset optional fields
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/clone"))
+        .and(body_json(json!({
+            "newid": 250,
+            "name": "k3s-02"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "UPID:pve04:00002002:000ABCDF:67521001:qmclone:201:root@pam!pvectl:"
+        })))
+        .mount(&server)
+        .await;
+
+    // destroy_guest (LXC, purge = false): no purge query param
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/lxc/101"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "UPID:pve04:00002003:000ABCE0:67521002:vzdestroy:101:root@pam!pvectl:"
+        })))
+        .mount(&server)
+        .await;
+
+    // destroy_guest (QEMU, purge = true): ?purge=1
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/qemu/201"))
+        .and(query_param("purge", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "UPID:pve04:00002004:000ABCE1:67521003:qmdestroy:201:root@pam!pvectl:"
+        })))
+        .mount(&server)
+        .await;
+
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    assert_eq!(client.get_next_vmid().await.unwrap(), 105);
+    assert_eq!(client.get_next_vmid().await.unwrap(), 106);
+    assert!(matches!(
+        client.get_next_vmid().await.unwrap_err(),
+        PvectlError::Other(_)
+    ));
+
+    let lxc_upid = client
+        .clone_guest(
+            "pve04",
+            GuestKind::Lxc,
+            101,
+            &CloneOptions {
+                newid: 150,
+                name: Some("web01"),
+                target: Some("pve05"),
+                storage: Some("local-lvm"),
+                full: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(lxc_upid.as_str().unwrap().contains("vzclone"));
+
+    let qemu_upid = client
+        .clone_guest(
+            "pve04",
+            GuestKind::Qemu,
+            201,
+            &CloneOptions {
+                newid: 250,
+                name: Some("k3s-02"),
+                target: None,
+                storage: None,
+                full: false,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(qemu_upid.as_str().unwrap().contains("qmclone"));
+
+    let lxc_del = client
+        .destroy_guest("pve04", GuestKind::Lxc, 101, false)
+        .await
+        .unwrap();
+    assert!(lxc_del.as_str().unwrap().contains("vzdestroy"));
+
+    let qemu_del = client
+        .destroy_guest("pve04", GuestKind::Qemu, 201, true)
+        .await
+        .unwrap();
+    assert!(qemu_del.as_str().unwrap().contains("qmdestroy"));
+
+    // Verify LXC DELETE had no query parameters at all
+    let requests = server.received_requests().await.unwrap();
+    let lxc_del_req = requests
+        .iter()
+        .find(|r| r.method == "DELETE" && r.url.path() == "/api2/json/nodes/pve04/lxc/101")
+        .expect("expected LXC DELETE request");
+    assert!(
+        lxc_del_req.url.query().is_none(),
+        "unexpected query on LXC DELETE without purge: {:?}",
+        lxc_del_req.url.query()
+    );
 }

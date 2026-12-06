@@ -1,0 +1,32 @@
+{
+  "data": [
+    {
+      "upid": "UPID:pve04:00001001:000ABC01:67521020:vzstart:101:root@pam:",
+      "node": "pve04",
+      "type": "vzstart",
+      "id": "101",
+      "user": "root@pam",
+      "starttime": 1764972020
+    },
+    {
+      "upid": "UPID:pve04:00001002:000ABC02:67521010:vzsnapshot:101:root@pam:",
+      "node": "pve04",
+      "type": "vzsnapshot",
+      "id": "101",
+      "user": "root@pam",
+      "status": "OK",
+      "starttime": 1764972010,
+      "endtime": 1764972015
+    },
+    {
+      "upid": "UPID:pve04:00001003:000ABC03:67521000:vzstart:102:root@pam:",
+      "node": "pve04",
+      "type": "vzstart",
+      "id": "102",
+      "user": "root@pam",
+      "status": "command 'lxc-start -n 102' failed: exit code 1",
+      "starttime": 1764972000,
+      "endtime": 1764972002
+    }
+  ]
+}

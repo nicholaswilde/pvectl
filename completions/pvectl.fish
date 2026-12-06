@@ -41,9 +41,12 @@ complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "ct" -d 'Create and ma
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "vm" -d 'Manage QEMU virtual machines'
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "snap" -d 'Manage guest snapshots'
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "logs" -d 'Fetch and filter node syslog entries'
+complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "tasks" -d 'List recent, running, or failed node tasks'
+complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "storage" -d 'Inspect node storage pools and capacity across configured nodes'
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "wake" -d 'Wake an offline node via Wake-on-LAN and poll readiness'
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "templates" -d 'List available LXC OS templates across nodes and storages'
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "init" -d 'Write a starter .pvectl.toml configuration file'
+complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "auth" -d 'Manage Proxmox API tokens in the OS keyring'
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "doctor" -d 'Verify Proxmox API reachability, tokens, and SSH connectivity'
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "completions" -d 'Generate shell autocompletions script'
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "man" -d 'Generate UNIX roff man page'
@@ -85,22 +88,24 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand ip" -s t -l timeout -d 'Re
 complete -c pvectl -n "__fish_pvectl_using_subcommand ip" -l ipv6 -d 'Print IPv6 address instead of IPv4'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ip" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ip" -s h -l help -d 'Print help'
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -s C -l config -d 'Explicit configuration file path' -r -F
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -s n -l node -d 'Filter or target a specific Proxmox node' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -s o -l output -d 'Output format' -r -f -a "table\t''
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -s o -l output -d 'Output format' -r -f -a "table\t''
 json\t''
 plain\t''"
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -l concurrency -d 'Maximum concurrent node/guest requests' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -s t -l timeout -d 'Request/operation timeout in seconds' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -s h -l help -d 'Print help'
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -f -a "create" -d 'Create an LXC container (use --dry-run to preview commands)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -f -a "start" -d 'Start an LXC container'
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -f -a "stop" -d 'Stop an LXC container'
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -f -a "shutdown" -d 'Gracefully shut down an LXC container'
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -f -a "restart" -d 'Restart an LXC container'
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -f -a "status" -d 'Inspect LXC container status'
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -f -a "create" -d 'Create an LXC container (use --dry-run to preview commands)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -f -a "start" -d 'Start an LXC container'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -f -a "stop" -d 'Stop an LXC container'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -f -a "shutdown" -d 'Gracefully shut down an LXC container'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -f -a "restart" -d 'Restart an LXC container'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -f -a "status" -d 'Inspect LXC container status'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -f -a "clone" -d 'Clone an LXC container or template'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -f -a "rm" -d 'Destroy (remove) an LXC container (requires --force/--yes)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status clone rm help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from create" -l vmid -d 'Explicit container VMID' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from create" -l template -d 'Template volid or partial match (defaults to lxc_defaults.template_match)' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from create" -l storage -d 'Rootfs storage pool' -r
@@ -126,6 +131,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from start" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from start" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from start" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from start" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from start" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from stop" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -135,6 +141,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from stop" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from stop" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from stop" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from stop" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from stop" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from shutdown" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -144,6 +151,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from shutdown" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from shutdown" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from shutdown" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from shutdown" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from shutdown" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from restart" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -153,6 +161,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from restart" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from restart" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from restart" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from restart" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from restart" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from status" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -164,28 +173,59 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcom
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from status" -s t -l timeout -d 'Request/operation timeout in seconds' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from status" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from clone" -l name -l hostname -d 'New guest name / hostname (maps to `hostname` for LXC, `name` for QEMU)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from clone" -l newid -d 'VMID for the cloned guest (auto-allocated via cluster/nextid if omitted)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from clone" -l target -d 'Target Proxmox node for the clone' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from clone" -l storage -d 'Target storage pool for a full clone' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from clone" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from clone" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from clone" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from clone" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from clone" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from clone" -l full -d 'Create a full independent copy instead of a linked clone'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from clone" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from clone" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from clone" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from rm" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from rm" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from rm" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from rm" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from rm" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from rm" -s f -s y -l force -l yes -d 'Confirm destructive guest removal (required safety guard)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from rm" -l purge -d 'Also remove guest from backup jobs, HA, and other configurations'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from rm" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from rm" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from rm" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "create" -d 'Create an LXC container (use --dry-run to preview commands)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "start" -d 'Start an LXC container'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "stop" -d 'Stop an LXC container'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "shutdown" -d 'Gracefully shut down an LXC container'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "restart" -d 'Restart an LXC container'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "status" -d 'Inspect LXC container status'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "clone" -d 'Clone an LXC container or template'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "rm" -d 'Destroy (remove) an LXC container (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status help" -s C -l config -d 'Explicit configuration file path' -r -F
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status help" -s n -l node -d 'Filter or target a specific Proxmox node' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status help" -s o -l output -d 'Output format' -r -f -a "table\t''
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -s o -l output -d 'Output format' -r -f -a "table\t''
 json\t''
 plain\t''"
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status help" -l concurrency -d 'Maximum concurrent node/guest requests' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status help" -s t -l timeout -d 'Request/operation timeout in seconds' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status help" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status help" -s h -l help -d 'Print help'
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status help" -f -a "start" -d 'Start a QEMU VM'
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status help" -f -a "stop" -d 'Force-stop a QEMU VM'
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status help" -f -a "shutdown" -d 'Gracefully shut down a QEMU VM (ACPI / guest agent)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status help" -f -a "restart" -d 'Reboot a QEMU VM'
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status help" -f -a "status" -d 'Inspect QEMU VM status'
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -f -a "start" -d 'Start a QEMU VM'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -f -a "stop" -d 'Force-stop a QEMU VM'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -f -a "shutdown" -d 'Gracefully shut down a QEMU VM (ACPI / guest agent)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -f -a "restart" -d 'Reboot a QEMU VM'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -f -a "status" -d 'Inspect QEMU VM status'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -f -a "clone" -d 'Clone a QEMU VM or template'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -f -a "rm" -d 'Destroy (remove) a QEMU VM (requires --force/--yes)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status clone rm help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from start" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from start" -s n -l node -d 'Filter or target a specific Proxmox node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from start" -s o -l output -d 'Output format' -r -f -a "table\t''
@@ -193,6 +233,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from start" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from start" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from start" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from start" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from start" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from stop" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -202,6 +243,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from stop" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from stop" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from stop" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from stop" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from stop" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from shutdown" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -211,6 +253,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from shutdown" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from shutdown" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from shutdown" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from shutdown" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from shutdown" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from restart" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -220,6 +263,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from restart" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from restart" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from restart" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from restart" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from restart" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from status" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -231,11 +275,40 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcom
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from status" -s t -l timeout -d 'Request/operation timeout in seconds' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from status" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -l name -l hostname -d 'New guest name / hostname (maps to `hostname` for LXC, `name` for QEMU)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -l newid -d 'VMID for the cloned guest (auto-allocated via cluster/nextid if omitted)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -l target -d 'Target Proxmox node for the clone' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -l storage -d 'Target storage pool for a full clone' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -l full -d 'Create a full independent copy instead of a linked clone'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from rm" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from rm" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from rm" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from rm" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from rm" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from rm" -s f -s y -l force -l yes -d 'Confirm destructive guest removal (required safety guard)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from rm" -l purge -d 'Also remove guest from backup jobs, HA, and other configurations'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from rm" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from rm" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from rm" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "start" -d 'Start a QEMU VM'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "stop" -d 'Force-stop a QEMU VM'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "shutdown" -d 'Gracefully shut down a QEMU VM (ACPI / guest agent)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "restart" -d 'Reboot a QEMU VM'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "status" -d 'Inspect QEMU VM status'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "clone" -d 'Clone a QEMU VM or template'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "rm" -d 'Destroy (remove) a QEMU VM (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and not __fish_seen_subcommand_from ls create rollback del help" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and not __fish_seen_subcommand_from ls create rollback del help" -s n -l node -d 'Filter or target a specific Proxmox node' -r
@@ -269,6 +342,7 @@ plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from create" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from create" -s t -l timeout -d 'Request/operation timeout in seconds' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from create" -l vmstate -d 'Include RAM state (QEMU VMs only)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from create" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from create" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from create" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from rollback" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -278,6 +352,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from rollback" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from rollback" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from rollback" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from rollback" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from rollback" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from del" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -287,6 +362,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from del" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from del" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from del" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from del" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from del" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from help" -f -a "ls" -d 'List snapshots for a guest'
@@ -309,6 +385,31 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l concurrency -d 'M
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -s t -l timeout -d 'Request/operation timeout in seconds' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks" -l limit -d 'Maximum tasks to fetch per node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks" -l status -d 'Filter tasks by status' -r -f -a "running\t''
+ok\t''
+error\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks" -l errors -d 'Show only failed tasks (alias for --status error)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand storage" -l content -d 'Filter storage pools by supported content type (e.g. \'iso\', \'vztmpl\', \'images\', \'backup\')' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand storage" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand storage" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand storage" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand storage" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand storage" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand storage" -l active -d 'Show only active storage pools'
+complete -c pvectl -n "__fish_pvectl_using_subcommand storage" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand storage" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand wake" -l via -d 'SSH relay host to dispatch WoL packet from (overrides node.wol_relay)' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand wake" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand wake" -s o -l output -d 'Output format' -r -f -a "table\t''
@@ -341,6 +442,49 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand init" -s t -l timeout -d '
 complete -c pvectl -n "__fish_pvectl_using_subcommand init" -l force -d 'Overwrite existing .pvectl.toml'
 complete -c pvectl -n "__fish_pvectl_using_subcommand init" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand init" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -f -a "set" -d 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -f -a "rm" -d 'Remove a node API token from the OS keyring'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -f -a "status" -d 'Show API token resolution status per configured node (env vs keyring vs missing)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from set" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from set" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from set" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from set" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from set" -l stdin -d 'Read API token from standard input instead of interactive prompt'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from set" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from set" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from rm" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from rm" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from rm" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from rm" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from rm" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from rm" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from status" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from status" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from status" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from status" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from status" -s t -l timeout -d 'Request/operation timeout in seconds' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from status" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from help" -f -a "set" -d 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from help" -f -a "rm" -d 'Remove a node API token from the OS keyring'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from help" -f -a "status" -d 'Show API token resolution status per configured node (env vs keyring vs missing)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand doctor" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand doctor" -s n -l node -d 'Filter or target a specific Proxmox node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand doctor" -s o -l output -d 'Output format' -r -f -a "table\t''
@@ -377,33 +521,43 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand update" -l concurrency -d 
 complete -c pvectl -n "__fish_pvectl_using_subcommand update" -s t -l timeout -d 'Request/operation timeout in seconds' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand update" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand update" -s h -l help -d 'Print help'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "ls" -d 'List nodes, LXC containers, and QEMU VMs across configured nodes'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "exec" -d 'Execute a command on a single guest or fan out in parallel'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "ip" -d 'Resolve and print a guest\'s primary IP address'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "ct" -d 'Create and manage LXC containers'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "vm" -d 'Manage QEMU virtual machines'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "snap" -d 'Manage guest snapshots'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "logs" -d 'Fetch and filter node syslog entries'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "wake" -d 'Wake an offline node via Wake-on-LAN and poll readiness'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "templates" -d 'List available LXC OS templates across nodes and storages'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "init" -d 'Write a starter .pvectl.toml configuration file'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "doctor" -d 'Verify Proxmox API reachability, tokens, and SSH connectivity'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "completions" -d 'Generate shell autocompletions script'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "man" -d 'Generate UNIX roff man page'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "update" -d 'Self-update pvectl from GitHub Releases'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs wake templates init doctor completions man update help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "ls" -d 'List nodes, LXC containers, and QEMU VMs across configured nodes'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "exec" -d 'Execute a command on a single guest or fan out in parallel'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "ip" -d 'Resolve and print a guest\'s primary IP address'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "ct" -d 'Create and manage LXC containers'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "vm" -d 'Manage QEMU virtual machines'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "snap" -d 'Manage guest snapshots'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "logs" -d 'Fetch and filter node syslog entries'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "tasks" -d 'List recent, running, or failed node tasks'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "storage" -d 'Inspect node storage pools and capacity across configured nodes'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "wake" -d 'Wake an offline node via Wake-on-LAN and poll readiness'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "templates" -d 'List available LXC OS templates across nodes and storages'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "init" -d 'Write a starter .pvectl.toml configuration file'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "auth" -d 'Manage Proxmox API tokens in the OS keyring'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "doctor" -d 'Verify Proxmox API reachability, tokens, and SSH connectivity'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "completions" -d 'Generate shell autocompletions script'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "man" -d 'Generate UNIX roff man page'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "update" -d 'Self-update pvectl from GitHub Releases'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec ip ct vm snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "create" -d 'Create an LXC container (use --dry-run to preview commands)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "start" -d 'Start an LXC container'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "stop" -d 'Stop an LXC container'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "shutdown" -d 'Gracefully shut down an LXC container'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "restart" -d 'Restart an LXC container'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "status" -d 'Inspect LXC container status'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "clone" -d 'Clone an LXC container or template'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "rm" -d 'Destroy (remove) an LXC container (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "start" -d 'Start a QEMU VM'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "stop" -d 'Force-stop a QEMU VM'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "shutdown" -d 'Gracefully shut down a QEMU VM (ACPI / guest agent)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "restart" -d 'Reboot a QEMU VM'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "status" -d 'Inspect QEMU VM status'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "clone" -d 'Clone a QEMU VM or template'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "rm" -d 'Destroy (remove) a QEMU VM (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from snap" -f -a "ls" -d 'List snapshots for a guest'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from snap" -f -a "create" -d 'Create a snapshot'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from snap" -f -a "rollback" -d 'Rollback a guest to a snapshot'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from snap" -f -a "del" -d 'Delete a snapshot'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from auth" -f -a "set" -d 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from auth" -f -a "rm" -d 'Remove a node API token from the OS keyring'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from auth" -f -a "status" -d 'Show API token resolution status per configured node (env vs keyring vs missing)'

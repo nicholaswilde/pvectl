@@ -20,13 +20,20 @@ pub const MOCHA_SUBTEXT: Rgb = Rgb(166, 173, 200);
 pub fn style_status(status: &str) -> String {
     let lower = status.to_ascii_lowercase();
     match lower.as_str() {
-        "running" | "online" | "ok" => {
+        "running" | "online" | "ok" | "active" | "env" | "keyring" => {
             format!(
                 "{}",
                 status.if_supports_color(Stream::Stdout, |t| t.color(MOCHA_GREEN))
             )
         }
-        "stopped" | "offline" | "err" | "error" => {
+        "stopped" | "offline" | "err" | "error" | "inactive" | "disabled" | "missing"
+        | "invalid" => {
+            format!(
+                "{}",
+                status.if_supports_color(Stream::Stdout, |t| t.color(MOCHA_RED))
+            )
+        }
+        s if s.contains("error") || s.contains("fail") => {
             format!(
                 "{}",
                 status.if_supports_color(Stream::Stdout, |t| t.color(MOCHA_RED))
@@ -91,11 +98,14 @@ pub fn write_output<T: Serialize>(
     Ok(())
 }
 
-/// Format bytes as a concise human-readable GiB/MiB string.
+/// Format bytes as a concise human-readable TiB/GiB/MiB string.
 pub fn format_bytes(bytes: u64) -> String {
+    const TIB: f64 = 1024.0 * 1024.0 * 1024.0 * 1024.0;
     const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
     const MIB: f64 = 1024.0 * 1024.0;
-    if bytes as f64 >= GIB {
+    if bytes as f64 >= TIB {
+        format!("{:.1}T", bytes as f64 / TIB)
+    } else if bytes as f64 >= GIB {
         format!("{:.1}G", bytes as f64 / GIB)
     } else if bytes as f64 >= MIB {
         format!("{:.0}M", bytes as f64 / MIB)

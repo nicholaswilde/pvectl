@@ -46,3 +46,10 @@ broadcast = "192.0.2.255"
 wol_relay = "pve04"
 insecure = true
 ```
+
+## :key: Node Authentication Options
+
+Each `[[nodes]]` entry resolves its Proxmox API token without storing plaintext secrets in config:
+
+- `token_env`: Environment variable containing `user@realm!id=secret` or `PVEAPIToken=...`.
+- `keyring_user`: Optional OS keyring account name under service `pvectl` (defaults to the node `name`). Use `pvectl auth set <node>` to store tokens in the OS keyring and `pvectl auth status` to inspect active sources.

@@ -40,9 +40,12 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand vm 'Manage QEMU virtual machines'
             cand snap 'Manage guest snapshots'
             cand logs 'Fetch and filter node syslog entries'
+            cand tasks 'List recent, running, or failed node tasks'
+            cand storage 'Inspect node storage pools and capacity across configured nodes'
             cand wake 'Wake an offline node via Wake-on-LAN and poll readiness'
             cand templates 'List available LXC OS templates across nodes and storages'
             cand init 'Write a starter .pvectl.toml configuration file'
+            cand auth 'Manage Proxmox API tokens in the OS keyring'
             cand doctor 'Verify Proxmox API reachability, tokens, and SSH connectivity'
             cand completions 'Generate shell autocompletions script'
             cand man 'Generate UNIX roff man page'
@@ -120,6 +123,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand shutdown 'Gracefully shut down an LXC container'
             cand restart 'Restart an LXC container'
             cand status 'Inspect LXC container status'
+            cand clone 'Clone an LXC container or template'
+            cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;ct;create'= {
@@ -156,6 +161,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds'
             cand --timeout 'Request/operation timeout in seconds'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -171,6 +177,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds'
             cand --timeout 'Request/operation timeout in seconds'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -186,6 +193,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds'
             cand --timeout 'Request/operation timeout in seconds'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -201,6 +209,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds'
             cand --timeout 'Request/operation timeout in seconds'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -221,6 +230,49 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
         }
+        &'pvectl;ct;clone'= {
+            cand --name 'New guest name / hostname (maps to `hostname` for LXC, `name` for QEMU)'
+            cand --hostname 'New guest name / hostname (maps to `hostname` for LXC, `name` for QEMU)'
+            cand --newid 'VMID for the cloned guest (auto-allocated via cluster/nextid if omitted)'
+            cand --target 'Target Proxmox node for the clone'
+            cand --storage 'Target storage pool for a full clone'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand --full 'Create a full independent copy instead of a linked clone'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;ct;rm'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand -f 'Confirm destructive guest removal (required safety guard)'
+            cand -y 'Confirm destructive guest removal (required safety guard)'
+            cand --force 'Confirm destructive guest removal (required safety guard)'
+            cand --yes 'Confirm destructive guest removal (required safety guard)'
+            cand --purge 'Also remove guest from backup jobs, HA, and other configurations'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
         &'pvectl;ct;help'= {
             cand create 'Create an LXC container (use --dry-run to preview commands)'
             cand start 'Start an LXC container'
@@ -228,6 +280,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand shutdown 'Gracefully shut down an LXC container'
             cand restart 'Restart an LXC container'
             cand status 'Inspect LXC container status'
+            cand clone 'Clone an LXC container or template'
+            cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;ct;help;create'= {
@@ -241,6 +295,10 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;ct;help;restart'= {
         }
         &'pvectl;ct;help;status'= {
+        }
+        &'pvectl;ct;help;clone'= {
+        }
+        &'pvectl;ct;help;rm'= {
         }
         &'pvectl;ct;help;help'= {
         }
@@ -263,6 +321,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand shutdown 'Gracefully shut down a QEMU VM (ACPI / guest agent)'
             cand restart 'Reboot a QEMU VM'
             cand status 'Inspect QEMU VM status'
+            cand clone 'Clone a QEMU VM or template'
+            cand rm 'Destroy (remove) a QEMU VM (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;vm;start'= {
@@ -275,6 +335,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds'
             cand --timeout 'Request/operation timeout in seconds'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -290,6 +351,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds'
             cand --timeout 'Request/operation timeout in seconds'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -305,6 +367,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds'
             cand --timeout 'Request/operation timeout in seconds'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -320,6 +383,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds'
             cand --timeout 'Request/operation timeout in seconds'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -340,12 +404,57 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
         }
+        &'pvectl;vm;clone'= {
+            cand --name 'New guest name / hostname (maps to `hostname` for LXC, `name` for QEMU)'
+            cand --hostname 'New guest name / hostname (maps to `hostname` for LXC, `name` for QEMU)'
+            cand --newid 'VMID for the cloned guest (auto-allocated via cluster/nextid if omitted)'
+            cand --target 'Target Proxmox node for the clone'
+            cand --storage 'Target storage pool for a full clone'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand --full 'Create a full independent copy instead of a linked clone'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;vm;rm'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand -f 'Confirm destructive guest removal (required safety guard)'
+            cand -y 'Confirm destructive guest removal (required safety guard)'
+            cand --force 'Confirm destructive guest removal (required safety guard)'
+            cand --yes 'Confirm destructive guest removal (required safety guard)'
+            cand --purge 'Also remove guest from backup jobs, HA, and other configurations'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
         &'pvectl;vm;help'= {
             cand start 'Start a QEMU VM'
             cand stop 'Force-stop a QEMU VM'
             cand shutdown 'Gracefully shut down a QEMU VM (ACPI / guest agent)'
             cand restart 'Reboot a QEMU VM'
             cand status 'Inspect QEMU VM status'
+            cand clone 'Clone a QEMU VM or template'
+            cand rm 'Destroy (remove) a QEMU VM (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;vm;help;start'= {
@@ -357,6 +466,10 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;vm;help;restart'= {
         }
         &'pvectl;vm;help;status'= {
+        }
+        &'pvectl;vm;help;clone'= {
+        }
+        &'pvectl;vm;help;rm'= {
         }
         &'pvectl;vm;help;help'= {
         }
@@ -407,6 +520,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -t 'Request/operation timeout in seconds'
             cand --timeout 'Request/operation timeout in seconds'
             cand --vmstate 'Include RAM state (QEMU VMs only)'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -422,6 +536,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds'
             cand --timeout 'Request/operation timeout in seconds'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -437,6 +552,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds'
             cand --timeout 'Request/operation timeout in seconds'
+            cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -473,6 +589,41 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds'
             cand --timeout 'Request/operation timeout in seconds'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;tasks'= {
+            cand --limit 'Maximum tasks to fetch per node'
+            cand --status 'Filter tasks by status'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand --errors 'Show only failed tasks (alias for --status error)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;storage'= {
+            cand --content 'Filter storage pools by supported content type (e.g. ''iso'', ''vztmpl'', ''images'', ''backup'')'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand --active 'Show only active storage pools'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -526,6 +677,81 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
             cand --help 'Print help'
+        }
+        &'pvectl;auth'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand set 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)'
+            cand rm 'Remove a node API token from the OS keyring'
+            cand status 'Show API token resolution status per configured node (env vs keyring vs missing)'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;auth;set'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand --stdin 'Read API token from standard input instead of interactive prompt'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;auth;rm'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;auth;status'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;auth;help'= {
+            cand set 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)'
+            cand rm 'Remove a node API token from the OS keyring'
+            cand status 'Show API token resolution status per configured node (env vs keyring vs missing)'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;auth;help;set'= {
+        }
+        &'pvectl;auth;help;rm'= {
+        }
+        &'pvectl;auth;help;status'= {
+        }
+        &'pvectl;auth;help;help'= {
         }
         &'pvectl;doctor'= {
             cand -C 'Explicit configuration file path'
@@ -595,9 +821,12 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand vm 'Manage QEMU virtual machines'
             cand snap 'Manage guest snapshots'
             cand logs 'Fetch and filter node syslog entries'
+            cand tasks 'List recent, running, or failed node tasks'
+            cand storage 'Inspect node storage pools and capacity across configured nodes'
             cand wake 'Wake an offline node via Wake-on-LAN and poll readiness'
             cand templates 'List available LXC OS templates across nodes and storages'
             cand init 'Write a starter .pvectl.toml configuration file'
+            cand auth 'Manage Proxmox API tokens in the OS keyring'
             cand doctor 'Verify Proxmox API reachability, tokens, and SSH connectivity'
             cand completions 'Generate shell autocompletions script'
             cand man 'Generate UNIX roff man page'
@@ -617,6 +846,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand shutdown 'Gracefully shut down an LXC container'
             cand restart 'Restart an LXC container'
             cand status 'Inspect LXC container status'
+            cand clone 'Clone an LXC container or template'
+            cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
         }
         &'pvectl;help;ct;create'= {
         }
@@ -630,12 +861,18 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;help;ct;status'= {
         }
+        &'pvectl;help;ct;clone'= {
+        }
+        &'pvectl;help;ct;rm'= {
+        }
         &'pvectl;help;vm'= {
             cand start 'Start a QEMU VM'
             cand stop 'Force-stop a QEMU VM'
             cand shutdown 'Gracefully shut down a QEMU VM (ACPI / guest agent)'
             cand restart 'Reboot a QEMU VM'
             cand status 'Inspect QEMU VM status'
+            cand clone 'Clone a QEMU VM or template'
+            cand rm 'Destroy (remove) a QEMU VM (requires --force/--yes)'
         }
         &'pvectl;help;vm;start'= {
         }
@@ -646,6 +883,10 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;help;vm;restart'= {
         }
         &'pvectl;help;vm;status'= {
+        }
+        &'pvectl;help;vm;clone'= {
+        }
+        &'pvectl;help;vm;rm'= {
         }
         &'pvectl;help;snap'= {
             cand ls 'List snapshots for a guest'
@@ -663,11 +904,26 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;help;logs'= {
         }
+        &'pvectl;help;tasks'= {
+        }
+        &'pvectl;help;storage'= {
+        }
         &'pvectl;help;wake'= {
         }
         &'pvectl;help;templates'= {
         }
         &'pvectl;help;init'= {
+        }
+        &'pvectl;help;auth'= {
+            cand set 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)'
+            cand rm 'Remove a node API token from the OS keyring'
+            cand status 'Show API token resolution status per configured node (env vs keyring vs missing)'
+        }
+        &'pvectl;help;auth;set'= {
+        }
+        &'pvectl;help;auth;rm'= {
+        }
+        &'pvectl;help;auth;status'= {
         }
         &'pvectl;help;doctor'= {
         }

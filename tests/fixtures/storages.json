@@ -5,14 +5,32 @@
       "type": "dir",
       "content": "backup,iso,vztmpl",
       "active": 1,
-      "enabled": 1
+      "enabled": 1,
+      "shared": 0,
+      "used": 10737418240,
+      "avail": 96636764160,
+      "total": 107374182400,
+      "used_fraction": 0.1
     },
     {
       "storage": "local-lvm",
       "type": "lvmthin",
       "content": "images,rootdir",
       "active": 1,
-      "enabled": 1
+      "enabled": 1,
+      "shared": 0,
+      "used": 214748364800,
+      "avail": 214748364800,
+      "total": 429496729600,
+      "used_fraction": 0.5
+    },
+    {
+      "storage": "nfs-backup",
+      "type": "nfs",
+      "content": "backup,iso",
+      "active": 0,
+      "enabled": 1,
+      "shared": 1
     }
   ]
 }

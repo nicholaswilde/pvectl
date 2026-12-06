@@ -66,15 +66,27 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 - `pvectl exec <TARGET> [--all] [--match <GLOB>] [--running] -- <CMD...>`: Execute commands on a single guest or fan out in parallel (`ssh ... pct exec` for LXC; `/agent/exec` with SSH fallback for QEMU).
 - `pvectl ip <TARGET> [--ipv6]`: Resolve and print a guest's primary non-loopback IPv4 or IPv6 address.
 - `pvectl ct create <HOSTNAME> --node <NODE> [--vmid <ID>] [--template <NAME>] [--storage <STORAGE>] [--memory <MIB>] [--cores <N>] [--rootfs-gb <GIB>] [--bridge <BRIDGE>] [--dry-run] [--bootstrap]`: Generate or execute `pct create` with optional idempotent bootstrap (`openssh-server`, `syncthing`, purge `cloud-init`, enable root SSH).
-- `pvectl ct start|stop|restart|status <TARGET>`: Control LXC container power state or inspect live status.
+- `pvectl ct start|stop|shutdown|restart <TARGET> [--wait]`: Control LXC container power state (optionally polling UPID completion).
+- `pvectl ct status <TARGET>`: Inspect live LXC container status.
+- `pvectl ct clone <SOURCE> [--name|--hostname <NAME>] [--newid <ID>] [--target <NODE>] [--storage <STORAGE>] [--full] [--wait]`: Clone an LXC container or template (auto-allocates VMID via `/cluster/nextid` if `--newid` omitted).
+- `pvectl ct rm <TARGET> --force|--yes [--purge] [--wait]` (aliases `delete`, `destroy`): Destroy an LXC container (requires `--force`/`-f`/`--yes`/`-y`).
+- `pvectl vm start|stop|shutdown|restart <TARGET> [--wait]`: Control QEMU VM power state (optionally polling UPID completion).
+- `pvectl vm status <TARGET>`: Inspect live QEMU VM status.
+- `pvectl vm clone <SOURCE> [--name|--hostname <NAME>] [--newid <ID>] [--target <NODE>] [--storage <STORAGE>] [--full] [--wait]`: Clone a QEMU VM or template (auto-allocates VMID via `/cluster/nextid` if `--newid` omitted).
+- `pvectl vm rm <TARGET> --force|--yes [--purge] [--wait]` (aliases `delete`, `destroy`): Destroy a QEMU VM (requires `--force`/`-f`/`--yes`/`-y`).
 - `pvectl snap ls <TARGET>`: List snapshots for an LXC container or QEMU VM.
-- `pvectl snap create <TARGET> <NAME> [--description <TEXT>] [--vmstate]`: Create a guest snapshot (`--vmstate` for QEMU RAM state).
-- `pvectl snap rollback <TARGET> <NAME>`: Roll back a guest to a snapshot.
-- `pvectl snap del <TARGET> <NAME>` (aliases `delete`, `rm`): Delete a snapshot.
+- `pvectl snap create <TARGET> <NAME> [--description <TEXT>] [--vmstate] [--wait]`: Create a guest snapshot (`--vmstate` for QEMU RAM state).
+- `pvectl snap rollback <TARGET> <NAME> [--wait]`: Roll back a guest to a snapshot.
+- `pvectl snap del <TARGET> <NAME> [--wait]` (aliases `delete`, `rm`): Delete a snapshot.
 - `pvectl logs [--level err|warn|info] [--service <TAG>] [--limit <N>] [--since <SINCE>]`: Fetch and filter node syslog entries (default limit `50`).
+- `pvectl tasks [--limit <N>] [--status running|ok|error] [--errors]`: List recent, running, or failed node tasks across configured nodes (default limit `50`).
+- `pvectl storage [--content <TYPE>] [--active]`: Inspect node storage pools, status, and capacity across configured nodes.
 - `pvectl wake <NODE> [--via <SSH_HOST>] [--wait] [--check-only] [--force]`: Send 102-byte UDP Wake-on-LAN magic packet natively or via SSH relay and optionally poll TCP ports `22` and `8006`.
 - `pvectl templates [--storage <STORAGE>]`: List available LXC OS templates (`vztmpl`) across node storages.
 - `pvectl init [--force]`: Write a starter `.pvectl.toml` in the current working directory.
+- `pvectl auth set <NODE> [--stdin]`: Store a node API token in the OS keyring via hidden prompt or `--stdin` (never as a CLI argument).
+- `pvectl auth rm <NODE>` (aliases `delete`, `del`): Remove a node API token from the OS keyring.
+- `pvectl auth status`: Show token resolution status per configured node (`env`, `keyring`, `invalid`, or `missing`) without printing secrets.
 - `pvectl doctor`: Verify config discovery, `ssh` binary, API token resolution, Proxmox API `/version`, and SSH reachability.
 - `pvectl completions <SHELL>`: Generate shell completion scripts (`bash`, `zsh`, `fish`, `powershell`, `elvish`).
 - `pvectl update`: Self-update `pvectl` from GitHub Releases.
@@ -126,7 +138,7 @@ insecure = true
 
 ## Security
 
-- **API Token Resolution:** Resolves tokens per node from `token_env` environment variable (accepting `user@realm!id=secret` or `PVEAPIToken=user@realm!id=secret`) or falls back to OS keyring (`service = "pvectl"`, account `keyring_user` or `node.name`). Never store plaintext tokens in `.pvectl.toml` or `~/.config/pvectl/config.toml`.
+- **API Token Resolution:** Resolves tokens per node from `token_env` environment variable (accepting `user@realm!id=secret` or `PVEAPIToken=user@realm!id=secret`) or falls back to OS keyring (`service = "pvectl"`, account `keyring_user` or `node.name`). Manage keyring entries via `pvectl auth set|rm|status` (tokens are read via hidden prompt or `--stdin`, never CLI args or printed in output). Never store plaintext tokens in `.pvectl.toml` or `~/.config/pvectl/config.toml`.
 - **TLS Verification:** Self-signed Proxmox VE certificates can be accepted per node (`insecure = true`), globally in `[defaults]`, or via `--insecure` / `PVECTL_INSECURE=true`.
 - **Exit Code Contract:** Returns `1` for configuration, API, and runtime errors; propagates guest non-zero exit codes on single-target `exec`.
 
@@ -140,7 +152,7 @@ insecure = true
 - `src/pve/client.rs`, `src/pve/mod.rs`, `src/pve/models.rs`: `reqwest` Proxmox `/api2/json` client, concurrent `MultiNodeCoordinator`, and guest/node target disambiguation.
 - `src/ssh.rs`: Non-interactive `ssh` (`BatchMode=yes`, optional `ControlMaster`) and `pct exec` runner.
 - `src/wol.rs`: 102-byte WoL magic packet builder, local UDP broadcast, SSH relay fallback, and TCP `22`/`8006` readiness poller.
-- `src/commands/`: Individual command modules (`ls`, `exec`, `ip`, `ct`, `snap`, `logs`, `wake`, `templates`, `init`, `doctor`, `completions`, `update`).
+- `src/commands/`: Individual command modules (`ls`, `exec`, `ip`, `ct`, `vm`, `snap`, `logs`, `tasks`, `storage`, `wake`, `templates`, `init`, `auth`, `doctor`, `completions`, `update`).
 
 ## Development & Quality Gates
 

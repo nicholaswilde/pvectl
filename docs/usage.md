@@ -22,13 +22,16 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | `ls` | List nodes, LXCs, and VMs | `pvectl ls --type lxc --status running` |
 | `exec` | Execute commands on one or more guests | `pvectl exec --all --running -- uptime` |
 | `ip` | Resolve primary IPv4/IPv6 address | `pvectl ip caddy --ipv6` |
-| `ct` | Create and manage LXC containers (`create`, `start`, `stop`, `shutdown`, `restart`, `status`) | `pvectl ct create app01 --node pve04 --dry-run` |
-| `vm` | Manage QEMU virtual machines (`start`, `stop`, `shutdown`, `restart`, `status`) | `pvectl vm shutdown k3s-node1` |
-| `snap` | List, create, rollback, delete snapshots | `pvectl snap create 101 pre-upgrade` |
+| `ct` | Create, clone, destroy, and manage LXC containers (`create`, `clone`, `rm`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`) | `pvectl ct clone 9000 --hostname web01 --wait` |
+| `vm` | Clone, destroy, and manage QEMU virtual machines (`clone`, `rm`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`) | `pvectl vm shutdown k3s-node1 --wait` |
+| `snap` | List, create, rollback, delete snapshots (`--wait` on mutating ops) | `pvectl snap create 101 pre-upgrade --wait` |
 | `logs` | View and filter node syslog entries | `pvectl logs --since 1h --level warn --service pvedaemon` |
+| `tasks` | List recent, running, or failed node tasks | `pvectl tasks --errors --limit 25` |
+| `storage` | Inspect node storage pools and capacity | `pvectl storage --active --content images` |
 | `wake` | Wake an offline node via WoL | `pvectl wake pve03 --via pve04 --wait` |
 | `templates` | List available LXC OS templates | `pvectl templates --storage local` |
 | `init` | Write starter `.pvectl.toml` | `pvectl init` |
+| `auth` | Manage OS keyring API tokens (`set`, `rm`, `status`) | `pvectl auth status` |
 | `doctor` | Verify API tokens, TLS, and SSH | `pvectl doctor` |
 | `completions` | Generate shell completions | `pvectl completions zsh` |
 | `update` | Self-update from GitHub Releases | `pvectl update` |

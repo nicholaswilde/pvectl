@@ -1,3 +1,4 @@
+pub mod auth;
 pub mod completions;
 pub mod ct;
 pub mod doctor;
@@ -7,6 +8,8 @@ pub mod ip;
 pub mod logs;
 pub mod ls;
 pub mod snap;
+pub mod storage;
+pub mod tasks;
 pub mod templates;
 pub mod update;
 pub mod vm;

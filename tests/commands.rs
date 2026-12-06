@@ -5,9 +5,10 @@ use std::time::Duration;
 
 use clap_complete::Shell;
 use pvectl::cli::{
-    Cli, Commands, CtArgs, CtCommands, CtCreateArgs, ExecArgs, IpArgs, LogLevel, LogsArgs, LsArgs,
-    ResourceTypeFilter, SnapArgs, SnapCommands, StatusFilter, TemplatesArgs, VmArgs, VmCommands,
-    WakeArgs,
+    AuthArgs, AuthCommands, Cli, Commands, CtArgs, CtCommands, CtCreateArgs, ExecArgs,
+    GuestCloneArgs, GuestRmArgs, IpArgs, LogLevel, LogsArgs, LsArgs, ResourceTypeFilter, SnapArgs,
+    SnapCommands, StatusFilter, StorageArgs, TaskStatusFilter, TasksArgs, TemplatesArgs, VmArgs,
+    VmCommands, WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, resolve_config_layers, resolve_node_token,
@@ -25,7 +26,7 @@ use pvectl::wol::{
 };
 use serde_json::json;
 use tempfile::tempdir;
-use wiremock::matchers::{method, path, query_param};
+use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn fixture(name: &str) -> String {
@@ -114,9 +115,16 @@ fn sample_cli(
 fn test_output_and_error_helpers() {
     assert!(!style_status("running").is_empty());
     assert!(!style_status("ONLINE").is_empty());
+    assert!(!style_status("active").is_empty());
     assert!(!style_status("stopped").is_empty());
     assert!(!style_status("offline").is_empty());
+    assert!(!style_status("inactive").is_empty());
+    assert!(!style_status("disabled").is_empty());
     assert!(!style_status("paused").is_empty());
+    assert!(!style_status("env").is_empty());
+    assert!(!style_status("keyring").is_empty());
+    assert!(!style_status("missing").is_empty());
+    assert!(!style_status("invalid").is_empty());
     assert!(style_prefix("[pve04/caddy]", true).contains("caddy"));
     assert!(style_prefix("[pve04/caddy]", false).contains("caddy"));
 
@@ -156,6 +164,7 @@ fn test_output_and_error_helpers() {
     assert_eq!(format_bytes(512), "512B");
     assert_eq!(format_bytes(5 * 1024 * 1024), "5M");
     assert_eq!(format_bytes(3 * 1024 * 1024 * 1024), "3.0G");
+    assert_eq!(format_bytes(2 * 1024 * 1024 * 1024 * 1024), "2.0T");
 
     assert_eq!(format_uptime(0), "-");
     assert_eq!(format_uptime(45), "45s");
@@ -754,14 +763,17 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
             name: "s1".into(),
             description: Some("desc".into()),
             vmstate: true,
+            wait: false,
         },
         SnapCommands::Rollback {
             target: "101".into(),
             name: "pre-upgrade".into(),
+            wait: false,
         },
         SnapCommands::Del {
             target: "101".into(),
             name: "pre-upgrade".into(),
+            wait: false,
         },
     ] {
         let mut out = Vec::new();
@@ -1078,15 +1090,19 @@ async fn test_run_ct_exec_and_wake() {
     for cmd in [
         CtCommands::Start {
             target: "101".into(),
+            wait: false,
         },
         CtCommands::Stop {
             target: "101".into(),
+            wait: false,
         },
         CtCommands::Shutdown {
             target: "101".into(),
+            wait: false,
         },
         CtCommands::Restart {
             target: "101".into(),
+            wait: false,
         },
         CtCommands::Status {
             target: "101".into(),
@@ -1108,9 +1124,11 @@ async fn test_run_ct_exec_and_wake() {
     for bad_ct in [
         CtCommands::Start {
             target: "k3s-node1".into(),
+            wait: false,
         },
         CtCommands::Shutdown {
             target: "k3s-node1".into(),
+            wait: false,
         },
         CtCommands::Status {
             target: "k3s-node1".into(),
@@ -1138,24 +1156,28 @@ async fn test_run_ct_exec_and_wake() {
         (
             VmCommands::Start {
                 target: "k3s-node1".into(),
+                wait: false,
             },
             "start",
         ),
         (
             VmCommands::Stop {
                 target: "201".into(),
+                wait: false,
             },
             "stop",
         ),
         (
             VmCommands::Shutdown {
                 target: "k3s-node1".into(),
+                wait: false,
             },
             "shutdown",
         ),
         (
             VmCommands::Restart {
                 target: "201".into(),
+                wait: false,
             },
             "reboot",
         ),
@@ -1197,6 +1219,7 @@ async fn test_run_ct_exec_and_wake() {
     for bad_vm in [
         VmCommands::Start {
             target: "101".into(),
+            wait: false,
         },
         VmCommands::Status {
             target: "101".into(),
@@ -1472,4 +1495,1124 @@ async fn test_run_ct_exec_and_wake() {
         .unwrap_err(),
         PvectlError::Timeout { .. }
     ));
+}
+
+#[tokio::test]
+async fn test_wait_polling_and_tasks_command() {
+    let server = MockServer::start().await;
+    let upid_ok = "UPID:pve04:00001001:000ABC01:67521000:vzstart:101:root@pam!pvectl:";
+    let upid_fail = "UPID:pve04:00001002:000ABC02:67521001:qmstop:201:root@pam!pvectl:";
+    let upid_snap = "UPID:pve04:00001003:000ABC03:67521002:vzsnapshot:101:root@pam!pvectl:";
+    let upid_timeout = "UPID:pve04:00001004:000ABC04:67521003:vzreboot:101:root@pam!pvectl:";
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+
+    // LXC power ops returning UPIDs
+    for action in ["start", "stop", "shutdown"] {
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/api2/json/nodes/pve04/lxc/101/status/{action}"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": upid_ok})))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/reboot"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": upid_timeout})))
+        .mount(&server)
+        .await;
+
+    // QEMU power ops returning OK or failing UPID
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": upid_ok})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/shutdown"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": upid_fail})))
+        .mount(&server)
+        .await;
+
+    // Snapshot ops returning UPIDs
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/snapshot"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": upid_snap})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(
+            "/api2/json/nodes/pve04/lxc/101/snapshot/pre-upgrade/rollback",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": upid_snap})))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/snapshot/pre-upgrade"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": upid_fail})))
+        .mount(&server)
+        .await;
+
+    // Task status endpoints
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api2/json/nodes/pve04/tasks/{upid_ok}/status"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "stopped", "exitstatus": "OK" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api2/json/nodes/pve04/tasks/{upid_snap}/status"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running" }
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api2/json/nodes/pve04/tasks/{upid_snap}/status"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "stopped", "exitstatus": "OK" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api2/json/nodes/pve04/tasks/{upid_fail}/status"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "stopped", "exitstatus": "TASK ERROR: lock failed" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/api2/json/nodes/pve04/tasks/{upid_timeout}/status"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running" }
+        })))
+        .mount(&server)
+        .await;
+
+    // Node tasks list endpoints
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("limit", "50"))
+        .and(query_param("source", "all"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("tasks.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("limit", "10"))
+        .and(query_param("source", "active"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("tasks.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("limit", "10"))
+        .and(query_param("statusfilter", "ok"))
+        .and(query_param("source", "archive"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("tasks.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("limit", "10"))
+        .and(query_param("errors", "1"))
+        .and(query_param("source", "archive"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("tasks.json")))
+        .mount(&server)
+        .await;
+
+    std::env::set_var("PVECTL_CMD_TEST_TASKS_TOK", "root@pam!pvectl=sec");
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(
+        dir.path(),
+        &server.uri(),
+        "PVECTL_CMD_TEST_TASKS_TOK",
+        "table",
+        true,
+    );
+
+    // ct start/stop/shutdown --wait across Table/Json/Plain
+    for (cmd, fmt) in [
+        (
+            CtCommands::Start {
+                target: "101".into(),
+                wait: true,
+            },
+            OutputFormat::Table,
+        ),
+        (
+            CtCommands::Stop {
+                target: "101".into(),
+                wait: true,
+            },
+            OutputFormat::Json,
+        ),
+        (
+            CtCommands::Shutdown {
+                target: "101".into(),
+                wait: true,
+            },
+            OutputFormat::Plain,
+        ),
+    ] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs { command: cmd }),
+                cfg_path.clone(),
+                Some(fmt),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("OK"));
+    }
+
+    // ct restart --wait timeout (timeout = 1s)
+    let mut timeout_cli = sample_cli(
+        Commands::Ct(CtArgs {
+            command: CtCommands::Restart {
+                target: "101".into(),
+                wait: true,
+            },
+        }),
+        cfg_path.clone(),
+        None,
+        None,
+    );
+    timeout_cli.timeout = Some(1);
+    let mut out = Vec::new();
+    let to_err = pvectl::run(timeout_cli, &mut out).await.unwrap_err();
+    assert!(matches!(to_err, PvectlError::Timeout { secs: 1, .. }));
+
+    // vm start --wait OK & vm shutdown --wait TaskFailed
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Start {
+                    target: "201".into(),
+                    wait: true,
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let vm_text = String::from_utf8(out).unwrap();
+    assert!(vm_text.contains("\"task_status\": \"OK\""));
+
+    let mut out = Vec::new();
+    let vm_fail = pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Shutdown {
+                    target: "201".into(),
+                    wait: true,
+                },
+            }),
+            cfg_path.clone(),
+            None,
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(vm_fail, PvectlError::TaskFailed { .. }));
+    assert_eq!(vm_fail.exit_code(), 1);
+
+    // snap create/rollback --wait OK & snap del --wait TaskFailed
+    for (cmd, fmt) in [
+        (
+            SnapCommands::Create {
+                target: "101".into(),
+                name: "s-wait".into(),
+                description: None,
+                vmstate: false,
+                wait: true,
+            },
+            OutputFormat::Table,
+        ),
+        (
+            SnapCommands::Rollback {
+                target: "101".into(),
+                name: "pre-upgrade".into(),
+                wait: true,
+            },
+            OutputFormat::Json,
+        ),
+    ] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Snap(SnapArgs { command: cmd }),
+                cfg_path.clone(),
+                Some(fmt),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        assert!(String::from_utf8(out).unwrap().contains("OK"));
+    }
+
+    let mut out = Vec::new();
+    let snap_fail = pvectl::run(
+        sample_cli(
+            Commands::Snap(SnapArgs {
+                command: SnapCommands::Del {
+                    target: "101".into(),
+                    name: "pre-upgrade".into(),
+                    wait: true,
+                },
+            }),
+            cfg_path.clone(),
+            None,
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(snap_fail, PvectlError::TaskFailed { .. }));
+
+    // pvectl tasks across Table/Json/Plain and filters
+    for fmt in [OutputFormat::Table, OutputFormat::Json, OutputFormat::Plain] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Tasks(TasksArgs {
+                    limit: 50,
+                    status: None,
+                    errors: false,
+                }),
+                cfg_path.clone(),
+                Some(fmt),
+                Some("pve04"),
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("vzstart"));
+        assert!(text.contains("vzsnapshot"));
+    }
+
+    for (args, expected, forbidden) in [
+        (
+            TasksArgs {
+                limit: 10,
+                status: Some(TaskStatusFilter::Running),
+                errors: false,
+            },
+            "00001001",
+            "00001002",
+        ),
+        (
+            TasksArgs {
+                limit: 10,
+                status: Some(TaskStatusFilter::Ok),
+                errors: false,
+            },
+            "00001002",
+            "00001003",
+        ),
+        (
+            TasksArgs {
+                limit: 10,
+                status: Some(TaskStatusFilter::Error),
+                errors: true,
+            },
+            "00001003",
+            "00001002",
+        ),
+    ] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Tasks(args),
+                cfg_path.clone(),
+                Some(OutputFormat::Plain),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains(expected));
+        assert!(!text.contains(forbidden));
+    }
+
+    // contradictory --errors + --status ok -> InvalidInput
+    let mut out = Vec::new();
+    let bad_flags = pvectl::run(
+        sample_cli(
+            Commands::Tasks(TasksArgs {
+                limit: 10,
+                status: Some(TaskStatusFilter::Ok),
+                errors: true,
+            }),
+            cfg_path,
+            None,
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(bad_flags, PvectlError::InvalidInput(_)));
+
+    // multi-node tasks aggregation with one unreachable node warning
+    let dead_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_port = dead_listener.local_addr().unwrap().port();
+    drop(dead_listener);
+    let mut multi_cfg = resolved_for(
+        &server.uri(),
+        "PVECTL_CMD_TEST_TASKS_TOK",
+        OutputFormat::Plain,
+    );
+    multi_cfg.nodes.push(NodeConfig {
+        name: "pve-dead".to_string(),
+        api_url: format!("http://127.0.0.1:{dead_port}"),
+        ssh_host: None,
+        token_env: Some("PVECTL_CMD_TEST_TASKS_TOK".to_string()),
+        keyring_user: None,
+        mac: None,
+        broadcast: None,
+        wol_relay: None,
+        insecure: Some(true),
+    });
+    let mut out = Vec::new();
+    pvectl::commands::tasks::run(
+        TasksArgs {
+            limit: 50,
+            status: None,
+            errors: false,
+        },
+        &multi_cfg,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let multi_text = String::from_utf8(out).unwrap();
+    assert!(multi_text.contains("UPID:pve04:00001001"));
+}
+
+#[tokio::test]
+async fn test_run_storage_subcommand() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("storages.json")))
+        .mount(&server)
+        .await;
+
+    std::env::set_var("PVECTL_CMD_TEST_STORAGE_TOK", "root@pam!pvectl=sec");
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(
+        dir.path(),
+        &server.uri(),
+        "PVECTL_CMD_TEST_STORAGE_TOK",
+        "table",
+        true,
+    );
+
+    // Table, Json, Plain outputs
+    for fmt in [OutputFormat::Table, OutputFormat::Json, OutputFormat::Plain] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Storage(StorageArgs {
+                    content: None,
+                    active: false,
+                }),
+                cfg_path.clone(),
+                Some(fmt),
+                Some("pve04"),
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        match fmt {
+            OutputFormat::Table => {
+                assert!(text.contains('┌'));
+                assert!(text.contains("NODE"));
+                assert!(text.contains("TYPE"));
+                assert!(text.contains("USE%"));
+                assert!(text.contains("pve04"));
+                assert!(text.contains("local"));
+                assert!(text.contains("10.0G"));
+                assert!(text.contains("10.0%"));
+            }
+            OutputFormat::Json => {
+                assert!(text.contains("\"local\""));
+                assert!(text.contains("\"local-lvm\""));
+                assert!(text.contains("\"nfs-backup\""));
+                assert!(text.contains("\"used_fraction\": 0.5"));
+                assert!(text.contains("\"node\": \"pve04\""));
+            }
+            OutputFormat::Plain => {
+                assert!(text.contains(
+                    "pve04\tlocal\tdir\tactive\t10.0G\t90.0G\t100.0G\t10.0%\tbackup,iso,vztmpl"
+                ));
+                assert!(text.contains("local-lvm\t"));
+                assert!(text.contains("nfs-backup\t"));
+                assert!(text.contains("\tinactive\t"));
+                assert!(text.contains("-\t-\t-\t-"));
+            }
+        }
+    }
+
+    // --content iso (matches local and nfs-backup, excludes local-lvm)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: Some("iso".to_string()),
+                active: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("local\t"));
+    assert!(text.contains("nfs-backup\t"));
+    assert!(!text.contains("local-lvm"));
+
+    // --active (excludes nfs-backup)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("local\t"));
+    assert!(text.contains("local-lvm\t"));
+    assert!(!text.contains("nfs-backup"));
+
+    // --content iso --active (only local)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: Some("iso".to_string()),
+                active: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("local\t"));
+    assert!(!text.contains("local-lvm"));
+    assert!(!text.contains("nfs-backup"));
+
+    // --content images (only local-lvm)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: Some("images".to_string()),
+                active: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("local-lvm\t"));
+    assert!(!text.contains("nfs-backup"));
+
+    // empty --content -> InvalidInput
+    let mut out = Vec::new();
+    let bad = pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: Some("  ".to_string()),
+                active: false,
+            }),
+            cfg_path,
+            None,
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(bad, PvectlError::InvalidInput(_)));
+
+    // Multi-node aggregation: 1 reachable + 1 dead node succeeds with warning
+    let dead_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_port = dead_listener.local_addr().unwrap().port();
+    drop(dead_listener);
+    let mut multi_cfg = resolved_for(
+        &server.uri(),
+        "PVECTL_CMD_TEST_STORAGE_TOK",
+        OutputFormat::Plain,
+    );
+    multi_cfg.nodes.push(NodeConfig {
+        name: "pve-dead".to_string(),
+        api_url: format!("http://127.0.0.1:{dead_port}"),
+        ssh_host: None,
+        token_env: Some("PVECTL_CMD_TEST_STORAGE_TOK".to_string()),
+        keyring_user: None,
+        mac: None,
+        broadcast: None,
+        wol_relay: None,
+        insecure: Some(true),
+    });
+    let mut out = Vec::new();
+    pvectl::commands::storage::run(
+        StorageArgs {
+            content: None,
+            active: false,
+        },
+        &multi_cfg,
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let multi_text = String::from_utf8(out).unwrap();
+    assert!(multi_text.contains("pve04\tlocal\t"));
+
+    // All nodes dead -> returns Err
+    let dead_cfg = resolved_for(
+        &format!("http://127.0.0.1:{dead_port}"),
+        "PVECTL_CMD_TEST_STORAGE_TOK",
+        OutputFormat::Plain,
+    );
+    let mut out = Vec::new();
+    assert!(pvectl::commands::storage::run(
+        StorageArgs {
+            content: None,
+            active: false,
+        },
+        &dead_cfg,
+        &mut out,
+    )
+    .await
+    .is_err());
+}
+
+#[tokio::test]
+async fn test_run_auth_status_env() {
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(
+        dir.path(),
+        "https://192.0.2.10:8006",
+        "PVECTL_CMD_TEST_AUTH_TOK",
+        "table",
+        false,
+    );
+    let secret = "super-secret-auth-status-987";
+    std::env::set_var(
+        "PVECTL_CMD_TEST_AUTH_TOK",
+        format!("root@pam!pvectl={secret}"),
+    );
+
+    for fmt in [OutputFormat::Json, OutputFormat::Table, OutputFormat::Plain] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Auth(AuthArgs {
+                    command: AuthCommands::Status,
+                }),
+                cfg_path.clone(),
+                Some(fmt),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let rendered = String::from_utf8(out).unwrap();
+        assert!(rendered.contains("pve04"));
+        assert!(rendered.contains("env"));
+        assert!(!rendered.contains(secret));
+    }
+}
+
+#[test]
+fn test_run_with_auth_set_rm_status() {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::io::Cursor;
+
+    use pvectl::commands::auth::{
+        inspect_node_auth, run_with, KeyringProbe, KeyringStore, TokenSource,
+    };
+
+    struct InMemoryKeyring(RefCell<HashMap<String, String>>);
+
+    impl KeyringStore for InMemoryKeyring {
+        fn set(&self, account: &str, token: &str) -> pvectl::error::Result<()> {
+            self.0
+                .borrow_mut()
+                .insert(account.to_string(), token.to_string());
+            Ok(())
+        }
+        fn delete(&self, account: &str) -> pvectl::error::Result<()> {
+            self.0
+                .borrow_mut()
+                .remove(account)
+                .map(|_| ())
+                .ok_or_else(|| PvectlError::NotFound {
+                    target: format!("keyring token for '{account}'"),
+                })
+        }
+        fn probe(&self, account: &str) -> KeyringProbe {
+            match self.0.borrow().get(account) {
+                Some(v) if normalize_api_token(v).is_ok() => KeyringProbe::Present,
+                Some(_) => KeyringProbe::Invalid,
+                None => KeyringProbe::Missing,
+            }
+        }
+    }
+
+    let store = InMemoryKeyring(RefCell::new(HashMap::new()));
+    let mut cfg = resolved_for(
+        "https://192.0.2.10:8006",
+        "PVECTL_AUTH_MOCK_UNSET",
+        OutputFormat::Json,
+    );
+    cfg.nodes[0].keyring_user = Some("pve04-acct".to_string());
+
+    // set --stdin
+    let mut out = Vec::new();
+    run_with(
+        AuthArgs {
+            command: AuthCommands::Set {
+                node: "pve04".into(),
+                stdin: true,
+            },
+        },
+        &cfg,
+        &store,
+        &mut Cursor::new(b"root@pam!pvectl=kr-tok-123\n"),
+        |_| unreachable!(),
+        |_| None,
+        &mut out,
+    )
+    .unwrap();
+    let set_out = String::from_utf8(out).unwrap();
+    assert!(set_out.contains("\"action\": \"stored\""));
+    assert!(!set_out.contains("kr-tok-123"));
+
+    // status -> keyring
+    let mut out = Vec::new();
+    run_with(
+        AuthArgs {
+            command: AuthCommands::Status,
+        },
+        &cfg,
+        &store,
+        &mut Cursor::new(b""),
+        |_| unreachable!(),
+        |_| None,
+        &mut out,
+    )
+    .unwrap();
+    let st_out = String::from_utf8(out).unwrap();
+    assert!(st_out.contains("\"source\": \"keyring\""));
+    assert!(!st_out.contains("kr-tok-123"));
+
+    // set via interactive prompt + inspect invalid env
+    let mut out = Vec::new();
+    run_with(
+        AuthArgs {
+            command: AuthCommands::Set {
+                node: "pve04".into(),
+                stdin: false,
+            },
+        },
+        &cfg,
+        &store,
+        &mut Cursor::new(b""),
+        |_| Ok("PVEAPIToken=root@pam!pvectl=prompt-tok-456".to_string()),
+        |_| None,
+        &mut out,
+    )
+    .unwrap();
+    assert!(!String::from_utf8(out).unwrap().contains("prompt-tok-456"));
+
+    let bad_env = inspect_node_auth(&cfg.nodes[0], &store, |_| Some("bad".to_string()));
+    assert_eq!(bad_env.source, TokenSource::Invalid);
+
+    // rm -> missing
+    let mut out = Vec::new();
+    run_with(
+        AuthArgs {
+            command: AuthCommands::Rm {
+                node: "pve04".into(),
+            },
+        },
+        &cfg,
+        &store,
+        &mut Cursor::new(b""),
+        |_| unreachable!(),
+        |_| None,
+        &mut out,
+    )
+    .unwrap();
+    assert!(String::from_utf8(out)
+        .unwrap()
+        .contains("\"action\": \"removed\""));
+
+    let miss = inspect_node_auth(&cfg.nodes[0], &store, |_| None);
+    assert_eq!(miss.source, TokenSource::Missing);
+}
+
+#[tokio::test]
+async fn test_run_guest_clone_and_rm() {
+    // 1. Safety guard check: rm without --force/--yes fails BEFORE any HTTP request is made.
+    let guard_server = MockServer::start().await;
+    std::env::set_var("PVECTL_CMD_TEST_CLONE_TOK", "root@pam!pvectl=sec");
+    let dir = tempdir().unwrap();
+    let guard_cfg = write_cfg(
+        dir.path(),
+        &guard_server.uri(),
+        "PVECTL_CMD_TEST_CLONE_TOK",
+        "table",
+        false,
+    );
+
+    for cmd in [
+        Commands::Ct(CtArgs {
+            command: CtCommands::Rm(GuestRmArgs {
+                target: "101".into(),
+                force: false,
+                purge: false,
+                wait: false,
+            }),
+        }),
+        Commands::Vm(VmArgs {
+            command: VmCommands::Rm(GuestRmArgs {
+                target: "201".into(),
+                force: false,
+                purge: true,
+                wait: true,
+            }),
+        }),
+    ] {
+        let mut out = Vec::new();
+        let err = pvectl::run(sample_cli(cmd, guard_cfg.clone(), None, None), &mut out)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, PvectlError::InvalidInput(_)));
+        assert!(err.to_string().contains("--force"));
+    }
+    assert!(guard_server.received_requests().await.unwrap().is_empty());
+
+    // 2. Full clone & rm flow against mock PVE API
+    let server = MockServer::start().await;
+    let upid_ct_clone = "UPID:pve04:00003001:000ABCDE:67521000:vzclone:101:root@pam!pvectl:";
+    let upid_vm_clone = "UPID:pve04:00003002:000ABCDF:67521001:qmclone:201:root@pam!pvectl:";
+    let upid_ct_rm = "UPID:pve04:00003003:000ABCE0:67521002:vzdestroy:101:root@pam!pvectl:";
+    let upid_vm_rm = "UPID:pve04:00003004:000ABCE1:67521003:qmdestroy:201:root@pam!pvectl:";
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/nextid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": "250"})))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/clone"))
+        .and(body_json(json!({
+            "newid": 150,
+            "hostname": "caddy-clone",
+            "target": "pve05",
+            "storage": "local-lvm",
+            "full": 1
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": upid_ct_clone})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/clone"))
+        .and(body_json(json!({
+            "newid": 250,
+            "name": "k3s-node2"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": upid_vm_clone})))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/lxc/101"))
+        .and(query_param("purge", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": upid_ct_rm})))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/qemu/201"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": upid_vm_rm})))
+        .mount(&server)
+        .await;
+
+    for upid in [upid_ct_clone, upid_vm_clone, upid_ct_rm, upid_vm_rm] {
+        Mock::given(method("GET"))
+            .and(path(format!("/api2/json/nodes/pve04/tasks/{upid}/status")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "status": "stopped", "exitstatus": "OK" }
+            })))
+            .mount(&server)
+            .await;
+    }
+
+    let cfg_path = write_cfg(
+        dir.path(),
+        &server.uri(),
+        "PVECTL_CMD_TEST_CLONE_TOK",
+        "table",
+        false,
+    );
+
+    // ct clone with explicit --newid, --hostname, --target, --storage, --full, --wait (table & json)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Clone(GuestCloneArgs {
+                    source: "101".into(),
+                    name: Some("caddy-clone".into()),
+                    newid: Some(150),
+                    target_node: Some("pve05".into()),
+                    storage: Some("local-lvm".into()),
+                    full: true,
+                    wait: true,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let ct_table = String::from_utf8(out).unwrap();
+    assert!(ct_table.contains("150"));
+    assert!(ct_table.contains("caddy-clone"));
+    assert!(ct_table.contains("pve05"));
+    assert!(ct_table.contains("OK"));
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Clone(GuestCloneArgs {
+                    source: "caddy".into(),
+                    name: Some("caddy-clone".into()),
+                    newid: Some(150),
+                    target_node: Some("pve05".into()),
+                    storage: Some("local-lvm".into()),
+                    full: true,
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let ct_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(ct_json["newid"], 150);
+    assert_eq!(ct_json["target_node"], "pve05");
+    assert_eq!(ct_json["full"], true);
+
+    // vm clone with omitted --newid (auto-allocated via cluster/nextid)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Clone(GuestCloneArgs {
+                    source: "k3s-node1".into(),
+                    name: Some("k3s-node2".into()),
+                    newid: None,
+                    target_node: None,
+                    storage: None,
+                    full: false,
+                    wait: true,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let vm_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(vm_json["newid"], 250);
+    assert_eq!(vm_json["target_node"], "pve04");
+    assert_eq!(vm_json["task_status"], "OK");
+
+    // Wrong-kind rejection
+    let mut out = Vec::new();
+    let wrong_clone = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Clone(GuestCloneArgs {
+                    source: "201".into(),
+                    name: None,
+                    newid: Some(300),
+                    target_node: None,
+                    storage: None,
+                    full: false,
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            None,
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(wrong_clone, PvectlError::InvalidInput(_)));
+
+    let mut out = Vec::new();
+    let wrong_rm = pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Rm(GuestRmArgs {
+                    target: "101".into(),
+                    force: true,
+                    purge: false,
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            None,
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(wrong_rm, PvectlError::InvalidInput(_)));
+
+    // ct rm --force --purge --wait
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Rm(GuestRmArgs {
+                    target: "101".into(),
+                    force: true,
+                    purge: true,
+                    wait: true,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let ct_rm_table = String::from_utf8(out).unwrap();
+    assert!(ct_rm_table.contains("destroy"));
+    assert!(ct_rm_table.contains("OK"));
+
+    // vm rm --force --wait (without purge)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Rm(GuestRmArgs {
+                    target: "201".into(),
+                    force: true,
+                    purge: false,
+                    wait: true,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let vm_rm_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(vm_rm_json["action"], "destroy");
+    assert_eq!(vm_rm_json["purge"], false);
+    assert_eq!(vm_rm_json["task_status"], "OK");
 }

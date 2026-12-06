@@ -103,6 +103,11 @@ impl NodeConfig {
         self.ssh_host.as_deref().unwrap_or(&self.name)
     }
 
+    /// Effective OS keyring account name (falls back to `name` when `keyring_user` is unset).
+    pub fn keyring_account(&self) -> &str {
+        self.keyring_user.as_deref().unwrap_or(&self.name)
+    }
+
     /// Whether TLS verification should be skipped for this node.
     pub fn is_insecure(&self, global_insecure: bool) -> bool {
         self.insecure.unwrap_or(false) || global_insecure
@@ -371,11 +376,19 @@ pub fn select_nodes<'a>(
     }
 }
 
+/// OS keyring service name used for storing and reading Proxmox API tokens.
+pub const KEYRING_SERVICE: &str = "pvectl";
+
 /// Normalize a Proxmox API token to `PVEAPIToken=<user@realm!tokenid=secret>`.
 pub fn normalize_api_token(raw: &str) -> Result<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(PvectlError::InvalidInput("API token is empty".to_string()));
+    }
+    if trimmed.contains(['\n', '\r']) {
+        return Err(PvectlError::InvalidInput(
+            "API token must be a single line".to_string(),
+        ));
     }
     if let Some(rest) = trimmed.strip_prefix("PVEAPIToken=") {
         if !rest.contains('!') || !rest.contains('=') {
@@ -404,8 +417,8 @@ pub fn resolve_node_token(node: &NodeConfig) -> Result<String> {
         }
     }
 
-    let account = node.keyring_user.as_deref().unwrap_or(&node.name);
-    if let Ok(entry) = keyring::Entry::new("pvectl", account) {
+    let account = node.keyring_account();
+    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, account) {
         if let Ok(secret) = entry.get_password() {
             if !secret.trim().is_empty() {
                 return normalize_api_token(&secret);
@@ -414,8 +427,13 @@ pub fn resolve_node_token(node: &NodeConfig) -> Result<String> {
     }
 
     let hint = match &node.token_env {
-        Some(var) => format!("set environment variable '{var}' or store secret in OS keyring (service='pvectl', user='{account}')"),
-        None => format!("configure 'token_env' on node '{}' or store secret in OS keyring (service='pvectl', user='{account}')", node.name),
+        Some(var) => format!(
+            "set environment variable '{var}' or store secret in OS keyring (service='{KEYRING_SERVICE}', user='{account}')"
+        ),
+        None => format!(
+            "configure 'token_env' on node '{}' or store secret in OS keyring (service='{KEYRING_SERVICE}', user='{account}')",
+            node.name
+        ),
     };
     Err(PvectlError::MissingToken {
         node: node.name.clone(),
@@ -530,6 +548,16 @@ mod tests {
         );
         assert!(normalize_api_token("missing-bang").is_err());
         assert!(normalize_api_token("   ").is_err());
+        assert!(normalize_api_token("root@pam!pvectl=sec\nret").is_err());
+        assert!(normalize_api_token("root@pam!pvectl=sec\rret").is_err());
+    }
+
+    #[test]
+    fn test_node_keyring_account() {
+        let mut node = sample_node("pve04", "https://192.0.2.10:8006");
+        assert_eq!(node.keyring_account(), "pve04");
+        node.keyring_user = Some("custom-account".to_string());
+        assert_eq!(node.keyring_account(), "custom-account");
     }
 
     #[test]

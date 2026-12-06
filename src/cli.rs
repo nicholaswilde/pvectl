@@ -80,6 +80,12 @@ pub enum Commands {
     /// Fetch and filter node syslog entries
     Logs(LogsArgs),
 
+    /// List recent, running, or failed node tasks
+    Tasks(TasksArgs),
+
+    /// Inspect node storage pools and capacity across configured nodes
+    Storage(StorageArgs),
+
     /// Wake an offline node via Wake-on-LAN and poll readiness
     Wake(WakeArgs),
 
@@ -88,6 +94,9 @@ pub enum Commands {
 
     /// Write a starter .pvectl.toml configuration file
     Init(InitArgs),
+
+    /// Manage Proxmox API tokens in the OS keyring
+    Auth(AuthArgs),
 
     /// Verify Proxmox API reachability, tokens, and SSH connectivity
     Doctor,
@@ -176,28 +185,45 @@ pub enum CtCommands {
     Start {
         /// Container hostname or VMID
         target: String,
+        /// Wait for the Proxmox task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
     },
     /// Stop an LXC container
     Stop {
         /// Container hostname or VMID
         target: String,
+        /// Wait for the Proxmox task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
     },
     /// Gracefully shut down an LXC container
     Shutdown {
         /// Container hostname or VMID
         target: String,
+        /// Wait for the Proxmox task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
     },
     /// Restart an LXC container
     #[command(alias = "reboot")]
     Restart {
         /// Container hostname or VMID
         target: String,
+        /// Wait for the Proxmox task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
     },
     /// Inspect LXC container status
     Status {
         /// Container hostname or VMID
         target: String,
     },
+    /// Clone an LXC container or template
+    Clone(GuestCloneArgs),
+    /// Destroy (remove) an LXC container (requires --force/--yes)
+    #[command(alias = "delete", alias = "destroy")]
+    Rm(GuestRmArgs),
 }
 
 #[derive(Args, Debug, Clone)]
@@ -212,28 +238,95 @@ pub enum VmCommands {
     Start {
         /// VM hostname or VMID
         target: String,
+        /// Wait for the Proxmox task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
     },
     /// Force-stop a QEMU VM
     Stop {
         /// VM hostname or VMID
         target: String,
+        /// Wait for the Proxmox task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
     },
     /// Gracefully shut down a QEMU VM (ACPI / guest agent)
     Shutdown {
         /// VM hostname or VMID
         target: String,
+        /// Wait for the Proxmox task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
     },
     /// Reboot a QEMU VM
     #[command(alias = "reboot")]
     Restart {
         /// VM hostname or VMID
         target: String,
+        /// Wait for the Proxmox task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
     },
     /// Inspect QEMU VM status
     Status {
         /// VM hostname or VMID
         target: String,
     },
+    /// Clone a QEMU VM or template
+    Clone(GuestCloneArgs),
+    /// Destroy (remove) a QEMU VM (requires --force/--yes)
+    #[command(alias = "delete", alias = "destroy")]
+    Rm(GuestRmArgs),
+}
+
+/// Arguments for cloning an LXC container or QEMU VM.
+#[derive(Args, Debug, Clone)]
+pub struct GuestCloneArgs {
+    /// Source guest hostname or VMID
+    pub source: String,
+
+    /// New guest name / hostname (maps to `hostname` for LXC, `name` for QEMU)
+    #[arg(long, visible_alias = "hostname")]
+    pub name: Option<String>,
+
+    /// VMID for the cloned guest (auto-allocated via cluster/nextid if omitted)
+    #[arg(long)]
+    pub newid: Option<u64>,
+
+    /// Target Proxmox node for the clone
+    #[arg(long = "target", value_name = "NODE")]
+    pub target_node: Option<String>,
+
+    /// Target storage pool for a full clone
+    #[arg(long)]
+    pub storage: Option<String>,
+
+    /// Create a full independent copy instead of a linked clone
+    #[arg(long)]
+    pub full: bool,
+
+    /// Wait for the Proxmox task to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
+}
+
+/// Arguments for destroying (removing) an LXC container or QEMU VM.
+#[derive(Args, Debug, Clone)]
+pub struct GuestRmArgs {
+    /// Guest hostname or VMID
+    pub target: String,
+
+    /// Confirm destructive guest removal (required safety guard)
+    #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+    pub force: bool,
+
+    /// Also remove guest from backup jobs, HA, and other configurations
+    #[arg(long)]
+    pub purge: bool,
+
+    /// Wait for the Proxmox task to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -303,6 +396,9 @@ pub enum SnapCommands {
         /// Include RAM state (QEMU VMs only)
         #[arg(long)]
         vmstate: bool,
+        /// Wait for the Proxmox task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
     },
     /// Rollback a guest to a snapshot
     Rollback {
@@ -310,6 +406,9 @@ pub enum SnapCommands {
         target: String,
         /// Snapshot name
         name: String,
+        /// Wait for the Proxmox task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
     },
     /// Delete a snapshot
     #[command(alias = "delete", alias = "rm")]
@@ -318,6 +417,9 @@ pub enum SnapCommands {
         target: String,
         /// Snapshot name
         name: String,
+        /// Wait for the Proxmox task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
     },
 }
 
@@ -345,6 +447,39 @@ pub struct LogsArgs {
     /// Start time filter: relative duration (e.g. '30m', '1h', '2d') or 'YYYY-MM-DD[ HH:MM:SS]'
     #[arg(long)]
     pub since: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum TaskStatusFilter {
+    Running,
+    Ok,
+    Error,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct TasksArgs {
+    /// Maximum tasks to fetch per node
+    #[arg(long, default_value_t = 50)]
+    pub limit: usize,
+
+    /// Filter tasks by status
+    #[arg(long, value_enum)]
+    pub status: Option<TaskStatusFilter>,
+
+    /// Show only failed tasks (alias for --status error)
+    #[arg(long)]
+    pub errors: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct StorageArgs {
+    /// Filter storage pools by supported content type (e.g. 'iso', 'vztmpl', 'images', 'backup')
+    #[arg(long)]
+    pub content: Option<String>,
+
+    /// Show only active storage pools
+    #[arg(long)]
+    pub active: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -381,6 +516,32 @@ pub struct InitArgs {
     /// Overwrite existing .pvectl.toml
     #[arg(long)]
     pub force: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct AuthArgs {
+    #[command(subcommand)]
+    pub command: AuthCommands,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum AuthCommands {
+    /// Store a node API token in the OS keyring (reads from --stdin or hidden prompt)
+    Set {
+        /// Node name from config (or keyring account fallback)
+        node: String,
+        /// Read API token from standard input instead of interactive prompt
+        #[arg(long)]
+        stdin: bool,
+    },
+    /// Remove a node API token from the OS keyring
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Node name from config (or keyring account fallback)
+        node: String,
+    },
+    /// Show API token resolution status per configured node (env vs keyring vs missing)
+    Status,
 }
 
 #[cfg(test)]
@@ -591,15 +752,15 @@ mod tests {
                 .unwrap()
                 .command,
             Commands::Ct(CtArgs {
-                command: CtCommands::Shutdown { target }
+                command: CtCommands::Shutdown { target, wait: false }
             }) if target == "101"
         ));
         assert!(matches!(
-            Cli::try_parse_from(["pvectl", "ct", "reboot", "101"])
+            Cli::try_parse_from(["pvectl", "ct", "reboot", "101", "--wait"])
                 .unwrap()
                 .command,
             Commands::Ct(CtArgs {
-                command: CtCommands::Restart { target }
+                command: CtCommands::Restart { target, wait: true }
             }) if target == "101"
         ));
 
@@ -615,25 +776,41 @@ mod tests {
             match (parsed.command, check) {
                 (
                     Commands::Vm(VmArgs {
-                        command: VmCommands::Start { target },
+                        command:
+                            VmCommands::Start {
+                                target,
+                                wait: false,
+                            },
                     }),
                     "start",
                 )
                 | (
                     Commands::Vm(VmArgs {
-                        command: VmCommands::Stop { target },
+                        command:
+                            VmCommands::Stop {
+                                target,
+                                wait: false,
+                            },
                     }),
                     "stop",
                 )
                 | (
                     Commands::Vm(VmArgs {
-                        command: VmCommands::Shutdown { target },
+                        command:
+                            VmCommands::Shutdown {
+                                target,
+                                wait: false,
+                            },
                     }),
                     "shutdown",
                 )
                 | (
                     Commands::Vm(VmArgs {
-                        command: VmCommands::Restart { target },
+                        command:
+                            VmCommands::Restart {
+                                target,
+                                wait: false,
+                            },
                     }),
                     "restart",
                 )
@@ -644,6 +821,269 @@ mod tests {
                     "status",
                 ) => assert_eq!(target, "k3s-node1"),
                 _ => panic!("unexpected parse result for vm {subcmd}"),
+            }
+        }
+    }
+
+    #[test]
+    fn test_parse_wait_flags_and_tasks() {
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "ct", "start", "101", "--wait"])
+                .unwrap()
+                .command,
+            Commands::Ct(CtArgs {
+                command: CtCommands::Start { target, wait: true }
+            }) if target == "101"
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "vm", "shutdown", "201", "--wait"])
+                .unwrap()
+                .command,
+            Commands::Vm(VmArgs {
+                command: VmCommands::Shutdown { target, wait: true }
+            }) if target == "201"
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "snap", "create", "101", "pre", "--wait"])
+                .unwrap()
+                .command,
+            Commands::Snap(SnapArgs {
+                command: SnapCommands::Create { wait: true, .. }
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "snap", "rollback", "101", "pre", "--wait"])
+                .unwrap()
+                .command,
+            Commands::Snap(SnapArgs {
+                command: SnapCommands::Rollback { wait: true, .. }
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "snap", "del", "101", "pre", "--wait"])
+                .unwrap()
+                .command,
+            Commands::Snap(SnapArgs {
+                command: SnapCommands::Del { wait: true, .. }
+            })
+        ));
+
+        let tasks = Cli::try_parse_from([
+            "pvectl", "-n", "pve04", "tasks", "--limit", "25", "--status", "running", "--errors",
+        ])
+        .unwrap();
+        assert_eq!(tasks.node.as_deref(), Some("pve04"));
+        match tasks.command {
+            Commands::Tasks(a) => {
+                assert_eq!(a.limit, 25);
+                assert_eq!(a.status, Some(TaskStatusFilter::Running));
+                assert!(a.errors);
+            }
+            _ => panic!("expected tasks"),
+        }
+
+        let tasks_default = Cli::try_parse_from(["pvectl", "tasks"]).unwrap();
+        match tasks_default.command {
+            Commands::Tasks(a) => {
+                assert_eq!(a.limit, 50);
+                assert_eq!(a.status, None);
+                assert!(!a.errors);
+            }
+            _ => panic!("expected tasks"),
+        }
+    }
+
+    #[test]
+    fn test_parse_storage() {
+        let def = Cli::try_parse_from(["pvectl", "storage"]).unwrap();
+        match def.command {
+            Commands::Storage(a) => {
+                assert!(a.content.is_none());
+                assert!(!a.active);
+            }
+            _ => panic!("expected storage"),
+        }
+
+        let filtered = Cli::try_parse_from([
+            "pvectl",
+            "-n",
+            "pve04",
+            "--concurrency",
+            "2",
+            "-o",
+            "json",
+            "storage",
+            "--content",
+            "iso",
+            "--active",
+        ])
+        .unwrap();
+        assert_eq!(filtered.node.as_deref(), Some("pve04"));
+        assert_eq!(filtered.concurrency, Some(2));
+        assert_eq!(filtered.output, Some(OutputFormat::Json));
+        match filtered.command {
+            Commands::Storage(a) => {
+                assert_eq!(a.content.as_deref(), Some("iso"));
+                assert!(a.active);
+            }
+            _ => panic!("expected storage"),
+        }
+    }
+
+    #[test]
+    fn test_parse_auth() {
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "auth", "set", "pve04"])
+                .unwrap()
+                .command,
+            Commands::Auth(AuthArgs {
+                command: AuthCommands::Set { node, stdin: false }
+            }) if node == "pve04"
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "auth", "set", "pve04", "--stdin"])
+                .unwrap()
+                .command,
+            Commands::Auth(AuthArgs {
+                command: AuthCommands::Set { node, stdin: true }
+            }) if node == "pve04"
+        ));
+        // Token must never be accepted as a CLI positional argument
+        assert!(
+            Cli::try_parse_from(["pvectl", "auth", "set", "pve04", "root@pam!id=secret"]).is_err()
+        );
+
+        for sub in ["rm", "delete", "del"] {
+            assert!(matches!(
+                Cli::try_parse_from(["pvectl", "auth", sub, "pve04"])
+                    .unwrap()
+                    .command,
+                Commands::Auth(AuthArgs {
+                    command: AuthCommands::Rm { node }
+                }) if node == "pve04"
+            ));
+        }
+
+        let status =
+            Cli::try_parse_from(["pvectl", "-n", "pve04", "-o", "json", "auth", "status"]).unwrap();
+        assert_eq!(status.node.as_deref(), Some("pve04"));
+        assert_eq!(status.output, Some(OutputFormat::Json));
+        assert!(matches!(
+            status.command,
+            Commands::Auth(AuthArgs {
+                command: AuthCommands::Status
+            })
+        ));
+    }
+
+    #[test]
+    fn test_parse_guest_clone_and_rm() {
+        let ct_clone = Cli::try_parse_from([
+            "pvectl",
+            "ct",
+            "clone",
+            "9000",
+            "--hostname",
+            "web01",
+            "--newid",
+            "150",
+            "--target",
+            "pve05",
+            "--storage",
+            "local-lvm",
+            "--full",
+            "--wait",
+        ])
+        .unwrap();
+        match ct_clone.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Clone(a),
+            }) => {
+                assert_eq!(a.source, "9000");
+                assert_eq!(a.name.as_deref(), Some("web01"));
+                assert_eq!(a.newid, Some(150));
+                assert_eq!(a.target_node.as_deref(), Some("pve05"));
+                assert_eq!(a.storage.as_deref(), Some("local-lvm"));
+                assert!(a.full);
+                assert!(a.wait);
+            }
+            _ => panic!("expected ct clone"),
+        }
+
+        let ct_clone_name =
+            Cli::try_parse_from(["pvectl", "ct", "clone", "9000", "--name", "web02"]).unwrap();
+        match ct_clone_name.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Clone(a),
+            }) => {
+                assert_eq!(a.source, "9000");
+                assert_eq!(a.name.as_deref(), Some("web02"));
+                assert_eq!(a.newid, None);
+                assert!(!a.full);
+                assert!(!a.wait);
+            }
+            _ => panic!("expected ct clone"),
+        }
+
+        let vm_clone = Cli::try_parse_from([
+            "pvectl", "vm", "clone", "9001", "--name", "k3s-02", "--wait",
+        ])
+        .unwrap();
+        match vm_clone.command {
+            Commands::Vm(VmArgs {
+                command: VmCommands::Clone(a),
+            }) => {
+                assert_eq!(a.source, "9001");
+                assert_eq!(a.name.as_deref(), Some("k3s-02"));
+                assert!(a.wait);
+            }
+            _ => panic!("expected vm clone"),
+        }
+
+        let vm_clone_host =
+            Cli::try_parse_from(["pvectl", "vm", "clone", "9001", "--hostname", "k3s-03"]).unwrap();
+        match vm_clone_host.command {
+            Commands::Vm(VmArgs {
+                command: VmCommands::Clone(a),
+            }) => assert_eq!(a.name.as_deref(), Some("k3s-03")),
+            _ => panic!("expected vm clone"),
+        }
+
+        for (sub, flag) in [
+            ("rm", "--force"),
+            ("delete", "--yes"),
+            ("destroy", "-y"),
+            ("rm", "-f"),
+        ] {
+            let parsed =
+                Cli::try_parse_from(["pvectl", "ct", sub, "101", flag, "--purge", "--wait"])
+                    .unwrap();
+            match parsed.command {
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Rm(a),
+                }) => {
+                    assert_eq!(a.target, "101");
+                    assert!(a.force);
+                    assert!(a.purge);
+                    assert!(a.wait);
+                }
+                _ => panic!("expected ct rm"),
+            }
+        }
+
+        for (sub, flag) in [("rm", "--yes"), ("delete", "--force"), ("destroy", "-y")] {
+            let parsed =
+                Cli::try_parse_from(["pvectl", "vm", sub, "200", flag, "--purge"]).unwrap();
+            match parsed.command {
+                Commands::Vm(VmArgs {
+                    command: VmCommands::Rm(a),
+                }) => {
+                    assert_eq!(a.target, "200");
+                    assert!(a.force);
+                    assert!(a.purge);
+                    assert!(!a.wait);
+                }
+                _ => panic!("expected vm rm"),
             }
         }
     }
