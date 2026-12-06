@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use clap_complete::Shell;
+use serde::Serialize;
 
 use crate::config::{CliOverrides, OutputFormat};
 
@@ -98,7 +99,7 @@ pub enum Commands {
     /// Wake an offline node via Wake-on-LAN and poll readiness
     Wake(WakeArgs),
 
-    /// List available LXC OS templates across nodes and storages
+    /// List or refresh LXC OS templates across nodes and storages
     Templates(TemplatesArgs),
 
     /// Write a starter .pvectl.toml configuration file
@@ -267,9 +268,75 @@ pub enum CtCommands {
     Set(GuestSetArgs),
     /// Clone an LXC container or template
     Clone(GuestCloneArgs),
+    /// Export an existing LXC container as an OS template (with vzdump lock check)
+    Export(CtExportArgs),
     /// Destroy (remove) an LXC container (requires --force/--yes)
     #[command(alias = "delete", alias = "destroy")]
     Rm(GuestRmArgs),
+}
+
+/// Compression format for `ct export` and `templates refresh`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ValueEnum, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportCompress {
+    #[default]
+    Zstd,
+    Gzip,
+    Lzo,
+    None,
+}
+
+impl ExportCompress {
+    /// Flag value passed to `vzdump --compress`.
+    pub fn vzdump_arg(self) -> &'static str {
+        match self {
+            Self::Zstd => "zstd",
+            Self::Gzip => "gzip",
+            Self::Lzo => "lzo",
+            Self::None => "0",
+        }
+    }
+
+    /// Expected template archive filename extension.
+    pub fn archive_ext(self) -> &'static str {
+        match self {
+            Self::Zstd => ".tar.zst",
+            Self::Gzip => ".tar.gz",
+            Self::Lzo => ".tar.lzo",
+            Self::None => ".tar",
+        }
+    }
+}
+
+/// Arguments for exporting an LXC container to a template archive via `vzdump`.
+#[derive(Args, Debug, Clone)]
+pub struct CtExportArgs {
+    /// Container hostname or VMID
+    pub target: String,
+
+    /// Destination template filename (extension auto-appended if omitted)
+    #[arg(long, value_name = "NAME")]
+    pub dest: String,
+
+    /// Compression format passed to vzdump
+    #[arg(long, value_enum, default_value_t = ExportCompress::Zstd)]
+    pub compress: ExportCompress,
+
+    /// Target template cache directory on the Proxmox host
+    #[arg(long, default_value = "/var/lib/vz/template/cache", value_name = "DIR")]
+    pub dumpdir: String,
+
+    /// Proxmox storage name to refresh after export
+    #[arg(long, default_value = "local", value_name = "STORAGE")]
+    pub storage: String,
+
+    /// Overwrite destination template if it already exists
+    #[arg(long)]
+    pub force: bool,
+
+    /// Preview commands without executing vzdump
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -631,10 +698,86 @@ pub struct WakeArgs {
 }
 
 #[derive(Args, Debug, Clone)]
+#[command(args_conflicts_with_subcommands = false)]
 pub struct TemplatesArgs {
-    /// Filter templates by storage name
+    /// Filter templates by storage name (when listing)
     #[arg(long)]
     pub storage: Option<String>,
+
+    #[command(subcommand)]
+    pub command: Option<TemplatesCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum TemplatesCommands {
+    /// List available LXC OS templates across nodes and storages
+    Ls {
+        /// Filter templates by storage name
+        #[arg(long)]
+        storage: Option<String>,
+    },
+    /// Rebuild and sanitize an updated LXC OS template using a temporary builder container
+    Refresh(TemplatesRefreshArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct TemplatesRefreshArgs {
+    /// Base template volid or partial match (defaults to lxc_defaults.template_match)
+    #[arg(long, value_name = "VOLID")]
+    pub base: Option<String>,
+
+    /// Explicit destination template filename (auto-generated from OS metadata if omitted)
+    #[arg(long, value_name = "NAME")]
+    pub dest: Option<String>,
+
+    /// Explicit temporary builder VMID (auto-allocated via cluster/nextid if omitted)
+    #[arg(long)]
+    pub vmid: Option<u64>,
+
+    /// Builder container rootfs storage pool (defaults to lxc_defaults.storage)
+    #[arg(long)]
+    pub storage: Option<String>,
+
+    /// Proxmox storage name holding templates to refresh after export
+    #[arg(long, default_value = "local", value_name = "STORAGE")]
+    pub template_storage: String,
+
+    /// Target template cache directory on the Proxmox host
+    #[arg(long, default_value = "/var/lib/vz/template/cache", value_name = "DIR")]
+    pub dumpdir: String,
+
+    /// Builder container network bridge (defaults to lxc_defaults.bridge)
+    #[arg(long)]
+    pub bridge: Option<String>,
+
+    /// Compression format passed to vzdump
+    #[arg(long, value_enum, default_value_t = ExportCompress::Zstd)]
+    pub compress: ExportCompress,
+
+    /// Overwrite destination template if --dest already exists
+    #[arg(long)]
+    pub force: bool,
+
+    /// Preview builder/update/export plan without mutating the node
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+impl Default for TemplatesRefreshArgs {
+    fn default() -> Self {
+        Self {
+            base: None,
+            dest: None,
+            vmid: None,
+            storage: None,
+            template_storage: "local".to_string(),
+            dumpdir: "/var/lib/vz/template/cache".to_string(),
+            bridge: None,
+            compress: ExportCompress::Zstd,
+            force: false,
+            dry_run: false,
+        }
+    }
 }
 
 #[derive(Args, Debug, Clone)]
@@ -954,7 +1097,81 @@ mod tests {
         ));
 
         let tpl = Cli::try_parse_from(["pvectl", "templates", "--storage", "local"]).unwrap();
-        assert!(matches!(tpl.command, Commands::Templates(_)));
+        assert!(matches!(
+            tpl.command,
+            Commands::Templates(TemplatesArgs {
+                storage: Some(_),
+                command: None
+            })
+        ));
+
+        let tpl_ls =
+            Cli::try_parse_from(["pvectl", "templates", "ls", "--storage", "local"]).unwrap();
+        assert!(matches!(
+            tpl_ls.command,
+            Commands::Templates(TemplatesArgs {
+                command: Some(TemplatesCommands::Ls { storage: Some(_) }),
+                ..
+            })
+        ));
+
+        let tpl_refresh = Cli::try_parse_from([
+            "pvectl",
+            "templates",
+            "refresh",
+            "--node",
+            "pve04",
+            "--base",
+            "local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst",
+            "--storage",
+            "local-lvm",
+            "--compress",
+            "zstd",
+            "--dry-run",
+        ])
+        .unwrap();
+        assert_eq!(tpl_refresh.node.as_deref(), Some("pve04"));
+        match tpl_refresh.command {
+            Commands::Templates(TemplatesArgs {
+                command: Some(TemplatesCommands::Refresh(r)),
+                ..
+            }) => {
+                assert_eq!(
+                    r.base.as_deref(),
+                    Some("local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst")
+                );
+                assert_eq!(r.storage.as_deref(), Some("local-lvm"));
+                assert_eq!(r.compress, ExportCompress::Zstd);
+                assert!(r.dry_run);
+            }
+            _ => panic!("expected templates refresh"),
+        }
+
+        let ct_export = Cli::try_parse_from([
+            "pvectl",
+            "ct",
+            "export",
+            "101",
+            "--dest",
+            "debian-13-custom",
+            "--compress",
+            "gzip",
+            "--force",
+            "--dry-run",
+        ])
+        .unwrap();
+        match ct_export.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Export(e),
+            }) => {
+                assert_eq!(e.target, "101");
+                assert_eq!(e.dest, "debian-13-custom");
+                assert_eq!(e.compress, ExportCompress::Gzip);
+                assert!(e.force);
+                assert!(e.dry_run);
+            }
+            _ => panic!("expected ct export"),
+        }
     }
 
     #[test]

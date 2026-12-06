@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use clap_complete::Shell;
 use pvectl::cli::{
-    AuthArgs, AuthCommands, Cli, Commands, CtArgs, CtCommands, CtCreateArgs, ExecArgs,
-    GuestCloneArgs, GuestRmArgs, GuestSetArgs, IpArgs, LogLevel, LogsArgs, LsArgs, NodeArgs,
-    NodeCommands, NodeExecArgs, PullArgs, PushArgs, ResourceTypeFilter, SnapArgs, SnapCommands,
-    StatusFilter, StorageArgs, TaskStatusFilter, TasksArgs, TemplatesArgs, VmArgs, VmCommands,
-    WakeArgs,
+    AuthArgs, AuthCommands, Cli, Commands, CtArgs, CtCommands, CtCreateArgs, CtExportArgs,
+    ExecArgs, ExportCompress, GuestCloneArgs, GuestRmArgs, GuestSetArgs, IpArgs, LogLevel,
+    LogsArgs, LsArgs, NodeArgs, NodeCommands, NodeExecArgs, PullArgs, PushArgs, ResourceTypeFilter,
+    SnapArgs, SnapCommands, StatusFilter, StorageArgs, TaskStatusFilter, TasksArgs, TemplatesArgs,
+    TemplatesCommands, TemplatesRefreshArgs, VmArgs, VmCommands, WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, resolve_config_layers, resolve_node_token,
@@ -917,6 +917,7 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
         sample_cli(
             Commands::Templates(TemplatesArgs {
                 storage: Some("local".into()),
+                command: None,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Table),
@@ -933,7 +934,10 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
     let mut out = Vec::new();
     pvectl::run(
         sample_cli(
-            Commands::Templates(TemplatesArgs { storage: None }),
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: None,
+            }),
             cfg_path,
             Some(OutputFormat::Json),
             None,
@@ -3424,4 +3428,325 @@ async fn test_run_guest_config_set_and_node_exec_validation() {
         .unwrap_err(),
         PvectlError::InvalidInput(_)
     ));
+}
+
+#[tokio::test]
+async fn test_ct_export_and_templates_refresh_workflows() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/nextid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": 999})))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {"kversion": "Linux 6.8.12-8-pve x86_64 GNU/Linux"}
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("storages.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage/local/content"))
+        .and(query_param("content", "vztmpl"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("templates.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("source", "active"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "upid": "UPID:pve04:0000ABCD:00012345:67521020:vzdump:101:root@pam:",
+                    "node": "pve04",
+                    "type": "vzdump",
+                    "id": "101",
+                    "user": "root@pam",
+                    "starttime": 1764972020
+                }
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    let env_name = "PVECTL_TEST_TPL_WORKFLOW";
+    std::env::set_var(env_name, "root@pam!pvectl=secret");
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "json", false);
+
+    // 1. ct export skips cleanly when active vzdump is running (JSON + Table)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Export(CtExportArgs {
+                    target: "101".into(),
+                    dest: "custom-debian".into(),
+                    compress: ExportCompress::Zstd,
+                    dumpdir: "/var/lib/vz/template/cache".into(),
+                    storage: "local".into(),
+                    force: false,
+                    dry_run: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(parsed["status"], "skipped");
+    assert_eq!(
+        parsed["active_vzdump"],
+        "UPID:pve04:0000ABCD:00012345:67521020:vzdump:101:root@pam:"
+    );
+    assert_eq!(parsed["dest"], "custom-debian.tar.zst");
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Export(CtExportArgs {
+                    target: "101".into(),
+                    dest: "custom-debian".into(),
+                    compress: ExportCompress::Zstd,
+                    dumpdir: "/var/lib/vz/template/cache".into(),
+                    storage: "local".into(),
+                    force: false,
+                    dry_run: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out).unwrap().contains("skipped"));
+
+    // 2. ct export rejects QEMU VM target
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Export(CtExportArgs {
+                        target: "201".into(),
+                        dest: "vm-export".into(),
+                        compress: ExportCompress::Zstd,
+                        dumpdir: "/var/lib/vz/template/cache".into(),
+                        storage: "local".into(),
+                        force: false,
+                        dry_run: true,
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::InvalidInput(_)
+    ));
+
+    // 3. templates refresh requires --node
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Templates(TemplatesArgs {
+                    storage: None,
+                    command: Some(TemplatesCommands::Refresh(TemplatesRefreshArgs::default())),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::InvalidInput(_)
+    ));
+
+    // 4. templates refresh rejects --storage before subcommand
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Templates(TemplatesArgs {
+                    storage: Some("local".into()),
+                    command: Some(TemplatesCommands::Refresh(TemplatesRefreshArgs::default())),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                Some("pve04"),
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::InvalidInput(_)
+    ));
+
+    // 5. templates refresh skips cleanly when active vzdump is running (JSON + Table)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: Some(TemplatesCommands::Refresh(TemplatesRefreshArgs::default())),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(parsed["status"], "skipped");
+    assert_eq!(
+        parsed["active_vzdump"],
+        "UPID:pve04:0000ABCD:00012345:67521020:vzdump:101:root@pam:"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: Some(TemplatesCommands::Refresh(TemplatesRefreshArgs::default())),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out).unwrap().contains("skipped"));
+
+    // 6. templates refresh --dry-run resolves base template & next VMID
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: Some(TemplatesCommands::Refresh(TemplatesRefreshArgs {
+                    dry_run: true,
+                    ..Default::default()
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(parsed["status"], "dry-run");
+    assert_eq!(parsed["builder_vmid"], "999");
+    assert!(parsed["base"]
+        .as_str()
+        .unwrap()
+        .contains("debian-13-standard"));
+
+    // 7. templates ls subcommand lists templates
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: Some(TemplatesCommands::Ls {
+                    storage: Some("local".into()),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out)
+        .unwrap()
+        .contains("debian-13-standard"));
+
+    // 8. Fresh server with NO active vzdump -> ct export --dry-run succeeds cleanly
+    let idle_server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&idle_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&idle_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("source", "active"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": []})))
+        .mount(&idle_server)
+        .await;
+
+    let idle_cfg = write_cfg(dir.path(), &idle_server.uri(), env_name, "json", false);
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Export(CtExportArgs {
+                    target: "101".into(),
+                    dest: "custom-debian".into(),
+                    compress: ExportCompress::Zstd,
+                    dumpdir: "/var/lib/vz/template/cache".into(),
+                    storage: "local".into(),
+                    force: false,
+                    dry_run: true,
+                }),
+            }),
+            idle_cfg,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(parsed["status"], "dry-run");
+    assert_eq!(parsed["dest"], "custom-debian.tar.zst");
+    assert!(parsed["command"]
+        .as_str()
+        .unwrap()
+        .contains("vzdump 101 --mode stop --compress zstd"));
 }

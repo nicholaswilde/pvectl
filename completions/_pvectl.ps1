@@ -49,7 +49,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('tasks', 'tasks', [CompletionResultType]::ParameterValue, 'List recent, running, or failed node tasks')
             [CompletionResult]::new('storage', 'storage', [CompletionResultType]::ParameterValue, 'Inspect node storage pools and capacity across configured nodes')
             [CompletionResult]::new('wake', 'wake', [CompletionResultType]::ParameterValue, 'Wake an offline node via Wake-on-LAN and poll readiness')
-            [CompletionResult]::new('templates', 'templates', [CompletionResultType]::ParameterValue, 'List available LXC OS templates across nodes and storages')
+            [CompletionResult]::new('templates', 'templates', [CompletionResultType]::ParameterValue, 'List or refresh LXC OS templates across nodes and storages')
             [CompletionResult]::new('init', 'init', [CompletionResultType]::ParameterValue, 'Write a starter .pvectl.toml configuration file')
             [CompletionResult]::new('auth', 'auth', [CompletionResultType]::ParameterValue, 'Manage Proxmox API tokens in the OS keyring')
             [CompletionResult]::new('doctor', 'doctor', [CompletionResultType]::ParameterValue, 'Verify Proxmox API reachability, tokens, and SSH connectivity')
@@ -173,6 +173,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Inspect LXC container configuration')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update LXC container configuration keys (key=value...)')
             [CompletionResult]::new('clone', 'clone', [CompletionResultType]::ParameterValue, 'Clone an LXC container or template')
+            [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Export an existing LXC container as an OS template (with vzdump lock check)')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) an LXC container (requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -350,6 +351,28 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'pvectl;ct;export' {
+            [CompletionResult]::new('--dest', '--dest', [CompletionResultType]::ParameterName, 'Destination template filename (extension auto-appended if omitted)')
+            [CompletionResult]::new('--compress', '--compress', [CompletionResultType]::ParameterName, 'Compression format passed to vzdump')
+            [CompletionResult]::new('--dumpdir', '--dumpdir', [CompletionResultType]::ParameterName, 'Target template cache directory on the Proxmox host')
+            [CompletionResult]::new('--storage', '--storage', [CompletionResultType]::ParameterName, 'Proxmox storage name to refresh after export')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Overwrite destination template if it already exists')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Preview commands without executing vzdump')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'pvectl;ct;rm' {
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -382,6 +405,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Inspect LXC container configuration')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update LXC container configuration keys (key=value...)')
             [CompletionResult]::new('clone', 'clone', [CompletionResultType]::ParameterValue, 'Clone an LXC container or template')
+            [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Export an existing LXC container as an OS template (with vzdump lock check)')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) an LXC container (requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -411,6 +435,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;ct;help;clone' {
+            break
+        }
+        'pvectl;ct;help;export' {
             break
         }
         'pvectl;ct;help;rm' {
@@ -883,6 +910,26 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;templates' {
+            [CompletionResult]::new('--storage', '--storage', [CompletionResultType]::ParameterName, 'Filter templates by storage name (when listing)')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List available LXC OS templates across nodes and storages')
+            [CompletionResult]::new('refresh', 'refresh', [CompletionResultType]::ParameterValue, 'Rebuild and sanitize an updated LXC OS template using a temporary builder container')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;templates;ls' {
             [CompletionResult]::new('--storage', '--storage', [CompletionResultType]::ParameterName, 'Filter templates by storage name')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -897,6 +944,47 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;templates;refresh' {
+            [CompletionResult]::new('--base', '--base', [CompletionResultType]::ParameterName, 'Base template volid or partial match (defaults to lxc_defaults.template_match)')
+            [CompletionResult]::new('--dest', '--dest', [CompletionResultType]::ParameterName, 'Explicit destination template filename (auto-generated from OS metadata if omitted)')
+            [CompletionResult]::new('--vmid', '--vmid', [CompletionResultType]::ParameterName, 'Explicit temporary builder VMID (auto-allocated via cluster/nextid if omitted)')
+            [CompletionResult]::new('--storage', '--storage', [CompletionResultType]::ParameterName, 'Builder container rootfs storage pool (defaults to lxc_defaults.storage)')
+            [CompletionResult]::new('--template-storage', '--template-storage', [CompletionResultType]::ParameterName, 'Proxmox storage name holding templates to refresh after export')
+            [CompletionResult]::new('--dumpdir', '--dumpdir', [CompletionResultType]::ParameterName, 'Target template cache directory on the Proxmox host')
+            [CompletionResult]::new('--bridge', '--bridge', [CompletionResultType]::ParameterName, 'Builder container network bridge (defaults to lxc_defaults.bridge)')
+            [CompletionResult]::new('--compress', '--compress', [CompletionResultType]::ParameterName, 'Compression format passed to vzdump')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Overwrite destination template if --dest already exists')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Preview builder/update/export plan without mutating the node')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;templates;help' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List available LXC OS templates across nodes and storages')
+            [CompletionResult]::new('refresh', 'refresh', [CompletionResultType]::ParameterValue, 'Rebuild and sanitize an updated LXC OS template using a temporary builder container')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;templates;help;ls' {
+            break
+        }
+        'pvectl;templates;help;refresh' {
+            break
+        }
+        'pvectl;templates;help;help' {
             break
         }
         'pvectl;init' {
@@ -1078,7 +1166,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('tasks', 'tasks', [CompletionResultType]::ParameterValue, 'List recent, running, or failed node tasks')
             [CompletionResult]::new('storage', 'storage', [CompletionResultType]::ParameterValue, 'Inspect node storage pools and capacity across configured nodes')
             [CompletionResult]::new('wake', 'wake', [CompletionResultType]::ParameterValue, 'Wake an offline node via Wake-on-LAN and poll readiness')
-            [CompletionResult]::new('templates', 'templates', [CompletionResultType]::ParameterValue, 'List available LXC OS templates across nodes and storages')
+            [CompletionResult]::new('templates', 'templates', [CompletionResultType]::ParameterValue, 'List or refresh LXC OS templates across nodes and storages')
             [CompletionResult]::new('init', 'init', [CompletionResultType]::ParameterValue, 'Write a starter .pvectl.toml configuration file')
             [CompletionResult]::new('auth', 'auth', [CompletionResultType]::ParameterValue, 'Manage Proxmox API tokens in the OS keyring')
             [CompletionResult]::new('doctor', 'doctor', [CompletionResultType]::ParameterValue, 'Verify Proxmox API reachability, tokens, and SSH connectivity')
@@ -1113,6 +1201,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Inspect LXC container configuration')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update LXC container configuration keys (key=value...)')
             [CompletionResult]::new('clone', 'clone', [CompletionResultType]::ParameterValue, 'Clone an LXC container or template')
+            [CompletionResult]::new('export', 'export', [CompletionResultType]::ParameterValue, 'Export an existing LXC container as an OS template (with vzdump lock check)')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) an LXC container (requires --force/--yes)')
             break
         }
@@ -1141,6 +1230,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;help;ct;clone' {
+            break
+        }
+        'pvectl;help;ct;export' {
             break
         }
         'pvectl;help;ct;rm' {
@@ -1224,6 +1316,14 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;help;templates' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List available LXC OS templates across nodes and storages')
+            [CompletionResult]::new('refresh', 'refresh', [CompletionResultType]::ParameterValue, 'Rebuild and sanitize an updated LXC OS template using a temporary builder container')
+            break
+        }
+        'pvectl;help;templates;ls' {
+            break
+        }
+        'pvectl;help;templates;refresh' {
             break
         }
         'pvectl;help;init' {

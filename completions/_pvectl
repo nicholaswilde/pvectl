@@ -359,6 +359,30 @@ _arguments "${_arguments_options[@]}" : \
 ':source -- Source guest hostname or VMID:_default' \
 && ret=0
 ;;
+(export)
+_arguments "${_arguments_options[@]}" : \
+'--dest=[Destination template filename (extension auto-appended if omitted)]:NAME:_default' \
+'--compress=[Compression format passed to vzdump]:COMPRESS:(zstd gzip lzo none)' \
+'--dumpdir=[Target template cache directory on the Proxmox host]:DIR:_default' \
+'--storage=[Proxmox storage name to refresh after export]:STORAGE:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--force[Overwrite destination template if it already exists]' \
+'--dry-run[Preview commands without executing vzdump]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Container hostname or VMID:_default' \
+&& ret=0
+;;
 (rm)
 _arguments "${_arguments_options[@]}" : \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -428,6 +452,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (clone)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(export)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1011,6 +1039,32 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (templates)
 _arguments "${_arguments_options[@]}" : \
+'--storage=[Filter templates by storage name (when listing)]:STORAGE:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_pvectl__subcmd__templates_commands" \
+"*::: :->templates" \
+&& ret=0
+
+    case $state in
+    (templates)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-templates-command-$line[1]:"
+        case $line[1] in
+            (ls)
+_arguments "${_arguments_options[@]}" : \
 '--storage=[Filter templates by storage name]:STORAGE:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
@@ -1026,6 +1080,65 @@ _arguments "${_arguments_options[@]}" : \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
+;;
+(refresh)
+_arguments "${_arguments_options[@]}" : \
+'--base=[Base template volid or partial match (defaults to lxc_defaults.template_match)]:VOLID:_default' \
+'--dest=[Explicit destination template filename (auto-generated from OS metadata if omitted)]:NAME:_default' \
+'--vmid=[Explicit temporary builder VMID (auto-allocated via cluster/nextid if omitted)]:VMID:_default' \
+'--storage=[Builder container rootfs storage pool (defaults to lxc_defaults.storage)]:STORAGE:_default' \
+'--template-storage=[Proxmox storage name holding templates to refresh after export]:STORAGE:_default' \
+'--dumpdir=[Target template cache directory on the Proxmox host]:DIR:_default' \
+'--bridge=[Builder container network bridge (defaults to lxc_defaults.bridge)]:BRIDGE:_default' \
+'--compress=[Compression format passed to vzdump]:COMPRESS:(zstd gzip lzo none)' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--force[Overwrite destination template if --dest already exists]' \
+'--dry-run[Preview builder/update/export plan without mutating the node]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__templates__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-templates-help-command-$line[1]:"
+        case $line[1] in
+            (ls)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(refresh)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
 ;;
 (init)
 _arguments "${_arguments_options[@]}" : \
@@ -1305,6 +1418,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(export)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (rm)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1435,7 +1552,27 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (templates)
 _arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__help__subcmd__templates_commands" \
+"*::: :->templates" \
 && ret=0
+
+    case $state in
+    (templates)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-help-templates-command-$line[1]:"
+        case $line[1] in
+            (ls)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(refresh)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
 ;;
 (init)
 _arguments "${_arguments_options[@]}" : \
@@ -1514,7 +1651,7 @@ _pvectl_commands() {
 'tasks:List recent, running, or failed node tasks' \
 'storage:Inspect node storage pools and capacity across configured nodes' \
 'wake:Wake an offline node via Wake-on-LAN and poll readiness' \
-'templates:List available LXC OS templates across nodes and storages' \
+'templates:List or refresh LXC OS templates across nodes and storages' \
 'init:Write a starter .pvectl.toml configuration file' \
 'auth:Manage Proxmox API tokens in the OS keyring' \
 'doctor:Verify Proxmox API reachability, tokens, and SSH connectivity' \
@@ -1597,6 +1734,7 @@ _pvectl__subcmd__ct_commands() {
 'config:Inspect LXC container configuration' \
 'set:Update LXC container configuration keys (key=value...)' \
 'clone:Clone an LXC container or template' \
+'export:Export an existing LXC container as an OS template (with vzdump lock check)' \
 'rm:Destroy (remove) an LXC container (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -1617,6 +1755,11 @@ _pvectl__subcmd__ct__subcmd__create_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct create commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__ct__subcmd__export_commands] )) ||
+_pvectl__subcmd__ct__subcmd__export_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct export commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__ct__subcmd__help_commands] )) ||
 _pvectl__subcmd__ct__subcmd__help_commands() {
     local commands; commands=(
@@ -1629,6 +1772,7 @@ _pvectl__subcmd__ct__subcmd__help_commands() {
 'config:Inspect LXC container configuration' \
 'set:Update LXC container configuration keys (key=value...)' \
 'clone:Clone an LXC container or template' \
+'export:Export an existing LXC container as an OS template (with vzdump lock check)' \
 'rm:Destroy (remove) an LXC container (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -1648,6 +1792,11 @@ _pvectl__subcmd__ct__subcmd__help__subcmd__config_commands() {
 _pvectl__subcmd__ct__subcmd__help__subcmd__create_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct help create commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__export_commands] )) ||
+_pvectl__subcmd__ct__subcmd__help__subcmd__export_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct help export commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__help_commands] )) ||
 _pvectl__subcmd__ct__subcmd__help__subcmd__help_commands() {
@@ -1750,7 +1899,7 @@ _pvectl__subcmd__help_commands() {
 'tasks:List recent, running, or failed node tasks' \
 'storage:Inspect node storage pools and capacity across configured nodes' \
 'wake:Wake an offline node via Wake-on-LAN and poll readiness' \
-'templates:List available LXC OS templates across nodes and storages' \
+'templates:List or refresh LXC OS templates across nodes and storages' \
 'init:Write a starter .pvectl.toml configuration file' \
 'auth:Manage Proxmox API tokens in the OS keyring' \
 'doctor:Verify Proxmox API reachability, tokens, and SSH connectivity' \
@@ -1802,6 +1951,7 @@ _pvectl__subcmd__help__subcmd__ct_commands() {
 'config:Inspect LXC container configuration' \
 'set:Update LXC container configuration keys (key=value...)' \
 'clone:Clone an LXC container or template' \
+'export:Export an existing LXC container as an OS template (with vzdump lock check)' \
 'rm:Destroy (remove) an LXC container (requires --force/--yes)' \
     )
     _describe -t commands 'pvectl help ct commands' commands "$@"
@@ -1820,6 +1970,11 @@ _pvectl__subcmd__help__subcmd__ct__subcmd__config_commands() {
 _pvectl__subcmd__help__subcmd__ct__subcmd__create_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help ct create commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__export_commands] )) ||
+_pvectl__subcmd__help__subcmd__ct__subcmd__export_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help ct export commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__restart_commands] )) ||
 _pvectl__subcmd__help__subcmd__ct__subcmd__restart_commands() {
@@ -1960,8 +2115,21 @@ _pvectl__subcmd__help__subcmd__tasks_commands() {
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__templates_commands] )) ||
 _pvectl__subcmd__help__subcmd__templates_commands() {
-    local commands; commands=()
+    local commands; commands=(
+'ls:List available LXC OS templates across nodes and storages' \
+'refresh:Rebuild and sanitize an updated LXC OS template using a temporary builder container' \
+    )
     _describe -t commands 'pvectl help templates commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__templates__subcmd__ls_commands] )) ||
+_pvectl__subcmd__help__subcmd__templates__subcmd__ls_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help templates ls commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__templates__subcmd__refresh_commands] )) ||
+_pvectl__subcmd__help__subcmd__templates__subcmd__refresh_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help templates refresh commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__update_commands] )) ||
 _pvectl__subcmd__help__subcmd__update_commands() {
@@ -2178,8 +2346,46 @@ _pvectl__subcmd__tasks_commands() {
 }
 (( $+functions[_pvectl__subcmd__templates_commands] )) ||
 _pvectl__subcmd__templates_commands() {
-    local commands; commands=()
+    local commands; commands=(
+'ls:List available LXC OS templates across nodes and storages' \
+'refresh:Rebuild and sanitize an updated LXC OS template using a temporary builder container' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
     _describe -t commands 'pvectl templates commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__templates__subcmd__help_commands] )) ||
+_pvectl__subcmd__templates__subcmd__help_commands() {
+    local commands; commands=(
+'ls:List available LXC OS templates across nodes and storages' \
+'refresh:Rebuild and sanitize an updated LXC OS template using a temporary builder container' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'pvectl templates help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__templates__subcmd__help__subcmd__help_commands] )) ||
+_pvectl__subcmd__templates__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl templates help help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__templates__subcmd__help__subcmd__ls_commands] )) ||
+_pvectl__subcmd__templates__subcmd__help__subcmd__ls_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl templates help ls commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__templates__subcmd__help__subcmd__refresh_commands] )) ||
+_pvectl__subcmd__templates__subcmd__help__subcmd__refresh_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl templates help refresh commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__templates__subcmd__ls_commands] )) ||
+_pvectl__subcmd__templates__subcmd__ls_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl templates ls commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__templates__subcmd__refresh_commands] )) ||
+_pvectl__subcmd__templates__subcmd__refresh_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl templates refresh commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__update_commands] )) ||
 _pvectl__subcmd__update_commands() {

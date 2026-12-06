@@ -46,7 +46,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand tasks 'List recent, running, or failed node tasks'
             cand storage 'Inspect node storage pools and capacity across configured nodes'
             cand wake 'Wake an offline node via Wake-on-LAN and poll readiness'
-            cand templates 'List available LXC OS templates across nodes and storages'
+            cand templates 'List or refresh LXC OS templates across nodes and storages'
             cand init 'Write a starter .pvectl.toml configuration file'
             cand auth 'Manage Proxmox API tokens in the OS keyring'
             cand doctor 'Verify Proxmox API reachability, tokens, and SSH connectivity'
@@ -164,6 +164,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand config 'Inspect LXC container configuration'
             cand set 'Update LXC container configuration keys (key=value...)'
             cand clone 'Clone an LXC container or template'
+            cand export 'Export an existing LXC container as an OS template (with vzdump lock check)'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -331,6 +332,27 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
         }
+        &'pvectl;ct;export'= {
+            cand --dest 'Destination template filename (extension auto-appended if omitted)'
+            cand --compress 'Compression format passed to vzdump'
+            cand --dumpdir 'Target template cache directory on the Proxmox host'
+            cand --storage 'Proxmox storage name to refresh after export'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --force 'Overwrite destination template if it already exists'
+            cand --dry-run 'Preview commands without executing vzdump'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
         &'pvectl;ct;rm'= {
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
@@ -362,6 +384,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand config 'Inspect LXC container configuration'
             cand set 'Update LXC container configuration keys (key=value...)'
             cand clone 'Clone an LXC container or template'
+            cand export 'Export an existing LXC container as an OS template (with vzdump lock check)'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -382,6 +405,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;ct;help;set'= {
         }
         &'pvectl;ct;help;clone'= {
+        }
+        &'pvectl;ct;help;export'= {
         }
         &'pvectl;ct;help;rm'= {
         }
@@ -810,6 +835,25 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;templates'= {
+            cand --storage 'Filter templates by storage name (when listing)'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand ls 'List available LXC OS templates across nodes and storages'
+            cand refresh 'Rebuild and sanitize an updated LXC OS template using a temporary builder container'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;templates;ls'= {
             cand --storage 'Filter templates by storage name'
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
@@ -824,6 +868,42 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
             cand --help 'Print help'
+        }
+        &'pvectl;templates;refresh'= {
+            cand --base 'Base template volid or partial match (defaults to lxc_defaults.template_match)'
+            cand --dest 'Explicit destination template filename (auto-generated from OS metadata if omitted)'
+            cand --vmid 'Explicit temporary builder VMID (auto-allocated via cluster/nextid if omitted)'
+            cand --storage 'Builder container rootfs storage pool (defaults to lxc_defaults.storage)'
+            cand --template-storage 'Proxmox storage name holding templates to refresh after export'
+            cand --dumpdir 'Target template cache directory on the Proxmox host'
+            cand --bridge 'Builder container network bridge (defaults to lxc_defaults.bridge)'
+            cand --compress 'Compression format passed to vzdump'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --force 'Overwrite destination template if --dest already exists'
+            cand --dry-run 'Preview builder/update/export plan without mutating the node'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;templates;help'= {
+            cand ls 'List available LXC OS templates across nodes and storages'
+            cand refresh 'Rebuild and sanitize an updated LXC OS template using a temporary builder container'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;templates;help;ls'= {
+        }
+        &'pvectl;templates;help;refresh'= {
+        }
+        &'pvectl;templates;help;help'= {
         }
         &'pvectl;init'= {
             cand -C 'Explicit configuration file path'
@@ -990,7 +1070,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand tasks 'List recent, running, or failed node tasks'
             cand storage 'Inspect node storage pools and capacity across configured nodes'
             cand wake 'Wake an offline node via Wake-on-LAN and poll readiness'
-            cand templates 'List available LXC OS templates across nodes and storages'
+            cand templates 'List or refresh LXC OS templates across nodes and storages'
             cand init 'Write a starter .pvectl.toml configuration file'
             cand auth 'Manage Proxmox API tokens in the OS keyring'
             cand doctor 'Verify Proxmox API reachability, tokens, and SSH connectivity'
@@ -1019,6 +1099,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand config 'Inspect LXC container configuration'
             cand set 'Update LXC container configuration keys (key=value...)'
             cand clone 'Clone an LXC container or template'
+            cand export 'Export an existing LXC container as an OS template (with vzdump lock check)'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
         }
         &'pvectl;help;ct;create'= {
@@ -1038,6 +1119,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;help;ct;set'= {
         }
         &'pvectl;help;ct;clone'= {
+        }
+        &'pvectl;help;ct;export'= {
         }
         &'pvectl;help;ct;rm'= {
         }
@@ -1098,6 +1181,12 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;help;wake'= {
         }
         &'pvectl;help;templates'= {
+            cand ls 'List available LXC OS templates across nodes and storages'
+            cand refresh 'Rebuild and sanitize an updated LXC OS template using a temporary builder container'
+        }
+        &'pvectl;help;templates;ls'= {
+        }
+        &'pvectl;help;templates;refresh'= {
         }
         &'pvectl;help;init'= {
         }

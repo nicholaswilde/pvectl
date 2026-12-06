@@ -2475,3 +2475,306 @@ insecure = true
         .failure()
         .code(1);
 }
+
+#[cfg(unix)]
+fn install_template_mock_ssh(dir: &Path) -> std::ffi::OsString {
+    use std::os::unix::fs::PermissionsExt;
+
+    let bin_dir = dir.join("tpl-mock-bin");
+    fs::create_dir_all(&bin_dir).unwrap();
+    let ssh_path = bin_dir.join("ssh");
+    let script = r#"#!/bin/sh
+if [ -n "${MOCK_TPL_SSH_LOG:-}" ]; then
+  printf '%s\n' "$*" >> "$MOCK_TPL_SSH_LOG"
+fi
+if [ -n "${MOCK_TPL_FAIL_SUBSTR:-}" ]; then
+  case "$*" in
+    *"$MOCK_TPL_FAIL_SUBSTR"*)
+      printf '%s\n' "simulated failure for: $MOCK_TPL_FAIL_SUBSTR" >&2
+      exit 42
+      ;;
+  esac
+fi
+case "$*" in
+  *"ip -4 -o addr show dev eth0 scope global"*)
+    printf '2: eth0    inet 192.168.1.77/24 brd 192.168.1.255 scope global dynamic eth0\n'
+    ;;
+  *"VERSION_ID"*)
+    printf 'debian 13.4 amd64\n'
+    ;;
+  *"ls -1 --"*)
+    printf 'debian-13-standard_13.4-1_amd64.tar.zst\n'
+    ;;
+esac
+exit 0
+"#;
+    fs::write(&ssh_path, script).unwrap();
+    let mut perms = fs::metadata(&ssh_path).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&ssh_path, perms).unwrap();
+
+    let existing_path = std::env::var_os("PATH").unwrap_or_default();
+    let mut joined = vec![bin_dir];
+    joined.extend(std::env::split_paths(&existing_path));
+    std::env::join_paths(joined).unwrap()
+}
+
+#[tokio::test]
+async fn cli_templates_refresh_and_ct_export_vzdump_guards() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/nextid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": 999})))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {"kversion": "Linux 6.8.12-8-pve x86_64 GNU/Linux"}
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("storages.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage/local/content"))
+        .and(query_param("content", "vztmpl"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("templates.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("source", "active"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "upid": "UPID:pve04:0000ABCD:00012345:67521020:vzdump:101:root@pam:",
+                    "node": "pve04",
+                    "type": "vzdump",
+                    "id": "101",
+                    "user": "root@pam",
+                    "starttime": 1764972020
+                }
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = write_mock_config(dir.path(), &server.uri());
+
+    // 1. templates refresh --dry-run
+    let dry_assert = pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "templates",
+            "refresh",
+            "--node",
+            "pve04",
+            "--dry-run",
+        ])
+        .assert()
+        .success();
+    let dry_json: serde_json::Value =
+        serde_json::from_slice(&dry_assert.get_output().stdout).unwrap();
+    assert_eq!(dry_json["status"], "dry-run");
+    assert_eq!(dry_json["builder_vmid"], "999");
+
+    // 2. templates refresh skips cleanly when vzdump active
+    let skip_refresh = pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "templates",
+            "refresh",
+            "--node",
+            "pve04",
+            "-o",
+            "json",
+        ])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("active vzdump task"));
+    let skip_json: serde_json::Value =
+        serde_json::from_slice(&skip_refresh.get_output().stdout).unwrap();
+    assert_eq!(skip_json["status"], "skipped");
+
+    // 3. ct export skips cleanly when vzdump active
+    let skip_export = pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "ct",
+            "export",
+            "101",
+            "--dest",
+            "custom-debian",
+            "-o",
+            "json",
+        ])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("active vzdump task"));
+    let export_json: serde_json::Value =
+        serde_json::from_slice(&skip_export.get_output().stdout).unwrap();
+    assert_eq!(export_json["status"], "skipped");
+    assert_eq!(export_json["dest"], "custom-debian.tar.zst");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_mock_ssh_ct_export_and_templates_refresh_e2e() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/nextid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": 999})))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {"kversion": "Linux 6.8.12-8-pve x86_64 GNU/Linux"}
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("storages.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage/local/content"))
+        .and(query_param("content", "vztmpl"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("templates.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("source", "active"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": []})))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = write_mock_config(dir.path(), &server.uri());
+    let mock_path = install_template_mock_ssh(dir.path());
+
+    // 1. ct export happy path
+    let export_log = dir.path().join("export_ssh.log");
+    let export_assert = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_TPL_SSH_LOG", &export_log)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "ct",
+            "export",
+            "101",
+            "--dest",
+            "custom-debian",
+            "-o",
+            "json",
+        ])
+        .assert()
+        .success();
+    let export_json: serde_json::Value =
+        serde_json::from_slice(&export_assert.get_output().stdout).unwrap();
+    assert_eq!(export_json["status"], "exported");
+    assert_eq!(export_json["dest"], "custom-debian.tar.zst");
+    assert_eq!(export_json["volid"], "local:vztmpl/custom-debian.tar.zst");
+    let export_log_txt = fs::read_to_string(&export_log).unwrap();
+    assert!(export_log_txt.contains("vzdump"));
+    assert!(export_log_txt.contains("custom-debian.tar.zst"));
+
+    // 2. templates refresh happy path (auto OS metadata + collision increment -> -2_)
+    let refresh_log = dir.path().join("refresh_ssh.log");
+    let refresh_assert = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_TPL_SSH_LOG", &refresh_log)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "templates",
+            "refresh",
+            "--node",
+            "pve04",
+            "-o",
+            "json",
+        ])
+        .assert()
+        .success();
+    let refresh_json: serde_json::Value =
+        serde_json::from_slice(&refresh_assert.get_output().stdout).unwrap();
+    assert_eq!(refresh_json["status"], "refreshed");
+    assert_eq!(refresh_json["builder_vmid"], "999");
+    assert_eq!(
+        refresh_json["dest"],
+        "debian-13-standard_13.4-2_amd64.tar.zst"
+    );
+    let refresh_log_txt = fs::read_to_string(&refresh_log).unwrap();
+    assert!(refresh_log_txt.contains("pct create 999"));
+    assert!(refresh_log_txt.contains("pct start 999"));
+    assert!(refresh_log_txt.contains("apt-get update"));
+    assert!(refresh_log_txt.contains("pct stop 999"));
+    assert!(refresh_log_txt.contains("vzdump"));
+    assert!(refresh_log_txt.contains("pct destroy 999 --purge"));
+
+    // 3. templates refresh failure path -> stops & purges builder CT
+    let fail_log = dir.path().join("refresh_fail_ssh.log");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_TPL_SSH_LOG", &fail_log)
+        .env("MOCK_TPL_FAIL_SUBSTR", "apt-get update")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "templates",
+            "refresh",
+            "--node",
+            "pve04",
+        ])
+        .assert()
+        .failure();
+    let fail_log_txt = fs::read_to_string(&fail_log).unwrap();
+    assert!(fail_log_txt.contains("pct create 999"));
+    assert!(fail_log_txt.contains("pct stop 999"));
+    assert!(fail_log_txt.contains("pct destroy 999 --purge"));
+}

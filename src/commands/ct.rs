@@ -20,8 +20,8 @@ use crate::pve::models::{GuestKind, TemplateInfo};
 use crate::pve::MultiNodeCoordinator;
 use crate::ssh::{run_ssh, run_ssh_with_input, shell_escape, SshOptions, SshOutput};
 
-const DHCP_POLL_ATTEMPTS: usize = 15;
-const DHCP_POLL_INTERVAL: Duration = Duration::from_secs(2);
+pub(crate) const DHCP_POLL_ATTEMPTS: usize = 15;
+pub(crate) const DHCP_POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Serialize)]
 struct CtPlan {
@@ -37,7 +37,7 @@ struct CtPlan {
     bootstrap: Option<String>,
 }
 
-trait RemoteRunner {
+pub(crate) trait RemoteRunner {
     fn exec<'a>(
         &'a self,
         host: &'a str,
@@ -47,7 +47,7 @@ trait RemoteRunner {
     ) -> impl Future<Output = Result<SshOutput>> + 'a;
 }
 
-struct SshRunner;
+pub(crate) struct SshRunner;
 
 impl RemoteRunner for SshRunner {
     async fn exec<'a>(
@@ -84,6 +84,9 @@ pub async fn run(args: CtArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
         CtCommands::Set(set_args) => run_guest_set(set_args, GuestKind::Lxc, cfg, out).await,
         CtCommands::Clone(clone_args) => {
             run_guest_clone(clone_args, GuestKind::Lxc, cfg, out).await
+        }
+        CtCommands::Export(export_args) => {
+            crate::commands::templates::run_ct_export(export_args, cfg, out).await
         }
         CtCommands::Rm(rm_args) => run_guest_rm(rm_args, GuestKind::Lxc, cfg, out).await,
     }
@@ -523,7 +526,7 @@ async fn execute_post_create<R: RemoteRunner>(
     Ok(pinned_ip)
 }
 
-async fn poll_dhcp_ipv4<R: RemoteRunner>(
+pub(crate) async fn poll_dhcp_ipv4<R: RemoteRunner>(
     runner: &R,
     ssh_host: &str,
     opts: &SshOptions,
@@ -555,7 +558,12 @@ async fn poll_dhcp_ipv4<R: RemoteRunner>(
     )))
 }
 
-async fn rollback_ct<R: RemoteRunner>(runner: &R, ssh_host: &str, opts: &SshOptions, vmid: u64) {
+pub(crate) async fn rollback_ct<R: RemoteRunner>(
+    runner: &R,
+    ssh_host: &str,
+    opts: &SshOptions,
+    vmid: u64,
+) {
     let vmid_str = vmid.to_string();
     let status_cmd = vec!["pct".to_string(), "status".to_string(), vmid_str.clone()];
     let status_out = match runner.exec(ssh_host, &status_cmd, None, opts).await {
@@ -593,7 +601,7 @@ async fn rollback_ct<R: RemoteRunner>(runner: &R, ssh_host: &str, opts: &SshOpti
     }
 }
 
-fn pct_exec_vec(vmid: u64, guest_cmd: &[&str]) -> Vec<String> {
+pub(crate) fn pct_exec_vec(vmid: u64, guest_cmd: &[&str]) -> Vec<String> {
     let mut cmd = vec![
         "pct".to_string(),
         "exec".to_string(),
@@ -604,7 +612,7 @@ fn pct_exec_vec(vmid: u64, guest_cmd: &[&str]) -> Vec<String> {
     cmd
 }
 
-fn non_empty_ssh_err(out: &SshOutput, context: &str) -> String {
+pub(crate) fn non_empty_ssh_err(out: &SshOutput, context: &str) -> String {
     let err = out.stderr.trim();
     if !err.is_empty() {
         return err.to_string();
@@ -616,7 +624,7 @@ fn non_empty_ssh_err(out: &SshOutput, context: &str) -> String {
     format!("{context} exited with status {}", out.exit_code)
 }
 
-fn format_pct_display(pct_args: &[String]) -> String {
+pub(crate) fn format_pct_display(pct_args: &[String]) -> String {
     let mut parts = Vec::with_capacity(pct_args.len() + 1);
     parts.push("pct".to_string());
     for arg in pct_args {
@@ -625,7 +633,7 @@ fn format_pct_display(pct_args: &[String]) -> String {
     parts.join(" ")
 }
 
-async fn resolve_template_volid<R: RemoteRunner>(
+pub(crate) async fn resolve_template_volid<R: RemoteRunner>(
     client: &ProxmoxClient,
     node: &str,
     pattern: &str,
@@ -1083,7 +1091,7 @@ pub fn parse_default_gw_from_ip_route(stdout: &str) -> Option<String> {
     None
 }
 
-fn ensure_guest_kind(name: &str, actual: GuestKind, expected: GuestKind) -> Result<()> {
+pub(crate) fn ensure_guest_kind(name: &str, actual: GuestKind, expected: GuestKind) -> Result<()> {
     if actual == expected {
         return Ok(());
     }
