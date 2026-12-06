@@ -187,6 +187,24 @@ _arguments "${_arguments_options[@]}" : \
 ':target -- Container hostname or VMID:_default' \
 && ret=0
 ;;
+(shutdown)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Container hostname or VMID:_default' \
+&& ret=0
+;;
 (restart)
 _arguments "${_arguments_options[@]}" : \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -244,6 +262,169 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (stop)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(shutdown)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(restart)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(vm)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_pvectl__subcmd__vm_commands" \
+"*::: :->vm" \
+&& ret=0
+
+    case $state in
+    (vm)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-vm-command-$line[1]:"
+        case $line[1] in
+            (start)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- VM hostname or VMID:_default' \
+&& ret=0
+;;
+(stop)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- VM hostname or VMID:_default' \
+&& ret=0
+;;
+(shutdown)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- VM hostname or VMID:_default' \
+&& ret=0
+;;
+(restart)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- VM hostname or VMID:_default' \
+&& ret=0
+;;
+(status)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- VM hostname or VMID:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__vm__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-vm-help-command-$line[1]:"
+        case $line[1] in
+            (start)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(stop)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(shutdown)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -603,6 +784,46 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(shutdown)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(restart)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(vm)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__help__subcmd__vm_commands" \
+"*::: :->vm" \
+&& ret=0
+
+    case $state in
+    (vm)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-help-vm-command-$line[1]:"
+        case $line[1] in
+            (start)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(stop)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(shutdown)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (restart)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -699,6 +920,7 @@ _pvectl_commands() {
 'exec:Execute a command on a single guest or fan out in parallel' \
 'ip:Resolve and print a guest'\''s primary IP address' \
 'ct:Create and manage LXC containers' \
+'vm:Manage QEMU virtual machines' \
 'snap:Manage guest snapshots' \
 'logs:Fetch and filter node syslog entries' \
 'wake:Wake an offline node via Wake-on-LAN and poll readiness' \
@@ -723,6 +945,7 @@ _pvectl__subcmd__ct_commands() {
 'create:Create an LXC container (use --dry-run to preview commands)' \
 'start:Start an LXC container' \
 'stop:Stop an LXC container' \
+'shutdown:Gracefully shut down an LXC container' \
 'restart:Restart an LXC container' \
 'status:Inspect LXC container status' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -740,6 +963,7 @@ _pvectl__subcmd__ct__subcmd__help_commands() {
 'create:Create an LXC container (use --dry-run to preview commands)' \
 'start:Start an LXC container' \
 'stop:Stop an LXC container' \
+'shutdown:Gracefully shut down an LXC container' \
 'restart:Restart an LXC container' \
 'status:Inspect LXC container status' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -761,6 +985,11 @@ _pvectl__subcmd__ct__subcmd__help__subcmd__restart_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct help restart commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__shutdown_commands] )) ||
+_pvectl__subcmd__ct__subcmd__help__subcmd__shutdown_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct help shutdown commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__start_commands] )) ||
 _pvectl__subcmd__ct__subcmd__help__subcmd__start_commands() {
     local commands; commands=()
@@ -780,6 +1009,11 @@ _pvectl__subcmd__ct__subcmd__help__subcmd__stop_commands() {
 _pvectl__subcmd__ct__subcmd__restart_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct restart commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__shutdown_commands] )) ||
+_pvectl__subcmd__ct__subcmd__shutdown_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct shutdown commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__ct__subcmd__start_commands] )) ||
 _pvectl__subcmd__ct__subcmd__start_commands() {
@@ -813,6 +1047,7 @@ _pvectl__subcmd__help_commands() {
 'exec:Execute a command on a single guest or fan out in parallel' \
 'ip:Resolve and print a guest'\''s primary IP address' \
 'ct:Create and manage LXC containers' \
+'vm:Manage QEMU virtual machines' \
 'snap:Manage guest snapshots' \
 'logs:Fetch and filter node syslog entries' \
 'wake:Wake an offline node via Wake-on-LAN and poll readiness' \
@@ -837,6 +1072,7 @@ _pvectl__subcmd__help__subcmd__ct_commands() {
 'create:Create an LXC container (use --dry-run to preview commands)' \
 'start:Start an LXC container' \
 'stop:Stop an LXC container' \
+'shutdown:Gracefully shut down an LXC container' \
 'restart:Restart an LXC container' \
 'status:Inspect LXC container status' \
     )
@@ -851,6 +1087,11 @@ _pvectl__subcmd__help__subcmd__ct__subcmd__create_commands() {
 _pvectl__subcmd__help__subcmd__ct__subcmd__restart_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help ct restart commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__shutdown_commands] )) ||
+_pvectl__subcmd__help__subcmd__ct__subcmd__shutdown_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help ct shutdown commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__start_commands] )) ||
 _pvectl__subcmd__help__subcmd__ct__subcmd__start_commands() {
@@ -946,6 +1187,42 @@ _pvectl__subcmd__help__subcmd__templates_commands() {
 _pvectl__subcmd__help__subcmd__update_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help update commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm_commands() {
+    local commands; commands=(
+'start:Start a QEMU VM' \
+'stop:Force-stop a QEMU VM' \
+'shutdown:Gracefully shut down a QEMU VM (ACPI / guest agent)' \
+'restart:Reboot a QEMU VM' \
+'status:Inspect QEMU VM status' \
+    )
+    _describe -t commands 'pvectl help vm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__restart_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__restart_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm restart commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__shutdown_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__shutdown_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm shutdown commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__start_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__start_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm start commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__status_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm status commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__stop_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__stop_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm stop commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__wake_commands] )) ||
 _pvectl__subcmd__help__subcmd__wake_commands() {
@@ -1053,6 +1330,85 @@ _pvectl__subcmd__templates_commands() {
 _pvectl__subcmd__update_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl update commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm_commands] )) ||
+_pvectl__subcmd__vm_commands() {
+    local commands; commands=(
+'start:Start a QEMU VM' \
+'stop:Force-stop a QEMU VM' \
+'shutdown:Gracefully shut down a QEMU VM (ACPI / guest agent)' \
+'restart:Reboot a QEMU VM' \
+'status:Inspect QEMU VM status' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'pvectl vm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help_commands() {
+    local commands; commands=(
+'start:Start a QEMU VM' \
+'stop:Force-stop a QEMU VM' \
+'shutdown:Gracefully shut down a QEMU VM (ACPI / guest agent)' \
+'restart:Reboot a QEMU VM' \
+'status:Inspect QEMU VM status' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'pvectl vm help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__help_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__restart_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__restart_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help restart commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__shutdown_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__shutdown_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help shutdown commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__start_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__start_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help start commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__status_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help status commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__stop_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__stop_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help stop commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__restart_commands] )) ||
+_pvectl__subcmd__vm__subcmd__restart_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm restart commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__shutdown_commands] )) ||
+_pvectl__subcmd__vm__subcmd__shutdown_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm shutdown commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__start_commands] )) ||
+_pvectl__subcmd__vm__subcmd__start_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm start commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__status_commands] )) ||
+_pvectl__subcmd__vm__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm status commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__stop_commands] )) ||
+_pvectl__subcmd__vm__subcmd__stop_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm stop commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__wake_commands] )) ||
 _pvectl__subcmd__wake_commands() {

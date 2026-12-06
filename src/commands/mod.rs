@@ -9,4 +9,5 @@ pub mod ls;
 pub mod snap;
 pub mod templates;
 pub mod update;
+pub mod vm;
 pub mod wake;

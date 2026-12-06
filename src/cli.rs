@@ -71,6 +71,9 @@ pub enum Commands {
     /// Create and manage LXC containers
     Ct(CtArgs),
 
+    /// Manage QEMU virtual machines
+    Vm(VmArgs),
+
     /// Manage guest snapshots
     Snap(SnapArgs),
 
@@ -179,7 +182,13 @@ pub enum CtCommands {
         /// Container hostname or VMID
         target: String,
     },
+    /// Gracefully shut down an LXC container
+    Shutdown {
+        /// Container hostname or VMID
+        target: String,
+    },
     /// Restart an LXC container
+    #[command(alias = "reboot")]
     Restart {
         /// Container hostname or VMID
         target: String,
@@ -187,6 +196,42 @@ pub enum CtCommands {
     /// Inspect LXC container status
     Status {
         /// Container hostname or VMID
+        target: String,
+    },
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct VmArgs {
+    #[command(subcommand)]
+    pub command: VmCommands,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum VmCommands {
+    /// Start a QEMU VM
+    Start {
+        /// VM hostname or VMID
+        target: String,
+    },
+    /// Force-stop a QEMU VM
+    Stop {
+        /// VM hostname or VMID
+        target: String,
+    },
+    /// Gracefully shut down a QEMU VM (ACPI / guest agent)
+    Shutdown {
+        /// VM hostname or VMID
+        target: String,
+    },
+    /// Reboot a QEMU VM
+    #[command(alias = "reboot")]
+    Restart {
+        /// VM hostname or VMID
+        target: String,
+    },
+    /// Inspect QEMU VM status
+    Status {
+        /// VM hostname or VMID
         target: String,
     },
 }
@@ -537,5 +582,69 @@ mod tests {
             Cli::try_parse_from(["pvectl", "update"]).unwrap().command,
             Commands::Update
         ));
+    }
+
+    #[test]
+    fn test_parse_ct_shutdown_and_vm_commands() {
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "ct", "shutdown", "101"])
+                .unwrap()
+                .command,
+            Commands::Ct(CtArgs {
+                command: CtCommands::Shutdown { target }
+            }) if target == "101"
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "ct", "reboot", "101"])
+                .unwrap()
+                .command,
+            Commands::Ct(CtArgs {
+                command: CtCommands::Restart { target }
+            }) if target == "101"
+        ));
+
+        for (subcmd, check) in [
+            ("start", "start"),
+            ("stop", "stop"),
+            ("shutdown", "shutdown"),
+            ("restart", "restart"),
+            ("reboot", "restart"),
+            ("status", "status"),
+        ] {
+            let parsed = Cli::try_parse_from(["pvectl", "vm", subcmd, "k3s-node1"]).unwrap();
+            match (parsed.command, check) {
+                (
+                    Commands::Vm(VmArgs {
+                        command: VmCommands::Start { target },
+                    }),
+                    "start",
+                )
+                | (
+                    Commands::Vm(VmArgs {
+                        command: VmCommands::Stop { target },
+                    }),
+                    "stop",
+                )
+                | (
+                    Commands::Vm(VmArgs {
+                        command: VmCommands::Shutdown { target },
+                    }),
+                    "shutdown",
+                )
+                | (
+                    Commands::Vm(VmArgs {
+                        command: VmCommands::Restart { target },
+                    }),
+                    "restart",
+                )
+                | (
+                    Commands::Vm(VmArgs {
+                        command: VmCommands::Status { target },
+                    }),
+                    "status",
+                ) => assert_eq!(target, "k3s-node1"),
+                _ => panic!("unexpected parse result for vm {subcmd}"),
+            }
+        }
     }
 }

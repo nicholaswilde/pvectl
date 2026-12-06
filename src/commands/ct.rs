@@ -23,10 +23,19 @@ struct CtPlan {
 pub async fn run(args: CtArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     match args.command {
         CtCommands::Create(create_args) => run_create(create_args, cfg, out).await,
-        CtCommands::Start { target } => run_power(&target, "start", cfg, out).await,
-        CtCommands::Stop { target } => run_power(&target, "stop", cfg, out).await,
-        CtCommands::Restart { target } => run_power(&target, "reboot", cfg, out).await,
-        CtCommands::Status { target } => run_status(&target, cfg, out).await,
+        CtCommands::Start { target } => {
+            run_guest_power(&target, GuestKind::Lxc, "start", cfg, out).await
+        }
+        CtCommands::Stop { target } => {
+            run_guest_power(&target, GuestKind::Lxc, "stop", cfg, out).await
+        }
+        CtCommands::Shutdown { target } => {
+            run_guest_power(&target, GuestKind::Lxc, "shutdown", cfg, out).await
+        }
+        CtCommands::Restart { target } => {
+            run_guest_power(&target, GuestKind::Lxc, "reboot", cfg, out).await
+        }
+        CtCommands::Status { target } => run_guest_status(&target, GuestKind::Lxc, cfg, out).await,
     }
 }
 
@@ -156,8 +165,20 @@ async fn run_create(args: CtCreateArgs, cfg: &ResolvedConfig, out: &mut dyn Writ
     )
 }
 
-async fn run_power(
+fn ensure_guest_kind(name: &str, actual: GuestKind, expected: GuestKind) -> Result<()> {
+    if actual == expected {
+        return Ok(());
+    }
+    let msg = match expected {
+        GuestKind::Lxc => format!("target '{name}' is a QEMU VM, not an LXC container"),
+        GuestKind::Qemu => format!("target '{name}' is an LXC container, not a QEMU VM"),
+    };
+    Err(PvectlError::InvalidInput(msg))
+}
+
+pub(crate) async fn run_guest_power(
     target: &str,
+    expected_kind: GuestKind,
     action: &str,
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
@@ -167,12 +188,7 @@ async fn run_power(
         .resolve_guest(cfg, target, cfg.default_node.as_deref())
         .await?;
 
-    if guest.kind != GuestKind::Lxc {
-        return Err(PvectlError::InvalidInput(format!(
-            "target '{}' is a QEMU VM, not an LXC container",
-            guest.name
-        )));
-    }
+    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
 
     let upid = client
         .guest_power_action(&guest.node, guest.kind, guest.vmid, action)
@@ -208,11 +224,19 @@ async fn run_power(
     )
 }
 
-async fn run_status(target: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+pub(crate) async fn run_guest_status(
+    target: &str,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
     let (guest, _node, client) = coord
         .resolve_guest(cfg, target, cfg.default_node.as_deref())
         .await?;
+
+    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
+
     let val = client
         .get_guest_status(&guest.node, guest.kind, guest.vmid)
         .await?;

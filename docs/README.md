@@ -50,7 +50,7 @@ pvectl exec --all --running -- uname -a
 
 - **Multi-Node Aggregation:** Query standalone or clustered Proxmox VE nodes concurrently (`tokio::sync::Semaphore`).
 - **Parallel Execution:** Fan out commands across LXC containers (`ssh ... pct exec`) and QEMU VMs (`/agent/exec` with SSH fallback).
-- **LXC Lifecycle & Scaffolding:** Create containers with `--dry-run` and idempotent `--bootstrap`, plus `start`, `stop`, `restart`, and `status`.
+- **LXC & VM Lifecycle:** Create LXC containers with `--dry-run` and idempotent `--bootstrap`, plus manage container and QEMU VM power state (`start`, `stop`, `shutdown`, `restart`, `status`).
 - **Snapshots, Logs & Templates:** Manage guest snapshots, filter node syslogs by severity/service, and list OS templates.
 - **Wake-on-LAN:** Send native 102-byte UDP magic packets (or SSH relay fallback) and poll TCP `22` + `8006` readiness.
 - **Secret Safety:** Resolve `PVEAPIToken` secrets from environment variables or OS keyring—never plaintext in config files.

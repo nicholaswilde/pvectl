@@ -31,7 +31,7 @@
 - [src/pve/models.rs](src/pve/models.rs): Proxmox API response models (`NodeInfo`, `GuestSummary`, `SnapshotInfo`, `LogEntry`, etc.).
 - [src/ssh.rs](src/ssh.rs): Async SSH subprocess wrapper (`BatchMode=yes`, `ControlMaster`, `pct exec`).
 - [src/wol.rs](src/wol.rs): 102-byte UDP Wake-on-LAN packet builder, SSH relay dispatch, and TCP `22`/`8006` readiness polling.
-- [src/commands/mod.rs](src/commands/mod.rs): Subcommand handlers (`ls`, `exec`, `ip`, `ct`, `snap`, `logs`, `wake`, `templates`, `init`, `doctor`, `completions`, `update`).
+- [src/commands/mod.rs](src/commands/mod.rs): Subcommand handlers (`ls`, `exec`, `ip`, `ct`, `vm`, `snap`, `logs`, `wake`, `templates`, `init`, `doctor`, `completions`, `update`).
 
 ## Build & Automation
 

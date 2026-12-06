@@ -22,7 +22,8 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | `ls` | List nodes, LXCs, and VMs | `pvectl ls --type lxc --status running` |
 | `exec` | Execute commands on one or more guests | `pvectl exec --all --running -- uptime` |
 | `ip` | Resolve primary IPv4/IPv6 address | `pvectl ip caddy --ipv6` |
-| `ct` | Create and manage LXC containers | `pvectl ct create app01 --node pve04 --dry-run` |
+| `ct` | Create and manage LXC containers (`create`, `start`, `stop`, `shutdown`, `restart`, `status`) | `pvectl ct create app01 --node pve04 --dry-run` |
+| `vm` | Manage QEMU virtual machines (`start`, `stop`, `shutdown`, `restart`, `status`) | `pvectl vm shutdown k3s-node1` |
 | `snap` | List, create, rollback, delete snapshots | `pvectl snap create 101 pre-upgrade` |
 | `logs` | View and filter node syslog entries | `pvectl logs --since 1h --level warn --service pvedaemon` |
 | `wake` | Wake an offline node via WoL | `pvectl wake pve03 --via pve04 --wait` |

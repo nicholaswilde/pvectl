@@ -37,6 +37,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand exec 'Execute a command on a single guest or fan out in parallel'
             cand ip 'Resolve and print a guest''s primary IP address'
             cand ct 'Create and manage LXC containers'
+            cand vm 'Manage QEMU virtual machines'
             cand snap 'Manage guest snapshots'
             cand logs 'Fetch and filter node syslog entries'
             cand wake 'Wake an offline node via Wake-on-LAN and poll readiness'
@@ -116,6 +117,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand create 'Create an LXC container (use --dry-run to preview commands)'
             cand start 'Start an LXC container'
             cand stop 'Stop an LXC container'
+            cand shutdown 'Gracefully shut down an LXC container'
             cand restart 'Restart an LXC container'
             cand status 'Inspect LXC container status'
             cand help 'Print this message or the help of the given subcommand(s)'
@@ -174,6 +176,21 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
         }
+        &'pvectl;ct;shutdown'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
         &'pvectl;ct;restart'= {
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
@@ -208,6 +225,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand create 'Create an LXC container (use --dry-run to preview commands)'
             cand start 'Start an LXC container'
             cand stop 'Stop an LXC container'
+            cand shutdown 'Gracefully shut down an LXC container'
             cand restart 'Restart an LXC container'
             cand status 'Inspect LXC container status'
             cand help 'Print this message or the help of the given subcommand(s)'
@@ -218,11 +236,129 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;ct;help;stop'= {
         }
+        &'pvectl;ct;help;shutdown'= {
+        }
         &'pvectl;ct;help;restart'= {
         }
         &'pvectl;ct;help;status'= {
         }
         &'pvectl;ct;help;help'= {
+        }
+        &'pvectl;vm'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand start 'Start a QEMU VM'
+            cand stop 'Force-stop a QEMU VM'
+            cand shutdown 'Gracefully shut down a QEMU VM (ACPI / guest agent)'
+            cand restart 'Reboot a QEMU VM'
+            cand status 'Inspect QEMU VM status'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;vm;start'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;vm;stop'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;vm;shutdown'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;vm;restart'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;vm;status'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds'
+            cand --timeout 'Request/operation timeout in seconds'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;vm;help'= {
+            cand start 'Start a QEMU VM'
+            cand stop 'Force-stop a QEMU VM'
+            cand shutdown 'Gracefully shut down a QEMU VM (ACPI / guest agent)'
+            cand restart 'Reboot a QEMU VM'
+            cand status 'Inspect QEMU VM status'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;vm;help;start'= {
+        }
+        &'pvectl;vm;help;stop'= {
+        }
+        &'pvectl;vm;help;shutdown'= {
+        }
+        &'pvectl;vm;help;restart'= {
+        }
+        &'pvectl;vm;help;status'= {
+        }
+        &'pvectl;vm;help;help'= {
         }
         &'pvectl;snap'= {
             cand -C 'Explicit configuration file path'
@@ -456,6 +592,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand exec 'Execute a command on a single guest or fan out in parallel'
             cand ip 'Resolve and print a guest''s primary IP address'
             cand ct 'Create and manage LXC containers'
+            cand vm 'Manage QEMU virtual machines'
             cand snap 'Manage guest snapshots'
             cand logs 'Fetch and filter node syslog entries'
             cand wake 'Wake an offline node via Wake-on-LAN and poll readiness'
@@ -477,6 +614,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand create 'Create an LXC container (use --dry-run to preview commands)'
             cand start 'Start an LXC container'
             cand stop 'Stop an LXC container'
+            cand shutdown 'Gracefully shut down an LXC container'
             cand restart 'Restart an LXC container'
             cand status 'Inspect LXC container status'
         }
@@ -486,9 +624,28 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;help;ct;stop'= {
         }
+        &'pvectl;help;ct;shutdown'= {
+        }
         &'pvectl;help;ct;restart'= {
         }
         &'pvectl;help;ct;status'= {
+        }
+        &'pvectl;help;vm'= {
+            cand start 'Start a QEMU VM'
+            cand stop 'Force-stop a QEMU VM'
+            cand shutdown 'Gracefully shut down a QEMU VM (ACPI / guest agent)'
+            cand restart 'Reboot a QEMU VM'
+            cand status 'Inspect QEMU VM status'
+        }
+        &'pvectl;help;vm;start'= {
+        }
+        &'pvectl;help;vm;stop'= {
+        }
+        &'pvectl;help;vm;shutdown'= {
+        }
+        &'pvectl;help;vm;restart'= {
+        }
+        &'pvectl;help;vm;status'= {
         }
         &'pvectl;help;snap'= {
             cand ls 'List snapshots for a guest'

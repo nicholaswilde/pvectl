@@ -578,6 +578,21 @@ async fn cli_extended_coverage_edge_cases() {
         )
         .mount(&server)
         .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/shutdown"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": "UPID:ct-down"})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/current"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"data": {"status": "running"}})),
+        )
+        .mount(&server)
+        .await;
     Mock::given(method("GET"))
         .and(path("/api2/json/nodes/pve04/lxc/101/interfaces"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
@@ -847,6 +862,22 @@ insecure = true
         .current_dir(&work)
         .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
         .args(["--output", "json", "ct", "status", "101"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("running"));
+
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--output", "json", "ct", "shutdown", "101"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("UPID:ct-down"));
+
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--output", "json", "vm", "status", "k3s-node1"])
         .assert()
         .success()
         .stdout(predicate::str::contains("running"));

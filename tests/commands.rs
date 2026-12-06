@@ -6,7 +6,8 @@ use std::time::Duration;
 use clap_complete::Shell;
 use pvectl::cli::{
     Cli, Commands, CtArgs, CtCommands, CtCreateArgs, ExecArgs, IpArgs, LogLevel, LogsArgs, LsArgs,
-    ResourceTypeFilter, SnapArgs, SnapCommands, StatusFilter, TemplatesArgs, WakeArgs,
+    ResourceTypeFilter, SnapArgs, SnapCommands, StatusFilter, TemplatesArgs, VmArgs, VmCommands,
+    WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, resolve_config_layers, resolve_node_token,
@@ -930,7 +931,7 @@ async fn test_run_ct_exec_and_wake() {
         .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
         .mount(&server)
         .await;
-    for action in ["start", "stop", "reboot"] {
+    for action in ["start", "stop", "shutdown", "reboot"] {
         Mock::given(method("POST"))
             .and(path(format!(
                 "/api2/json/nodes/pve04/lxc/101/status/{action}"
@@ -941,6 +942,22 @@ async fn test_run_ct_exec_and_wake() {
     }
     Mock::given(method("GET"))
         .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"data": {"status": "running"}})),
+        )
+        .mount(&server)
+        .await;
+    for action in ["start", "stop", "shutdown", "reboot"] {
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/api2/json/nodes/pve04/qemu/201/status/{action}"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": "UPID:vm-ok"})))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/current"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({"data": {"status": "running"}})),
         )
@@ -1057,12 +1074,15 @@ async fn test_run_ct_exec_and_wake() {
         PvectlError::InvalidInput(_)
     ));
 
-    // ct start/stop/restart/status + error on QEMU VM
+    // ct start/stop/shutdown/restart/status + error on QEMU VM
     for cmd in [
         CtCommands::Start {
             target: "101".into(),
         },
         CtCommands::Stop {
+            target: "101".into(),
+        },
+        CtCommands::Shutdown {
             target: "101".into(),
         },
         CtCommands::Restart {
@@ -1085,25 +1105,119 @@ async fn test_run_ct_exec_and_wake() {
         .await
         .unwrap();
     }
-    let mut out = Vec::new();
-    assert!(matches!(
-        pvectl::run(
-            sample_cli(
-                Commands::Ct(CtArgs {
-                    command: CtCommands::Start {
-                        target: "k3s-node1".into(),
-                    },
-                }),
-                cfg_path.clone(),
-                None,
-                None,
-            ),
-            &mut out,
-        )
-        .await
-        .unwrap_err(),
-        PvectlError::InvalidInput(_)
-    ));
+    for bad_ct in [
+        CtCommands::Start {
+            target: "k3s-node1".into(),
+        },
+        CtCommands::Shutdown {
+            target: "k3s-node1".into(),
+        },
+        CtCommands::Status {
+            target: "k3s-node1".into(),
+        },
+    ] {
+        let mut out = Vec::new();
+        assert!(matches!(
+            pvectl::run(
+                sample_cli(
+                    Commands::Ct(CtArgs { command: bad_ct }),
+                    cfg_path.clone(),
+                    None,
+                    None,
+                ),
+                &mut out,
+            )
+            .await
+            .unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
+    }
+
+    // vm start/stop/shutdown/restart/status across table/json/plain + error on LXC
+    for (cmd, expected_word) in [
+        (
+            VmCommands::Start {
+                target: "k3s-node1".into(),
+            },
+            "start",
+        ),
+        (
+            VmCommands::Stop {
+                target: "201".into(),
+            },
+            "stop",
+        ),
+        (
+            VmCommands::Shutdown {
+                target: "k3s-node1".into(),
+            },
+            "shutdown",
+        ),
+        (
+            VmCommands::Restart {
+                target: "201".into(),
+            },
+            "reboot",
+        ),
+        (
+            VmCommands::Status {
+                target: "k3s-node1".into(),
+            },
+            "running",
+        ),
+    ] {
+        for fmt in [OutputFormat::Table, OutputFormat::Json, OutputFormat::Plain] {
+            let mut out = Vec::new();
+            pvectl::run(
+                sample_cli(
+                    Commands::Vm(VmArgs {
+                        command: cmd.clone(),
+                    }),
+                    cfg_path.clone(),
+                    Some(fmt),
+                    None,
+                ),
+                &mut out,
+            )
+            .await
+            .unwrap();
+            let text = String::from_utf8(out).unwrap();
+            assert!(text.contains(expected_word));
+            if fmt == OutputFormat::Json && matches!(cmd, VmCommands::Status { .. }) {
+                continue;
+            }
+            assert!(text.contains("pve04"));
+            assert!(text.contains("201"));
+            assert!(text.contains("k3s-node1"));
+            if fmt == OutputFormat::Json {
+                assert!(text.contains("UPID:vm-ok"));
+            }
+        }
+    }
+    for bad_vm in [
+        VmCommands::Start {
+            target: "101".into(),
+        },
+        VmCommands::Status {
+            target: "101".into(),
+        },
+    ] {
+        let mut out = Vec::new();
+        assert!(matches!(
+            pvectl::run(
+                sample_cli(
+                    Commands::Vm(VmArgs { command: bad_vm }),
+                    cfg_path.clone(),
+                    None,
+                    None,
+                ),
+                &mut out,
+            )
+            .await
+            .unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
+    }
 
     // exec validation errors
     for args in [
