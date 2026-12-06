@@ -71,7 +71,7 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 - `pvectl snap create <TARGET> <NAME> [--description <TEXT>] [--vmstate]`: Create a guest snapshot (`--vmstate` for QEMU RAM state).
 - `pvectl snap rollback <TARGET> <NAME>`: Roll back a guest to a snapshot.
 - `pvectl snap del <TARGET> <NAME>` (aliases `delete`, `rm`): Delete a snapshot.
-- `pvectl logs [--level err|warn|info] [--service <TAG>] [--limit <N>]`: Fetch and filter node syslog entries (default limit `50`).
+- `pvectl logs [--level err|warn|info] [--service <TAG>] [--limit <N>] [--since <SINCE>]`: Fetch and filter node syslog entries (default limit `50`).
 - `pvectl wake <NODE> [--via <SSH_HOST>] [--wait] [--check-only] [--force]`: Send 102-byte UDP Wake-on-LAN magic packet natively or via SSH relay and optionally poll TCP ports `22` and `8006`.
 - `pvectl templates [--storage <STORAGE>]`: List available LXC OS templates (`vztmpl`) across node storages.
 - `pvectl init [--force]`: Write a starter `.pvectl.toml` in the current working directory.

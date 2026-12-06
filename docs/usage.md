@@ -24,7 +24,7 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | `ip` | Resolve primary IPv4/IPv6 address | `pvectl ip caddy --ipv6` |
 | `ct` | Create and manage LXC containers | `pvectl ct create app01 --node pve04 --dry-run` |
 | `snap` | List, create, rollback, delete snapshots | `pvectl snap create 101 pre-upgrade` |
-| `logs` | View and filter node syslog entries | `pvectl logs --level warn --service pvedaemon` |
+| `logs` | View and filter node syslog entries | `pvectl logs --since 1h --level warn --service pvedaemon` |
 | `wake` | Wake an offline node via WoL | `pvectl wake pve03 --via pve04 --wait` |
 | `templates` | List available LXC OS templates | `pvectl templates --storage local` |
 | `init` | Write starter `.pvectl.toml` | `pvectl init` |

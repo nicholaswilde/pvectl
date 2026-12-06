@@ -358,6 +358,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--level', '--level', [CompletionResultType]::ParameterName, 'Minimum severity level filter')
             [CompletionResult]::new('--service', '--service', [CompletionResultType]::ParameterName, 'Filter syslog lines by service/tag substring')
             [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Maximum log entries per node')
+            [CompletionResult]::new('--since', '--since', [CompletionResultType]::ParameterName, 'Start time filter: relative duration (e.g. ''30m'', ''1h'', ''2d'') or ''YYYY-MM-DD[ HH:MM:SS]''')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')

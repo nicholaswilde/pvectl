@@ -296,6 +296,10 @@ pub struct LogsArgs {
     /// Maximum log entries per node
     #[arg(long, default_value_t = 50)]
     pub limit: usize,
+
+    /// Start time filter: relative duration (e.g. '30m', '1h', '2d') or 'YYYY-MM-DD[ HH:MM:SS]'
+    #[arg(long)]
+    pub since: Option<String>,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -460,6 +464,8 @@ mod tests {
             "pvedaemon",
             "--limit",
             "25",
+            "--since",
+            "1h",
         ])
         .unwrap();
         match logs.command {
@@ -467,6 +473,7 @@ mod tests {
                 assert_eq!(a.level, Some(LogLevel::Warn));
                 assert_eq!(a.service.as_deref(), Some("pvedaemon"));
                 assert_eq!(a.limit, 25);
+                assert_eq!(a.since.as_deref(), Some("1h"));
             }
             _ => panic!("expected logs"),
         }

@@ -265,6 +265,19 @@ fn install_mock_ssh(dir: &Path) -> std::ffi::OsString {
     fs::create_dir_all(&bin_dir).unwrap();
     let ssh_path = bin_dir.join("ssh");
     let script = r#"#!/bin/sh
+if [ -n "${MOCK_SSH_SLEEP:-}" ]; then
+  sleep "$MOCK_SSH_SLEEP"
+fi
+if [ -n "${MOCK_SSH_FAIL_SUBSTR:-}" ]; then
+  case "$*" in
+    *"$MOCK_SSH_FAIL_SUBSTR"*)
+      if [ -n "${MOCK_SSH_STDERR:-}" ]; then
+        printf '%s\n' "$MOCK_SSH_STDERR" >&2
+      fi
+      exit "${MOCK_SSH_EXIT:-1}"
+      ;;
+  esac
+fi
 if [ -n "${MOCK_SSH_STDERR:-}" ]; then
   printf '%s\n' "$MOCK_SSH_STDERR" >&2
 fi
@@ -519,6 +532,564 @@ insecure = true
             "--via",
             "pve03",
         ])
+        .assert()
+        .failure()
+        .code(1);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_extended_coverage_edge_cases() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "data": [
+                {"node": "pve04", "status": "online", "maxcpu": 8, "mem": 1024, "maxmem": 2048, "uptime": 60},
+                {"node": "pve05", "status": "offline"}
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "data": [
+                {"vmid": 101, "name": "caddy", "status": "running", "cpus": 2, "mem": 1024, "maxmem": 2048, "uptime": 60},
+                {"vmid": 102, "name": "bare", "status": "stopped"}
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"data": {"status": "running"}})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "data": [
+                {"name": "lo", "inet": "127.0.0.1/8", "inet6": "::1/128"},
+                {
+                    "name": "eth0",
+                    "inet": "127.0.0.1/8",
+                    "inet6": "fe80::1/64",
+                    "ips": [{"inet": "192.0.2.20/24"}]
+                },
+                {"name": "eth1", "inet6": "2001:db8::101/64"}
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/snapshot"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": "UPID:vmsnap"})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("agent_exec.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec-status"))
+        .and(query_param("pid", "4242"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("agent_exec_status.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("syslog.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("storages.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage/local/content"))
+        .and(query_param("content", "vztmpl"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("templates.json")))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let mock_path = install_mock_ssh(dir.path());
+    let empty_bin = dir.path().join("empty-bin");
+    fs::create_dir_all(&empty_bin).unwrap();
+
+    // Closed localhost port for fast connection-refused errors
+    let dead_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_port = dead_listener.local_addr().unwrap().port();
+    drop(dead_listener);
+    let dead_uri = format!("http://127.0.0.1:{dead_port}");
+
+    // 1. Config discovery without --config (user XDG + project-local .pvectl.toml)
+    let xdg = dir.path().join("xdg");
+    fs::create_dir_all(xdg.join("pvectl")).unwrap();
+    fs::write(
+        xdg.join("pvectl").join("config.toml"),
+        r#"[defaults]
+output = "plain"
+concurrency = 2
+timeout_secs = 5
+insecure = false
+
+[[nodes]]
+name = "pve04"
+api_url = "https://192.0.2.99:8006"
+token_env = "PVECTL_TEST_TOKEN"
+"#,
+    )
+    .unwrap();
+    let work = dir.path().join("work");
+    fs::create_dir_all(&work).unwrap();
+    fs::write(
+        work.join(".pvectl.toml"),
+        format!(
+            r#"[defaults]
+output = "table"
+concurrency = 4
+timeout_secs = 8
+insecure = true
+
+[lxc_defaults]
+nesting = false
+
+[[nodes]]
+name = "pve04"
+api_url = "{}/api2/json"
+ssh_host = "pve04"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+"#,
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["ls", "--type", "node", "--status", "stopped"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("pve05"));
+
+    // Unreadable --config (directory path) + whitespace-only token env
+    pvectl_bare(&xdg)
+        .args(["--config", work.to_str().unwrap(), "ls"])
+        .assert()
+        .failure()
+        .code(1);
+
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PVECTL_TEST_TOKEN", "   ")
+        .args(["ls"])
+        .assert()
+        .failure()
+        .code(1);
+
+    // 2. doctor edge cases: no config present, missing ssh binary, API 500, bad URL, plain format
+    let clean_dir = dir.path().join("clean");
+    fs::create_dir_all(&clean_dir).unwrap();
+    pvectl_bare(&clean_dir)
+        .current_dir(&clean_dir)
+        .env("PATH", &mock_path)
+        .args(["--output", "plain", "doctor"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("no config file found"));
+
+    pvectl_bare(&clean_dir)
+        .current_dir(&clean_dir)
+        .env("PATH", &empty_bin)
+        .args(["doctor"])
+        .assert()
+        .failure()
+        .code(1)
+        .stdout(predicate::str::contains("ssh binary not found"));
+
+    // doctor check_ssh empty stderr branch ("ssh exited with 2")
+    let cfg_ok = dir.path().join("cfg_ok.toml");
+    fs::write(
+        &cfg_ok,
+        format!(
+            "[defaults]\noutput = \"plain\"\nconcurrency = 2\ntimeout_secs = 5\ninsecure = true\n[[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\nssh_host = \"pve04\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+    let srv_ver_ok = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/version"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("version.json")))
+        .mount(&srv_ver_ok)
+        .await;
+    let cfg_ver_ok = dir.path().join("cfg_ver_ok.toml");
+    fs::write(
+        &cfg_ver_ok,
+        format!(
+            "[defaults]\noutput = \"plain\"\n[[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n",
+            srv_ver_ok.uri()
+        ),
+    )
+    .unwrap();
+    pvectl_bare(&clean_dir)
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_EXIT", "2")
+        .env_remove("MOCK_SSH_STDERR")
+        .args(["--config", cfg_ver_ok.to_str().unwrap(), "doctor"])
+        .assert()
+        .failure()
+        .code(1)
+        .stdout(predicate::str::contains("ssh exited with 2"));
+
+    // doctor API 500 + invalid URL
+    let srv_err = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/version"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("boom"))
+        .mount(&srv_err)
+        .await;
+    let cfg_api_err = dir.path().join("cfg_api_err.toml");
+    fs::write(
+        &cfg_api_err,
+        format!(
+            "[defaults]\noutput = \"plain\"\n[[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n[[nodes]]\nname = \"bad\"\napi_url = \"not-a-url\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\n",
+            srv_err.uri()
+        ),
+    )
+    .unwrap();
+    pvectl_bare(&clean_dir)
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--config", cfg_api_err.to_str().unwrap(), "doctor"])
+        .assert()
+        .failure()
+        .code(1);
+
+    // 3. ct edge cases: dry-run with bootstrap + nesting=false (Table), pct start fail, pct exec fail, ct status json
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .args([
+            "--node",
+            "pve04",
+            "ct",
+            "create",
+            "app01",
+            "--dry-run",
+            "--bootstrap",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("dry-run bootstrap"));
+
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_FAIL_SUBSTR", "pct start")
+        .env("MOCK_SSH_EXIT", "1")
+        .env("MOCK_SSH_STDERR", "start failed")
+        .args([
+            "--node",
+            "pve04",
+            "ct",
+            "create",
+            "app01",
+            "--vmid",
+            "210",
+            "--bootstrap",
+        ])
+        .assert()
+        .failure()
+        .code(1);
+
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_FAIL_SUBSTR", "pct exec")
+        .env("MOCK_SSH_EXIT", "1")
+        .env("MOCK_SSH_STDERR", "bootstrap failed")
+        .args([
+            "--node",
+            "pve04",
+            "ct",
+            "create",
+            "app01",
+            "--vmid",
+            "210",
+            "--bootstrap",
+        ])
+        .assert()
+        .failure()
+        .code(1);
+
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--output", "json", "ct", "status", "101"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("running"));
+
+    // 4. exec + ssh edge cases: QEMU single json, fanout empty stdout/stderr, ssh timeout, ssh spawn failure
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--output", "json", "exec", "201", "--", "uname", "-a"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Linux k3s-node1"));
+
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env_remove("MOCK_SSH_STDOUT")
+        .env_remove("MOCK_SSH_STDERR")
+        .args(["exec", "--match", "caddy", "--", "true"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("(exit 0)"));
+
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_SLEEP", "2")
+        .args(["--timeout", "1", "exec", "101", "--", "sleep"])
+        .assert()
+        .failure()
+        .code(1);
+
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PATH", &empty_bin)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["exec", "101", "--", "true"])
+        .assert()
+        .failure()
+        .code(1);
+
+    // QEMU agent/exec polling timeout (exited: 0)
+    let srv_hang = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": []})))
+        .mount(&srv_hang)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&srv_hang)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("agent_exec.json")))
+        .mount(&srv_hang)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec-status"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": {"exited": 0}})),
+        )
+        .mount(&srv_hang)
+        .await;
+    let cfg_hang = dir.path().join("cfg_hang.toml");
+    fs::write(
+        &cfg_hang,
+        format!(
+            "[defaults]\ntimeout_secs = 1\ninsecure = true\n[[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n",
+            srv_hang.uri()
+        ),
+    )
+    .unwrap();
+    pvectl_bare(&clean_dir)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg_hang.to_str().unwrap(),
+            "exec",
+            "201",
+            "--",
+            "sleep",
+        ])
+        .assert()
+        .failure()
+        .code(1);
+
+    // 5. Multi-node partial failure warnings & all-fail error paths + ip/snap/wake/json-err
+    let cfg_multi = dir.path().join("cfg_multi.toml");
+    fs::write(
+        &cfg_multi,
+        format!(
+            "[defaults]\noutput = \"plain\"\ntimeout_secs = 2\ninsecure = true\n[[nodes]]\nname = \"pve04\"\napi_url = \"{}/api2/json\"\nssh_host = \"pve04\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n[[nodes]]\nname = \"pve-dead\"\napi_url = \"{dead_uri}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_dead = dir.path().join("cfg_dead.toml");
+    fs::write(
+        &cfg_dead,
+        format!(
+            "[defaults]\noutput = \"plain\"\ntimeout_secs = 2\ninsecure = true\n[[nodes]]\nname = \"pve-dead\"\napi_url = \"{dead_uri}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n"
+        ),
+    )
+    .unwrap();
+
+    pvectl_bare(&clean_dir)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--config", cfg_multi.to_str().unwrap(), "ls"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("bare"));
+
+    pvectl_bare(&clean_dir)
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg_multi.to_str().unwrap(),
+            "exec",
+            "101",
+            "--",
+            "true",
+        ])
+        .assert()
+        .success();
+
+    pvectl_bare(&clean_dir)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg_multi.to_str().unwrap(),
+            "logs",
+            "--since",
+            "1h",
+        ])
+        .assert()
+        .success();
+
+    pvectl_bare(&clean_dir)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--config", cfg_multi.to_str().unwrap(), "templates"])
+        .assert()
+        .success();
+
+    for cmd in [
+        vec!["ls", "--type", "node"],
+        vec!["ls", "--type", "lxc"],
+        vec!["logs"],
+        vec!["templates"],
+    ] {
+        pvectl_bare(&clean_dir)
+            .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+            .arg("--config")
+            .arg(cfg_dead.to_str().unwrap())
+            .args(&cmd)
+            .assert()
+            .failure()
+            .code(1);
+    }
+
+    for bad_since in ["", "5x", "2026-99-99"] {
+        pvectl_bare(&clean_dir)
+            .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+            .args([
+                "--config",
+                cfg_ok.to_str().unwrap(),
+                "logs",
+                "--since",
+                bad_since,
+            ])
+            .assert()
+            .failure()
+            .code(1);
+    }
+
+    // ip --ipv6 --output json (hits ips array, skips loopback + link-local fe80::)
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--output", "json", "ip", "101", "--ipv6"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("2001:db8::101"));
+
+    // snap create on QEMU VM with --description and --vmstate
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "snap",
+            "create",
+            "201",
+            "vm-snap",
+            "--description",
+            "with ram",
+            "--vmstate",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("vm-snap"));
+
+    // HTTP 200 invalid JSON response
+    let srv_bad_json = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("not-json"))
+        .mount(&srv_bad_json)
+        .await;
+    let cfg_bad_json = dir.path().join("cfg_bad_json.toml");
+    fs::write(
+        &cfg_bad_json,
+        format!(
+            "[[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\n",
+            srv_bad_json.uri()
+        ),
+    )
+    .unwrap();
+    pvectl_bare(&clean_dir)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg_bad_json.to_str().unwrap(),
+            "ls",
+            "--type",
+            "node",
+        ])
+        .assert()
+        .failure()
+        .code(1);
+
+    // wake with hostless URL (mailto:)
+    let cfg_no_host = dir.path().join("cfg_no_host.toml");
+    fs::write(
+        &cfg_no_host,
+        "[[nodes]]\nname = \"pve04\"\napi_url = \"mailto:admin@example.com\"\nmac = \"aa:bb:cc:dd:ee:ff\"\n",
+    )
+    .unwrap();
+    pvectl_bare(&clean_dir)
+        .args(["--config", cfg_no_host.to_str().unwrap(), "wake", "pve04"])
         .assert()
         .failure()
         .code(1);

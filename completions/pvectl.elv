@@ -327,6 +327,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --level 'Minimum severity level filter'
             cand --service 'Filter syslog lines by service/tag substring'
             cand --limit 'Maximum log entries per node'
+            cand --since 'Start time filter: relative duration (e.g. ''30m'', ''1h'', ''2d'') or ''YYYY-MM-DD[ HH:MM:SS]'''
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
             cand -n 'Filter or target a specific Proxmox node'

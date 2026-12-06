@@ -380,8 +380,17 @@ impl ProxmoxClient {
         self.request(Method::DELETE, &path, None).await
     }
 
-    pub async fn get_syslog(&self, node: &str, limit: usize) -> Result<Vec<LogEntry>> {
-        let path = format!("nodes/{node}/syslog?limit={limit}");
+    pub async fn get_syslog(
+        &self,
+        node: &str,
+        limit: usize,
+        since: Option<&str>,
+    ) -> Result<Vec<LogEntry>> {
+        let mut path = format!("nodes/{node}/syslog?limit={limit}");
+        if let Some(s) = since {
+            path.push_str("&since=");
+            path.push_str(&s.replace(' ', "%20"));
+        }
         self.request(Method::GET, &path, None).await
     }
 

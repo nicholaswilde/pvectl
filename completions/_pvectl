@@ -414,6 +414,7 @@ _arguments "${_arguments_options[@]}" : \
 '--level=[Minimum severity level filter]:LEVEL:(err warn info)' \
 '--service=[Filter syslog lines by service/tag substring]:SERVICE:_default' \
 '--limit=[Maximum log entries per node]:LIMIT:_default' \
+'--since=[Start time filter\: relative duration (e.g. '\''30m'\'', '\''1h'\'', '\''2d'\'') or '\''YYYY-MM-DD\[ HH\:MM\:SS\]'\'']:SINCE:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \

@@ -586,6 +586,13 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
         .mount(&server)
         .await;
     Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "25"))
+        .and(query_param("since", "2026-12-05 22:00:00"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("syslog.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
         .and(path("/api2/json/nodes/pve04/storage"))
         .respond_with(ResponseTemplate::new(200).set_body_string(fixture("storages.json")))
         .mount(&server)
@@ -770,7 +777,40 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
         .unwrap();
     }
 
-    // logs (Table & Plain) & templates
+    // logs (Table & Plain, --since, resolve_since) & templates
+    let fixed_now =
+        chrono::TimeZone::with_ymd_and_hms(&chrono::Local, 2026, 12, 5, 22, 30, 0).unwrap();
+    assert_eq!(
+        pvectl::commands::logs::resolve_since("30s", fixed_now).unwrap(),
+        "2026-12-05 22:29:30"
+    );
+    assert_eq!(
+        pvectl::commands::logs::resolve_since("15m", fixed_now).unwrap(),
+        "2026-12-05 22:15:00"
+    );
+    assert_eq!(
+        pvectl::commands::logs::resolve_since("2h", fixed_now).unwrap(),
+        "2026-12-05 20:30:00"
+    );
+    assert_eq!(
+        pvectl::commands::logs::resolve_since("1d", fixed_now).unwrap(),
+        "2026-12-04 22:30:00"
+    );
+    assert_eq!(
+        pvectl::commands::logs::resolve_since("2026-12-05", fixed_now).unwrap(),
+        "2026-12-05"
+    );
+    assert_eq!(
+        pvectl::commands::logs::resolve_since("2026-12-05 22:00:00", fixed_now).unwrap(),
+        "2026-12-05 22:00:00"
+    );
+    for bad in ["", "0h", "abc", "2026-99-99"] {
+        assert!(matches!(
+            pvectl::commands::logs::resolve_since(bad, fixed_now).unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
+    }
+
     let mut out = Vec::new();
     pvectl::run(
         sample_cli(
@@ -778,6 +818,7 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
                 level: Some(LogLevel::Warn),
                 service: Some("pvedaemon".into()),
                 limit: 50,
+                since: None,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Plain),
@@ -788,6 +829,48 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
     .await
     .unwrap();
     assert!(String::from_utf8(out).unwrap().contains("backup job slow"));
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Logs(LogsArgs {
+                level: None,
+                service: None,
+                limit: 25,
+                since: Some("2026-12-05 22:00:00".into()),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out)
+        .unwrap()
+        .contains("Started Proxmox VE"));
+
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Logs(LogsArgs {
+                    level: None,
+                    service: None,
+                    limit: 50,
+                    since: Some("bad".into()),
+                }),
+                cfg_path.clone(),
+                None,
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::InvalidInput(_)
+    ));
 
     let mut out = Vec::new();
     pvectl::commands::init::run_in(

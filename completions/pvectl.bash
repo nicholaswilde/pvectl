@@ -1266,7 +1266,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__logs)
-            opts="-C -n -o -t -k -h --level --service --limit --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --level --service --limit --since --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1281,6 +1281,10 @@ _pvectl() {
                     return 0
                     ;;
                 --limit)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --since)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

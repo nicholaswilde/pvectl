@@ -118,6 +118,14 @@ async fn test_snapshots_syslog_templates_and_agent_exec() {
         .await;
 
     Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "10"))
+        .and(query_param("since", "2026-12-05 22:00:00"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("syslog.json")))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
         .and(path("/api2/json/nodes/pve04/storage"))
         .respond_with(ResponseTemplate::new(200).set_body_string(fixture("storages.json")))
         .mount(&server)
@@ -167,8 +175,14 @@ async fn test_snapshots_syslog_templates_and_agent_exec() {
         .await
         .unwrap();
 
-    let logs = client.get_syslog("pve04", 50).await.unwrap();
+    let logs = client.get_syslog("pve04", 50, None).await.unwrap();
     assert_eq!(logs.len(), 3);
+
+    let logs_since = client
+        .get_syslog("pve04", 10, Some("2026-12-05 22:00:00"))
+        .await
+        .unwrap();
+    assert_eq!(logs_since.len(), 3);
 
     let storages = client.get_storages("pve04").await.unwrap();
     assert_eq!(storages[0].storage, "local");
@@ -217,4 +231,67 @@ async fn test_auth_and_api_error_responses() {
 
     let api_err = client.get_version().await.unwrap_err();
     assert!(matches!(api_err, PvectlError::Api { status: 500, .. }));
+}
+
+#[tokio::test]
+async fn test_ticket_login_and_error_paths() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/ticket"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "ticket": "PVE:root@pam:tok", "CSRFPreventionToken": "csrf123" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/version"))
+        .and(header("CSRFPreventionToken", "csrf123"))
+        .and(header("Cookie", "PVEAuthCookie=PVE:root@pam:tok"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("version.json")))
+        .mount(&server)
+        .await;
+
+    let mut client = ProxmoxClient::new("pve04", &server.uri(), true, 10).unwrap();
+    client.login("root@pam", "secret").await.unwrap();
+    assert_eq!(client.get_version().await.unwrap().version, "8.3");
+
+    // 401 -> Auth
+    let srv_auth = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/ticket"))
+        .respond_with(ResponseTemplate::new(401).set_body_string("bad creds"))
+        .mount(&srv_auth)
+        .await;
+    let mut c_auth = ProxmoxClient::new("pve04", &srv_auth.uri(), true, 10).unwrap();
+    assert!(matches!(
+        c_auth.login("root@pam", "bad").await.unwrap_err(),
+        PvectlError::Auth { .. }
+    ));
+
+    // 500 -> Api
+    let srv_api = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/ticket"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("server err"))
+        .mount(&srv_api)
+        .await;
+    let mut c_api = ProxmoxClient::new("pve04", &srv_api.uri(), true, 10).unwrap();
+    assert!(matches!(
+        c_api.login("root@pam", "bad").await.unwrap_err(),
+        PvectlError::Api { status: 500, .. }
+    ));
+
+    // 200 invalid JSON -> Network
+    let srv_bad = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/ticket"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("not-json"))
+        .mount(&srv_bad)
+        .await;
+    let mut c_bad = ProxmoxClient::new("pve04", &srv_bad.uri(), true, 10).unwrap();
+    assert!(matches!(
+        c_bad.login("root@pam", "bad").await.unwrap_err(),
+        PvectlError::Network { .. }
+    ));
 }

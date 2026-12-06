@@ -1,13 +1,14 @@
 use std::io::Write;
 use std::sync::Arc;
 
+use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime};
 use futures::future::join_all;
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
 use crate::cli::{LogLevel, LogsArgs};
 use crate::config::{select_nodes, ResolvedConfig};
-use crate::error::Result;
+use crate::error::{PvectlError, Result};
 use crate::output::write_output;
 use crate::pve::models::LogEntry;
 use crate::pve::MultiNodeCoordinator;
@@ -20,6 +21,11 @@ pub struct NodeLogLine {
 }
 
 pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let since = args
+        .since
+        .as_deref()
+        .map(|s| resolve_since(s, Local::now()))
+        .transpose()?;
     let coord = MultiNodeCoordinator::from_config(cfg);
     let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
     let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
@@ -28,12 +34,13 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
     let tasks = nodes.into_iter().map(|node_cfg| {
         let sem = Arc::clone(&sem);
         let node_cfg = node_cfg.clone();
+        let since_ref = since.as_deref();
         let coord = &coord;
         async move {
             let _permit = sem.acquire().await.ok();
             let client = coord.client_for_node(&node_cfg)?;
-            let entries = client.get_syslog(&node_cfg.name, limit).await?;
-            Ok::<(String, Vec<LogEntry>), crate::error::PvectlError>((node_cfg.name, entries))
+            let entries = client.get_syslog(&node_cfg.name, limit, since_ref).await?;
+            Ok::<(String, Vec<LogEntry>), PvectlError>((node_cfg.name, entries))
         }
     });
 
@@ -76,6 +83,44 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
         rows,
         &all_lines,
     )
+}
+
+/// Resolve `--since` (`30s`, `15m`, `1h`, `2d`, `YYYY-MM-DD`, or `YYYY-MM-DD HH:MM:SS`) into a Proxmox API timestamp.
+pub fn resolve_since(raw: &str, now: DateTime<Local>) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "invalid --since value '': expected relative duration (e.g. 30m, 1h, 2d) or 'YYYY-MM-DD[ HH:MM:SS]'".to_string(),
+        ));
+    }
+
+    if let Some((num_str, unit)) = trimmed.len().checked_sub(1).map(|i| trimmed.split_at(i)) {
+        if let Ok(n) = num_str.parse::<i64>() {
+            if n > 0 {
+                let delta = match unit {
+                    "s" => Some(Duration::seconds(n)),
+                    "m" => Some(Duration::minutes(n)),
+                    "h" => Some(Duration::hours(n)),
+                    "d" => Some(Duration::days(n)),
+                    _ => None,
+                };
+                if let Some(d) = delta {
+                    return Ok((now - d).format("%Y-%m-%d %H:%M:%S").to_string());
+                }
+            }
+        }
+    }
+
+    if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+        return Ok(date.format("%Y-%m-%d").to_string());
+    }
+    if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S") {
+        return Ok(dt.format("%Y-%m-%d %H:%M:%S").to_string());
+    }
+
+    Err(PvectlError::InvalidInput(format!(
+        "invalid --since value '{raw}': expected relative duration (e.g. 30m, 1h, 2d) or 'YYYY-MM-DD[ HH:MM:SS]'"
+    )))
 }
 
 /// Filter syslog entries by severity level (`err`, `warn`, `info`) and optional service/tag substring.

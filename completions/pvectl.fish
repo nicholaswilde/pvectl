@@ -221,6 +221,7 @@ warn\t''
 info\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l service -d 'Filter syslog lines by service/tag substring' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l limit -d 'Maximum log entries per node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l since -d 'Start time filter: relative duration (e.g. \'30m\', \'1h\', \'2d\') or \'YYYY-MM-DD[ HH:MM:SS]\'' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -s n -l node -d 'Filter or target a specific Proxmox node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -s o -l output -d 'Output format' -r -f -a "table\t''
