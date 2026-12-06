@@ -337,3 +337,234 @@ impl TaskEntry {
         !self.is_running() && !self.is_ok()
     }
 }
+
+/// Raw entry returned by `GET /api2/json/cluster/status`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClusterStatusEntry {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub entry_type: String,
+    pub name: String,
+    #[serde(default)]
+    pub nodes: Option<u64>,
+    #[serde(default)]
+    pub quorate: Option<u8>,
+    #[serde(default)]
+    pub version: Option<u64>,
+    #[serde(default)]
+    pub nodeid: Option<u64>,
+    #[serde(default)]
+    pub ip: Option<String>,
+    #[serde(default)]
+    pub online: Option<u8>,
+    #[serde(default)]
+    pub local: Option<u8>,
+    #[serde(default)]
+    pub level: Option<String>,
+    #[serde(default)]
+    pub votes: Option<u64>,
+}
+
+/// Normalized cluster member node record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClusterMember {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nodeid: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ip: Option<String>,
+    pub online: bool,
+    pub local: bool,
+    pub votes: u64,
+}
+
+/// Normalized Proxmox cluster quorum and membership summary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClusterStatus {
+    pub cluster_name: Option<String>,
+    pub clustered: bool,
+    pub quorate: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<u64>,
+    pub nodes_total: u64,
+    pub nodes_online: u64,
+    pub total_votes: u64,
+    pub online_votes: u64,
+    pub members: Vec<ClusterMember>,
+}
+
+impl ClusterStatus {
+    /// Parse raw `/cluster/status` entries into a normalized summary.
+    pub fn from_entries(entries: &[ClusterStatusEntry]) -> Self {
+        let cluster_entry = entries
+            .iter()
+            .find(|e| e.entry_type.eq_ignore_ascii_case("cluster"));
+
+        let mut members: Vec<ClusterMember> = entries
+            .iter()
+            .filter(|e| e.entry_type.eq_ignore_ascii_case("node"))
+            .map(|e| ClusterMember {
+                name: e.name.clone(),
+                nodeid: e.nodeid,
+                ip: e.ip.clone().filter(|s| !s.trim().is_empty()),
+                online: e.online == Some(1),
+                local: e.local == Some(1),
+                votes: e.votes.unwrap_or(1),
+            })
+            .collect();
+
+        members.sort_by(|a, b| {
+            a.nodeid
+                .unwrap_or(u64::MAX)
+                .cmp(&b.nodeid.unwrap_or(u64::MAX))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+
+        let clustered = cluster_entry.is_some();
+        let cluster_name = cluster_entry.map(|c| c.name.clone());
+        let quorate = cluster_entry.map(|c| c.quorate == Some(1));
+        let version = cluster_entry.and_then(|c| c.version);
+
+        let nodes_online = members.iter().filter(|m| m.online).count() as u64;
+        let nodes_total = cluster_entry
+            .and_then(|c| c.nodes)
+            .unwrap_or(members.len() as u64);
+        let total_votes = if members.is_empty() {
+            nodes_total
+        } else {
+            members.iter().map(|m| m.votes).sum()
+        };
+        let online_votes = members.iter().filter(|m| m.online).map(|m| m.votes).sum();
+
+        Self {
+            cluster_name,
+            clustered,
+            quorate,
+            version,
+            nodes_total,
+            nodes_online,
+            total_votes,
+            online_votes,
+            members,
+        }
+    }
+
+    /// Human-readable quorum status label (`quorate`, `no-quorum`, or `standalone`).
+    pub fn quorum_label(&self) -> &'static str {
+        match self.quorate {
+            Some(true) => "quorate",
+            Some(false) => "no-quorum",
+            None => "standalone",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cluster_entry(name: &str, quorate: u8, nodes: u64, version: u64) -> ClusterStatusEntry {
+        ClusterStatusEntry {
+            id: "cluster".to_string(),
+            entry_type: "cluster".to_string(),
+            name: name.to_string(),
+            nodes: Some(nodes),
+            quorate: Some(quorate),
+            version: Some(version),
+            nodeid: None,
+            ip: None,
+            online: None,
+            local: None,
+            level: None,
+            votes: None,
+        }
+    }
+
+    fn node_entry(
+        name: &str,
+        nodeid: Option<u64>,
+        online: u8,
+        local: u8,
+        ip: Option<&str>,
+        votes: Option<u64>,
+    ) -> ClusterStatusEntry {
+        ClusterStatusEntry {
+            id: format!("node/{name}"),
+            entry_type: "node".to_string(),
+            name: name.to_string(),
+            nodes: None,
+            quorate: None,
+            version: None,
+            nodeid,
+            ip: ip.map(ToString::to_string),
+            online: Some(online),
+            local: Some(local),
+            level: None,
+            votes,
+        }
+    }
+
+    #[test]
+    fn test_cluster_status_quorate_and_non_quorate() {
+        let entries = vec![
+            cluster_entry("homelab", 1, 3, 5),
+            node_entry("pve03", Some(3), 0, 0, Some("192.0.2.13"), None),
+            node_entry("pve01", Some(1), 1, 1, Some("192.0.2.11"), None),
+            node_entry("pve02", Some(2), 1, 0, Some("192.0.2.12"), Some(2)),
+        ];
+        let status = ClusterStatus::from_entries(&entries);
+        assert!(status.clustered);
+        assert_eq!(status.cluster_name.as_deref(), Some("homelab"));
+        assert_eq!(status.quorate, Some(true));
+        assert_eq!(status.quorum_label(), "quorate");
+        assert_eq!(status.version, Some(5));
+        assert_eq!(status.nodes_total, 3);
+        assert_eq!(status.nodes_online, 2);
+        assert_eq!(status.total_votes, 4);
+        assert_eq!(status.online_votes, 3);
+        assert_eq!(
+            status
+                .members
+                .iter()
+                .map(|m| m.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["pve01", "pve02", "pve03"]
+        );
+        assert!(status.members[0].local);
+        assert!(!status.members[2].online);
+
+        let degraded = vec![
+            cluster_entry("homelab", 0, 3, 5),
+            node_entry("pve01", Some(1), 1, 1, Some("192.0.2.11"), None),
+            node_entry("pve02", Some(2), 0, 0, Some("192.0.2.12"), None),
+            node_entry("pve03", Some(3), 0, 0, Some("192.0.2.13"), None),
+        ];
+        let no_quorum = ClusterStatus::from_entries(&degraded);
+        assert_eq!(no_quorum.quorate, Some(false));
+        assert_eq!(no_quorum.quorum_label(), "no-quorum");
+        assert_eq!(no_quorum.nodes_online, 1);
+        assert_eq!(no_quorum.online_votes, 1);
+        assert_eq!(no_quorum.total_votes, 3);
+    }
+
+    #[test]
+    fn test_cluster_status_standalone_and_empty() {
+        let standalone =
+            ClusterStatus::from_entries(&[node_entry("pve-solo", None, 1, 1, Some(" "), None)]);
+        assert!(!standalone.clustered);
+        assert_eq!(standalone.cluster_name, None);
+        assert_eq!(standalone.quorate, None);
+        assert_eq!(standalone.quorum_label(), "standalone");
+        assert_eq!(standalone.nodes_total, 1);
+        assert_eq!(standalone.nodes_online, 1);
+        assert_eq!(standalone.total_votes, 1);
+        assert_eq!(standalone.online_votes, 1);
+        assert_eq!(standalone.members[0].ip, None);
+
+        let empty = ClusterStatus::from_entries(&[]);
+        assert!(!empty.clustered);
+        assert_eq!(empty.nodes_total, 0);
+        assert_eq!(empty.total_votes, 0);
+        assert!(empty.members.is_empty());
+    }
+}

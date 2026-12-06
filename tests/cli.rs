@@ -2778,3 +2778,292 @@ async fn cli_mock_ssh_ct_export_and_templates_refresh_e2e() {
     assert!(fail_log_txt.contains("pct stop 999"));
     assert!(fail_log_txt.contains("pct destroy 999 --purge"));
 }
+
+#[tokio::test]
+async fn cli_cluster_status_and_ip_running_fuzzy() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let srv3 = MockServer::start().await;
+    let srv4 = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("cluster_status.json")))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv3)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 117, "name": "homepage", "status": "stopped" }
+            ]
+        })))
+        .mount(&srv3)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 112, "name": "home-assistant", "status": "running" }
+            ]
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 110, "name": "homepage", "status": "running" }
+            ]
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/110/agent/network-get-interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "result": [
+                    { "name": "eth0", "ip-addresses": [{ "ip-address": "10.0.0.110", "ip-address-type": "ipv4" }] }
+                ]
+            }
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/112/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "name": "eth0", "inet": "10.0.0.112/24" }
+            ]
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("cluster_status.json")))
+        .mount(&srv3)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg,
+        format!(
+            r#"[defaults]
+output = "table"
+concurrency = 4
+timeout_secs = 10
+insecure = true
+
+[[nodes]]
+name = "pve03"
+api_url = "{}"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+"#,
+            srv3.uri(),
+            srv4.uri()
+        ),
+    )
+    .unwrap();
+
+    // cluster status table
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--config", cfg.to_str().unwrap(), "cluster", "status"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Cluster: homelab"))
+        .stdout(predicate::str::contains("quorate"))
+        .stdout(predicate::str::contains("pve01"));
+
+    // cluster status json
+    let json_assert = pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "-o",
+            "json",
+            "cluster",
+            "status",
+        ])
+        .assert()
+        .success();
+    let v: serde_json::Value = serde_json::from_slice(&json_assert.get_output().stdout).unwrap();
+    assert_eq!(v["cluster_name"], "homelab");
+    assert_eq!(v["quorate"], true);
+    assert_eq!(v["online_votes"], 2);
+    assert_eq!(v["total_votes"], 3);
+
+    // cluster status plain
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "-o",
+            "plain",
+            "cluster",
+            "status",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "homelab\tquorate\tpve01\t1\tonline\t1\tyes\t192.0.2.11",
+        ));
+
+    // ip --running --fuzzy
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "-o",
+            "plain",
+            "ip",
+            "--running",
+            "homepage",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("10.0.0.110"));
+
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "-o",
+            "plain",
+            "ip",
+            "--running",
+            "--fuzzy",
+            "home_assistant",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("10.0.0.112"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_mock_ssh_exec_running_and_fuzzy() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let srv3 = MockServer::start().await;
+    let srv4 = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 117, "name": "homepage", "status": "stopped" }
+            ]
+        })))
+        .mount(&srv3)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv3)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 110, "name": "homepage", "status": "running" },
+                { "vmid": 112, "name": "home-assistant", "status": "running" }
+            ]
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv4)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg,
+        format!(
+            r#"[defaults]
+output = "plain"
+concurrency = 4
+timeout_secs = 10
+insecure = true
+
+[[nodes]]
+name = "pve03"
+api_url = "{}"
+ssh_host = "pve03"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+ssh_host = "pve04"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+"#,
+            srv3.uri(),
+            srv4.uri()
+        ),
+    )
+    .unwrap();
+
+    let mock_path = install_mock_ssh(dir.path());
+
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_STDOUT", "running-homepage-ok")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "exec",
+            "--running",
+            "homepage",
+            "--",
+            "uname",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("running-homepage-ok"));
+
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_STDOUT", "fuzzy-homeassistant-ok")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "exec",
+            "--running",
+            "--fuzzy",
+            "home_assistant",
+            "--",
+            "uname",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("fuzzy-homeassistant-ok"));
+}

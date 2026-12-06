@@ -7,7 +7,7 @@ use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::write_output;
 use crate::pve::models::{GuestKind, InterfaceInfo};
-use crate::pve::MultiNodeCoordinator;
+use crate::pve::{MultiNodeCoordinator, TargetResolveOptions};
 
 #[derive(Debug, Serialize)]
 struct IpResult {
@@ -21,7 +21,15 @@ struct IpResult {
 pub async fn run(args: IpArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
     let (guest, _node_cfg, client) = coord
-        .resolve_guest(cfg, &args.target, cfg.default_node.as_deref())
+        .resolve_guest_with(
+            cfg,
+            &args.target,
+            cfg.default_node.as_deref(),
+            TargetResolveOptions {
+                running_only: args.running,
+                fuzzy: args.fuzzy,
+            },
+        )
         .await?;
 
     let ifaces = match guest.kind {

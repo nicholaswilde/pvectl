@@ -84,6 +84,9 @@ pub enum Commands {
     /// Manage and run commands on Proxmox host nodes
     Node(NodeArgs),
 
+    /// Inspect Proxmox cluster quorum and membership status
+    Cluster(ClusterArgs),
+
     /// Manage guest snapshots
     Snap(SnapArgs),
 
@@ -162,9 +165,13 @@ pub struct ExecArgs {
     #[arg(long = "match", value_name = "GLOB")]
     pub match_glob: Option<String>,
 
-    /// Restrict fan-out targets to running guests
+    /// Restrict target resolution or fan-out to running guests
     #[arg(long)]
     pub running: bool,
+
+    /// Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)
+    #[arg(long)]
+    pub fuzzy: bool,
 
     /// Stream stdout/stderr directly to the terminal (single-target only)
     #[arg(long)]
@@ -209,6 +216,14 @@ pub struct IpArgs {
     /// Print IPv6 address instead of IPv4
     #[arg(long)]
     pub ipv6: bool,
+
+    /// Restrict target resolution to running guests
+    #[arg(long)]
+    pub running: bool,
+
+    /// Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)
+    #[arg(long)]
+    pub fuzzy: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -420,6 +435,18 @@ pub struct NodeArgs {
 pub enum NodeCommands {
     /// Execute a command directly on a Proxmox host node over SSH
     Exec(NodeExecArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ClusterArgs {
+    #[command(subcommand)]
+    pub command: ClusterCommands,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum ClusterCommands {
+    /// Show cluster quorum state and member votes
+    Status,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1688,5 +1715,51 @@ mod tests {
         }
 
         assert!(Cli::try_parse_from(["pvectl", "node", "exec", "pve01"]).is_err());
+    }
+
+    #[test]
+    fn test_parse_exec_running_fuzzy_ip_and_cluster_status() {
+        let exec_single = Cli::try_parse_from([
+            "pvectl",
+            "exec",
+            "--running",
+            "--fuzzy",
+            "home_app",
+            "--",
+            "uptime",
+        ])
+        .unwrap();
+        match exec_single.command {
+            Commands::Exec(a) => {
+                assert_eq!(a.target.as_deref(), Some("home_app"));
+                assert!(a.running);
+                assert!(a.fuzzy);
+                assert!(!a.all);
+                assert_eq!(a.cmd, vec!["uptime"]);
+            }
+            _ => panic!("expected exec"),
+        }
+
+        let ip_flags =
+            Cli::try_parse_from(["pvectl", "ip", "--running", "--fuzzy", "home_app", "--ipv6"])
+                .unwrap();
+        match ip_flags.command {
+            Commands::Ip(a) => {
+                assert_eq!(a.target, "home_app");
+                assert!(a.running);
+                assert!(a.fuzzy);
+                assert!(a.ipv6);
+            }
+            _ => panic!("expected ip"),
+        }
+
+        let cluster = Cli::try_parse_from(["pvectl", "-o", "json", "cluster", "status"]).unwrap();
+        assert_eq!(cluster.output, Some(OutputFormat::Json));
+        assert!(matches!(
+            cluster.command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Status
+            })
+        ));
     }
 }

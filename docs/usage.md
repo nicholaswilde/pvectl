@@ -20,18 +20,19 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | Command | Description | Example |
 | :--- | :--- | :--- |
 | `ls` | List nodes, LXCs, and VMs | `pvectl ls --type lxc --status running` |
-| `exec` | Execute commands on one or more guests (`--stream`, `--stdin` for single target) | `pvectl exec --all --running -- uptime` |
+| `exec` | Execute commands on one or more guests (`--running` for single-target or fan-out, `--fuzzy` for single-target, `--stream`, `--stdin`) | `pvectl exec --running --fuzzy home_assistant -- uptime` |
 | `push` | Copy a local file into a guest (`--mode`/`--perms` octal permissions) | `pvectl push ./update.sh caddy:/usr/local/bin/update.sh` |
 | `pull` | Copy a file from a guest to the local machine | `pvectl pull caddy:/etc/webhook/hooks.json ./hooks.json` |
-| `ip` | Resolve primary IPv4/IPv6 address | `pvectl ip caddy --ipv6` |
+| `ip` | Resolve primary IPv4/IPv6 address (`--running`, `--fuzzy`) | `pvectl ip caddy --ipv6` |
 | `ct` | Create, clone, export, destroy, configure, and manage LXC containers (`create`, `clone`, `export`, `rm`, `config`, `set`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`; `ct create` supports auto-VMID, arch-aware template resolution, `--nameserver`/`--ip`/`--gw`/`--pin-dhcp`, `--password-cmd`/`--ssh-public-keys`, `--packages`, `--bootstrap`, `--no-rollback`; `ct export` checks active `vzdump` tasks and exports via `vzdump --mode stop`) | `pvectl -n pve04 ct create web01 --pin-dhcp --bootstrap` |
 | `vm` | Clone, destroy, configure, and manage QEMU virtual machines (`clone`, `rm`, `config`, `set`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`) | `pvectl vm shutdown k3s-node1 --wait` |
 | `node` | Execute host-level commands on a configured Proxmox node over SSH (`exec`, `--stream`, `--stdin`) | `pvectl node exec pve01 -- lsusb` |
+| `cluster` | Inspect Proxmox cluster quorum state and member votes (`status`) | `pvectl cluster status -o json` |
 | `snap` | List, create, rollback, delete snapshots (`--wait` on mutating ops) | `pvectl snap create 101 pre-upgrade --wait` |
 | `logs` | View and filter node syslog entries (defaults to `--since 1h`; pass `--since all` for full history) | `pvectl logs --since 1h --level warn --service pvedaemon` |
 | `tasks` | List recent, running, or failed node tasks | `pvectl tasks --errors --limit 25` |
 | `storage` | Inspect node storage pools and capacity | `pvectl storage --active --content images` |
-| `wake` | Wake an offline node via WoL | `pvectl wake pve03 --via pve04 --wait` |
+| `wake` | Wake an offline node via WoL (`--wait` also checks cluster quorum) | `pvectl wake pve03 --via pve04 --wait` |
 | `templates` | List (`ls`) or rebuild/sanitize (`refresh`) LXC OS templates with active `vzdump` lock check and guaranteed builder cleanup | `pvectl templates refresh --node pve04` |
 | `init` | Write starter `.pvectl.toml` | `pvectl init` |
 | `auth` | Manage OS keyring API tokens (`set`, `rm`, `status`) | `pvectl auth status` |

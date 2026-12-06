@@ -5,11 +5,12 @@ use std::time::Duration;
 
 use clap_complete::Shell;
 use pvectl::cli::{
-    AuthArgs, AuthCommands, Cli, Commands, CtArgs, CtCommands, CtCreateArgs, CtExportArgs,
-    ExecArgs, ExportCompress, GuestCloneArgs, GuestRmArgs, GuestSetArgs, IpArgs, LogLevel,
-    LogsArgs, LsArgs, NodeArgs, NodeCommands, NodeExecArgs, PullArgs, PushArgs, ResourceTypeFilter,
-    SnapArgs, SnapCommands, StatusFilter, StorageArgs, TaskStatusFilter, TasksArgs, TemplatesArgs,
-    TemplatesCommands, TemplatesRefreshArgs, VmArgs, VmCommands, WakeArgs,
+    AuthArgs, AuthCommands, Cli, ClusterArgs, ClusterCommands, Commands, CtArgs, CtCommands,
+    CtCreateArgs, CtExportArgs, ExecArgs, ExportCompress, GuestCloneArgs, GuestRmArgs,
+    GuestSetArgs, IpArgs, LogLevel, LogsArgs, LsArgs, NodeArgs, NodeCommands, NodeExecArgs,
+    PullArgs, PushArgs, ResourceTypeFilter, SnapArgs, SnapCommands, StatusFilter, StorageArgs,
+    TaskStatusFilter, TasksArgs, TemplatesArgs, TemplatesCommands, TemplatesRefreshArgs, VmArgs,
+    VmCommands, WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, resolve_config_layers, resolve_node_token,
@@ -693,6 +694,8 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
             Commands::Ip(IpArgs {
                 target: "caddy".into(),
                 ipv6: false,
+                running: false,
+                fuzzy: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Table),
@@ -710,6 +713,8 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
             Commands::Ip(IpArgs {
                 target: "101".into(),
                 ipv6: true,
+                running: false,
+                fuzzy: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Plain),
@@ -727,6 +732,8 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
             Commands::Ip(IpArgs {
                 target: "k3s-node1".into(),
                 ipv6: false,
+                running: false,
+                fuzzy: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -744,6 +751,8 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
             Commands::Ip(IpArgs {
                 target: "adguard".into(),
                 ipv6: false,
+                running: false,
+                fuzzy: false,
             }),
             cfg_path.clone(),
             None,
@@ -1384,6 +1393,7 @@ async fn test_run_ct_exec_and_wake() {
                 all: false,
                 match_glob: None,
                 running: false,
+                fuzzy: false,
                 stream: false,
                 stdin: false,
                 cmd: vec!["uptime".into()],
@@ -1396,6 +1406,7 @@ async fn test_run_ct_exec_and_wake() {
                 all: false,
                 match_glob: Some("[bad".into()),
                 running: false,
+                fuzzy: false,
                 stream: false,
                 stdin: false,
                 cmd: vec!["uptime".into()],
@@ -1408,6 +1419,7 @@ async fn test_run_ct_exec_and_wake() {
                 all: false,
                 match_glob: Some("no-match-*".into()),
                 running: true,
+                fuzzy: false,
                 stream: false,
                 stdin: false,
                 cmd: vec!["uptime".into()],
@@ -1420,6 +1432,7 @@ async fn test_run_ct_exec_and_wake() {
                 all: true,
                 match_glob: None,
                 running: false,
+                fuzzy: false,
                 stream: true,
                 stdin: false,
                 cmd: vec!["uptime".into()],
@@ -1432,6 +1445,7 @@ async fn test_run_ct_exec_and_wake() {
                 all: false,
                 match_glob: Some("k3s-*".into()),
                 running: false,
+                fuzzy: false,
                 stream: true,
                 stdin: false,
                 cmd: vec!["uptime".into()],
@@ -1444,6 +1458,7 @@ async fn test_run_ct_exec_and_wake() {
                 all: true,
                 match_glob: None,
                 running: false,
+                fuzzy: false,
                 stream: false,
                 stdin: true,
                 cmd: vec!["cat".into()],
@@ -1456,6 +1471,7 @@ async fn test_run_ct_exec_and_wake() {
                 all: false,
                 match_glob: Some("k3s-*".into()),
                 running: false,
+                fuzzy: false,
                 stream: false,
                 stdin: true,
                 cmd: vec!["cat".into()],
@@ -1468,6 +1484,7 @@ async fn test_run_ct_exec_and_wake() {
                 all: false,
                 match_glob: None,
                 running: false,
+                fuzzy: false,
                 stream: true,
                 stdin: false,
                 cmd: vec!["uptime".into()],
@@ -1494,6 +1511,7 @@ async fn test_run_ct_exec_and_wake() {
                     all: false,
                     match_glob: None,
                     running: false,
+                    fuzzy: false,
                     stream: false,
                     stdin: false,
                     cmd: vec!["uname".into(), "-a".into()],
@@ -1518,6 +1536,7 @@ async fn test_run_ct_exec_and_wake() {
                 all: false,
                 match_glob: None,
                 running: false,
+                fuzzy: false,
                 stream: true,
                 stdin: false,
                 cmd: vec!["uname".into(), "-a".into()],
@@ -1540,6 +1559,7 @@ async fn test_run_ct_exec_and_wake() {
                     all: false,
                     match_glob: Some("k3s-*".into()),
                     running: true,
+                    fuzzy: false,
                     stream: false,
                     stdin: false,
                     cmd: vec!["uname".into(), "-a".into()],
@@ -1597,6 +1617,7 @@ async fn test_run_ct_exec_and_wake() {
                 all: false,
                 match_glob: None,
                 running: false,
+                fuzzy: false,
                 stream: false,
                 stdin: false,
                 cmd: vec!["false".into()],
@@ -1619,6 +1640,7 @@ async fn test_run_ct_exec_and_wake() {
                 all: false,
                 match_glob: None,
                 running: false,
+                fuzzy: false,
                 stream: true,
                 stdin: false,
                 cmd: vec!["false".into()],
@@ -3749,4 +3771,245 @@ async fn test_ct_export_and_templates_refresh_workflows() {
         .as_str()
         .unwrap()
         .contains("vzdump 101 --mode stop --compress zstd"));
+}
+
+#[tokio::test]
+async fn test_exec_ip_running_fuzzy_and_cluster_status() {
+    let env_name = "PVECTL_CMD_TEST_ISSUE12_TOK";
+    std::env::set_var(env_name, "root@pam!pvectl=tok123");
+
+    let srv3 = MockServer::start().await;
+    let srv4 = MockServer::start().await;
+
+    // pve03 has stopped homepage (117)
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv3)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 117, "name": "homepage", "status": "stopped" }
+            ]
+        })))
+        .mount(&srv3)
+        .await;
+
+    // pve04 has running homepage (110) and running home-assistant (112)
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 112, "name": "home-assistant", "status": "running" }
+            ]
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 110, "name": "homepage", "status": "running" }
+            ]
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/110/agent/network-get-interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "result": [
+                    { "name": "eth0", "ip-addresses": [{ "ip-address": "10.0.0.110", "ip-address-type": "ipv4" }] }
+                ]
+            }
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/112/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "name": "eth0", "inet": "10.0.0.112/24" }
+            ]
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/110/agent/exec"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": { "pid": 77 } })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/110/agent/exec-status"))
+        .and(query_param("pid", "77"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "exited": 1, "exitcode": 0, "out-data": "homepage-pve04\n", "err-data": "" }
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("cluster_status.json")))
+        .mount(&srv4)
+        .await;
+    // srv3 returns 500 for cluster/status to verify partial-node warning fallback
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("cluster down"))
+        .mount(&srv3)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            "[defaults]\noutput = \"table\"\nconcurrency = 4\ntimeout_secs = 5\ninsecure = true\n\
+             [[nodes]]\nname = \"pve03\"\napi_url = \"{}\"\ntoken_env = \"{env_name}\"\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"{env_name}\"\ninsecure = true\n",
+            srv3.uri(),
+            srv4.uri()
+        ),
+    )
+    .unwrap();
+
+    // 1. exec homepage without --running is ambiguous
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Exec(ExecArgs {
+                target: Some("homepage".into()),
+                all: false,
+                match_glob: None,
+                running: false,
+                fuzzy: false,
+                stream: false,
+                stdin: false,
+                cmd: vec!["hostname".into()],
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::AmbiguousTarget { .. }));
+
+    // 2. exec --running homepage resolves to running pve04/110
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Exec(ExecArgs {
+                target: Some("homepage".into()),
+                all: false,
+                match_glob: None,
+                running: true,
+                fuzzy: false,
+                stream: false,
+                stdin: false,
+                cmd: vec!["hostname".into()],
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap().trim(), "homepage-pve04");
+
+    // 3. exec --fuzzy --all is rejected
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Exec(ExecArgs {
+                target: None,
+                all: true,
+                match_glob: None,
+                running: false,
+                fuzzy: true,
+                stream: false,
+                stdin: false,
+                cmd: vec!["uptime".into()],
+            }),
+            cfg_path.clone(),
+            None,
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+    // 4. ip --running disambiguates homepage and ip --fuzzy resolves home_assistant -> home-assistant
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ip(IpArgs {
+                target: "homepage".into(),
+                ipv6: false,
+                running: true,
+                fuzzy: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap().trim(), "10.0.0.110");
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ip(IpArgs {
+                target: "home_assistant".into(),
+                ipv6: false,
+                running: false,
+                fuzzy: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap().trim(), "10.0.0.112");
+
+    // 5. cluster status (Table, Plain, Json) with partial-node warning fallback
+    for fmt in [OutputFormat::Table, OutputFormat::Plain, OutputFormat::Json] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Cluster(ClusterArgs {
+                    command: ClusterCommands::Status,
+                }),
+                cfg_path.clone(),
+                Some(fmt),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("homelab"));
+        assert!(text.contains("pve01"));
+        if fmt == OutputFormat::Json {
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(v["quorate"], true);
+            assert_eq!(v["online_votes"], 2);
+            assert_eq!(v["total_votes"], 3);
+        }
+    }
 }

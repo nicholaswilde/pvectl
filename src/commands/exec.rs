@@ -13,7 +13,7 @@ use crate::error::{PvectlError, Result};
 use crate::output::style_prefix;
 use crate::pve::client::ProxmoxClient;
 use crate::pve::models::{GuestInfo, GuestKind};
-use crate::pve::{resolve_target, MultiNodeCoordinator};
+use crate::pve::{resolve_target_with, MultiNodeCoordinator, TargetResolveOptions};
 use crate::ssh::{run_pct_exec, run_pct_exec_stream, run_ssh, run_ssh_stream, SshOptions};
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,6 +42,11 @@ pub async fn run(args: ExecArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
     if args.stdin && is_fanout {
         return Err(PvectlError::InvalidInput(
             "--stdin cannot be used with --all or --match".to_string(),
+        ));
+    }
+    if args.fuzzy && is_fanout {
+        return Err(PvectlError::InvalidInput(
+            "--fuzzy cannot be used with --all or --match".to_string(),
         ));
     }
     if args.stream && cfg.output == OutputFormat::Json {
@@ -84,7 +89,15 @@ pub async fn run(args: ExecArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
             .collect()
     } else {
         let t = args.target.as_deref().unwrap_or_default();
-        vec![resolve_target(t, node_filter, &all_guests)?]
+        vec![resolve_target_with(
+            t,
+            node_filter,
+            &all_guests,
+            TargetResolveOptions {
+                running_only: args.running,
+                fuzzy: args.fuzzy,
+            },
+        )?]
     };
 
     if targets.is_empty() {

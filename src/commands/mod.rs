@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod cluster;
 pub mod completions;
 pub mod ct;
 pub mod doctor;

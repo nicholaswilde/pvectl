@@ -882,3 +882,34 @@ async fn test_get_and_set_guest_config() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn test_cluster_status_endpoint() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("cluster_status.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = ProxmoxClient::new("pve01", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    let entries = client.get_cluster_status().await.unwrap();
+    let status = pvectl::pve::models::ClusterStatus::from_entries(&entries);
+    assert!(status.clustered);
+    assert_eq!(status.cluster_name.as_deref(), Some("homelab"));
+    assert_eq!(status.quorate, Some(true));
+    assert_eq!(status.version, Some(5));
+    assert_eq!(status.nodes_total, 3);
+    assert_eq!(status.nodes_online, 2);
+    assert_eq!(status.total_votes, 3);
+    assert_eq!(status.online_votes, 2);
+    assert_eq!(status.members.len(), 3);
+    assert_eq!(status.members[0].name, "pve01");
+    assert!(status.members[0].local);
+    assert!(!status.members[2].online);
+}

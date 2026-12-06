@@ -9,9 +9,9 @@ use url::Url;
 
 use crate::error::{PvectlError, Result};
 use crate::pve::models::{
-    AgentExecStart, AgentExecStatus, GuestKind, GuestSummary, InterfaceInfo, LogEntry, NodeInfo,
-    QemuAgentNetworksResponse, RawLxcInterface, SnapshotInfo, StorageEntry, TaskEntry, TaskStatus,
-    TemplateInfo, VersionInfo,
+    AgentExecStart, AgentExecStatus, ClusterStatusEntry, GuestKind, GuestSummary, InterfaceInfo,
+    LogEntry, NodeInfo, QemuAgentNetworksResponse, RawLxcInterface, SnapshotInfo, StorageEntry,
+    TaskEntry, TaskStatus, TemplateInfo, VersionInfo,
 };
 
 #[derive(Deserialize)]
@@ -245,6 +245,11 @@ impl ProxmoxClient {
     pub async fn get_node_status(&self, node: &str) -> Result<Value> {
         let path = format!("nodes/{node}/status");
         self.request(Method::GET, &path, None).await
+    }
+
+    /// Fetch cluster quorum and membership status from `/cluster/status`.
+    pub async fn get_cluster_status(&self) -> Result<Vec<ClusterStatusEntry>> {
+        self.request(Method::GET, "cluster/status", None).await
     }
 
     pub async fn get_lxc_list(&self, node: &str) -> Result<Vec<GuestSummary>> {

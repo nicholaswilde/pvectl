@@ -41,6 +41,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand ct 'Create and manage LXC containers'
             cand vm 'Manage QEMU virtual machines'
             cand node 'Manage and run commands on Proxmox host nodes'
+            cand cluster 'Inspect Proxmox cluster quorum and membership status'
             cand snap 'Manage guest snapshots'
             cand logs 'Fetch and filter node syslog entries'
             cand tasks 'List recent, running, or failed node tasks'
@@ -84,7 +85,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -t 'Request/operation timeout in seconds (0 disables timeout)'
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
             cand --all 'Execute across all discovered guests'
-            cand --running 'Restrict fan-out targets to running guests'
+            cand --running 'Restrict target resolution or fan-out to running guests'
+            cand --fuzzy 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)'
             cand --stream 'Stream stdout/stderr directly to the terminal (single-target only)'
             cand --stdin 'Forward stdin to the remote command (single-target only)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
@@ -136,6 +138,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -t 'Request/operation timeout in seconds (0 disables timeout)'
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
             cand --ipv6 'Print IPv6 address instead of IPv4'
+            cand --running 'Restrict target resolution to running guests'
+            cand --fuzzy 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -661,6 +665,46 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;node;help;help'= {
         }
+        &'pvectl;cluster'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand status 'Show cluster quorum state and member votes'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;cluster;status'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;cluster;help'= {
+            cand status 'Show cluster quorum state and member votes'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;cluster;help;status'= {
+        }
+        &'pvectl;cluster;help;help'= {
+        }
         &'pvectl;snap'= {
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
@@ -1065,6 +1109,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand ct 'Create and manage LXC containers'
             cand vm 'Manage QEMU virtual machines'
             cand node 'Manage and run commands on Proxmox host nodes'
+            cand cluster 'Inspect Proxmox cluster quorum and membership status'
             cand snap 'Manage guest snapshots'
             cand logs 'Fetch and filter node syslog entries'
             cand tasks 'List recent, running, or failed node tasks'
@@ -1157,6 +1202,11 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand exec 'Execute a command directly on a Proxmox host node over SSH'
         }
         &'pvectl;help;node;exec'= {
+        }
+        &'pvectl;help;cluster'= {
+            cand status 'Show cluster quorum state and member votes'
+        }
+        &'pvectl;help;cluster;status'= {
         }
         &'pvectl;help;snap'= {
             cand ls 'List snapshots for a guest'

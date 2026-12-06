@@ -71,7 +71,8 @@ _arguments "${_arguments_options[@]}" : \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--all[Execute across all discovered guests]' \
-'--running[Restrict fan-out targets to running guests]' \
+'--running[Restrict target resolution or fan-out to running guests]' \
+'--fuzzy[Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)]' \
 '--stream[Stream stdout/stderr directly to the terminal (single-target only)]' \
 '--stdin[Forward stdin to the remote command (single-target only)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
@@ -135,6 +136,8 @@ _arguments "${_arguments_options[@]}" : \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--ipv6[Print IPv6 address instead of IPv4]' \
+'--running[Restrict target resolution to running guests]' \
+'--fuzzy[Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -797,6 +800,76 @@ _arguments "${_arguments_options[@]}" : \
         curcontext="${curcontext%:*:*}:pvectl-node-help-command-$line[1]:"
         case $line[1] in
             (exec)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(cluster)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_pvectl__subcmd__cluster_commands" \
+"*::: :->cluster" \
+&& ret=0
+
+    case $state in
+    (cluster)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-cluster-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__cluster__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-cluster-help-command-$line[1]:"
+        case $line[1] in
+            (status)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1502,6 +1575,26 @@ _arguments "${_arguments_options[@]}" : \
     ;;
 esac
 ;;
+(cluster)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__help__subcmd__cluster_commands" \
+"*::: :->cluster" \
+&& ret=0
+
+    case $state in
+    (cluster)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-help-cluster-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (snap)
 _arguments "${_arguments_options[@]}" : \
 ":: :_pvectl__subcmd__help__subcmd__snap_commands" \
@@ -1646,6 +1739,7 @@ _pvectl_commands() {
 'ct:Create and manage LXC containers' \
 'vm:Manage QEMU virtual machines' \
 'node:Manage and run commands on Proxmox host nodes' \
+'cluster:Inspect Proxmox cluster quorum and membership status' \
 'snap:Manage guest snapshots' \
 'logs:Fetch and filter node syslog entries' \
 'tasks:List recent, running, or failed node tasks' \
@@ -1716,6 +1810,37 @@ _pvectl__subcmd__auth__subcmd__set_commands() {
 _pvectl__subcmd__auth__subcmd__status_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl auth status commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster_commands] )) ||
+_pvectl__subcmd__cluster_commands() {
+    local commands; commands=(
+'status:Show cluster quorum state and member votes' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'pvectl cluster commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__help_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__help_commands() {
+    local commands; commands=(
+'status:Show cluster quorum state and member votes' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'pvectl cluster help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__help__subcmd__help_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster help help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__help__subcmd__status_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__help__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster help status commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__status_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster status commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__completions_commands] )) ||
 _pvectl__subcmd__completions_commands() {
@@ -1894,6 +2019,7 @@ _pvectl__subcmd__help_commands() {
 'ct:Create and manage LXC containers' \
 'vm:Manage QEMU virtual machines' \
 'node:Manage and run commands on Proxmox host nodes' \
+'cluster:Inspect Proxmox cluster quorum and membership status' \
 'snap:Manage guest snapshots' \
 'logs:Fetch and filter node syslog entries' \
 'tasks:List recent, running, or failed node tasks' \
@@ -1933,6 +2059,18 @@ _pvectl__subcmd__help__subcmd__auth__subcmd__set_commands() {
 _pvectl__subcmd__help__subcmd__auth__subcmd__status_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help auth status commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__cluster_commands] )) ||
+_pvectl__subcmd__help__subcmd__cluster_commands() {
+    local commands; commands=(
+'status:Show cluster quorum state and member votes' \
+    )
+    _describe -t commands 'pvectl help cluster commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__cluster__subcmd__status_commands] )) ||
+_pvectl__subcmd__help__subcmd__cluster__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help cluster status commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__completions_commands] )) ||
 _pvectl__subcmd__help__subcmd__completions_commands() {
