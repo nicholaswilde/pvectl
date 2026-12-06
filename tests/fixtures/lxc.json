@@ -1,0 +1,22 @@
+{
+  "data": [
+    {
+      "vmid": 101,
+      "name": "caddy",
+      "status": "running",
+      "cpus": 2,
+      "mem": 268435456,
+      "maxmem": 1073741824,
+      "uptime": 86400
+    },
+    {
+      "vmid": 102,
+      "name": "adguard",
+      "status": "stopped",
+      "cpus": 1,
+      "mem": 0,
+      "maxmem": 536870912,
+      "uptime": 0
+    }
+  ]
+}

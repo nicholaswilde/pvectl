@@ -1,0 +1,45 @@
+pub mod cli;
+pub mod commands;
+pub mod config;
+pub mod error;
+pub mod output;
+pub mod pve;
+pub mod ssh;
+pub mod wol;
+
+use std::io::Write;
+
+use cli::{Cli, Commands};
+use config::load_config;
+use error::Result;
+
+/// Main library entrypoint dispatching parsed CLI commands.
+pub async fn run(cli: Cli, out: &mut dyn Write) -> Result<()> {
+    let overrides = cli.overrides();
+    match cli.command {
+        Commands::Init(args) => commands::init::run(args, out),
+        Commands::Completions { shell } => commands::completions::generate_completions(shell, out),
+        Commands::Man => commands::completions::generate_man(out),
+        Commands::Update => commands::update::run(out).await,
+        other => {
+            let cfg = load_config(&overrides)?;
+            match other {
+                Commands::Ls(args) => commands::ls::run(args, &cfg, out).await,
+                Commands::Exec(args) => commands::exec::run(args, &cfg, out).await,
+                Commands::Ip(args) => commands::ip::run(args, &cfg, out).await,
+                Commands::Ct(args) => commands::ct::run(args, &cfg, out).await,
+                Commands::Snap(args) => commands::snap::run(args, &cfg, out).await,
+                Commands::Logs(args) => commands::logs::run(args, &cfg, out).await,
+                Commands::Wake(args) => commands::wake::run(args, &cfg, out).await,
+                Commands::Templates(args) => commands::templates::run(args, &cfg, out).await,
+                Commands::Doctor => commands::doctor::run(&cfg, out).await,
+                Commands::Init(_)
+                | Commands::Completions { .. }
+                | Commands::Man
+                | Commands::Update => {
+                    unreachable!()
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "pvectl",
+  "description": "A fast, agent-friendly Rust CLI for Proxmox VE",
+  "folders": [
+    "docs"
+  ]
+}

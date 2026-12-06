@@ -1,0 +1,12 @@
+pub mod completions;
+pub mod ct;
+pub mod doctor;
+pub mod exec;
+pub mod init;
+pub mod ip;
+pub mod logs;
+pub mod ls;
+pub mod snap;
+pub mod templates;
+pub mod update;
+pub mod wake;

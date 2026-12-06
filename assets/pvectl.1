@@ -1,0 +1,90 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH pvectl 1  "pvectl 0.1.0" 
+.SH NAME
+pvectl \- A fast, agent\-friendly Rust CLI for Proxmox VE
+.SH SYNOPSIS
+\fBpvectl\fR [\fB\-C\fR|\fB\-\-config\fR] [\fB\-n\fR|\fB\-\-node\fR] [\fB\-o\fR|\fB\-\-output\fR] [\fB\-\-concurrency\fR] [\fB\-t\fR|\fB\-\-timeout\fR] [\fB\-k\fR|\fB\-\-insecure\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+A fast, agent\-friendly Rust CLI for Proxmox VE
+.SH OPTIONS
+.TP
+\fB\-C\fR, \fB\-\-config\fR \fI<CONFIG>\fR
+Explicit configuration file path
+.TP
+\fB\-n\fR, \fB\-\-node\fR \fI<NODE>\fR
+Filter or target a specific Proxmox node
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fI<OUTPUT>\fR
+Output format
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+table
+.IP \(bu 2
+json
+.IP \(bu 2
+plain
+.RE
+.TP
+\fB\-\-concurrency\fR \fI<CONCURRENCY>\fR
+Maximum concurrent node/guest requests
+.TP
+\fB\-t\fR, \fB\-\-timeout\fR \fI<TIMEOUT>\fR
+Request/operation timeout in seconds
+.TP
+\fB\-k\fR, \fB\-\-insecure\fR
+Accept self\-signed Proxmox TLS certificates
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.SH SUBCOMMANDS
+.TP
+pvectl\-ls(1)
+List nodes, LXC containers, and QEMU VMs across configured nodes
+.TP
+pvectl\-exec(1)
+Execute a command on a single guest or fan out in parallel
+.TP
+pvectl\-ip(1)
+Resolve and print a guest\*(Aqs primary IP address
+.TP
+pvectl\-ct(1)
+Create and manage LXC containers
+.TP
+pvectl\-snap(1)
+Manage guest snapshots
+.TP
+pvectl\-logs(1)
+Fetch and filter node syslog entries
+.TP
+pvectl\-wake(1)
+Wake an offline node via Wake\-on\-LAN and poll readiness
+.TP
+pvectl\-templates(1)
+List available LXC OS templates across nodes and storages
+.TP
+pvectl\-init(1)
+Write a starter .pvectl.toml configuration file
+.TP
+pvectl\-doctor(1)
+Verify Proxmox API reachability, tokens, and SSH connectivity
+.TP
+pvectl\-completions(1)
+Generate shell autocompletions script
+.TP
+pvectl\-update(1)
+Self\-update pvectl from GitHub Releases
+.TP
+pvectl\-help(1)
+Print this message or the help of the given subcommand(s)
+.SH VERSION
+v0.1.0
+.SH AUTHORS
+Nicholas Wilde

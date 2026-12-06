@@ -1,0 +1,13 @@
+{
+  "data": [
+    {
+      "vmid": 201,
+      "name": "k3s-node1",
+      "status": "running",
+      "cpus": 4,
+      "mem": 4294967296,
+      "maxmem": 8589934592,
+      "uptime": 172800
+    }
+  ]
+}

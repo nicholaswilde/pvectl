@@ -1,0 +1,8 @@
+{
+  "data": {
+    "exited": 1,
+    "exitcode": 0,
+    "out-data": "Linux k3s-node1 6.8.12\n",
+    "err-data": ""
+  }
+}

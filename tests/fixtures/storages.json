@@ -1,0 +1,18 @@
+{
+  "data": [
+    {
+      "storage": "local",
+      "type": "dir",
+      "content": "backup,iso,vztmpl",
+      "active": 1,
+      "enabled": 1
+    },
+    {
+      "storage": "local-lvm",
+      "type": "lvmthin",
+      "content": "images,rootdir",
+      "active": 1,
+      "enabled": 1
+    }
+  ]
+}

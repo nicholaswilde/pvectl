@@ -1,0 +1,15 @@
+{
+  "data": [
+    {
+      "name": "pre-upgrade",
+      "description": "Before apt upgrade",
+      "snaptime": 1733400000,
+      "parent": "base"
+    },
+    {
+      "name": "current",
+      "description": "You are here!",
+      "parent": "pre-upgrade"
+    }
+  ]
+}

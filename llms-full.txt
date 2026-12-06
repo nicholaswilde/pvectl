@@ -1,0 +1,168 @@
+# pvectl
+
+> Fast, agent-friendly Rust CLI for Proxmox VE (`/api2/json`) managing standalone and clustered nodes, LXC containers, QEMU VMs, snapshots, syslogs, Wake-on-LAN, and parallel `pct exec` / SSH fan-out.
+
+`pvectl` is a single-binary Rust CLI built for operators and automation agents managing standalone Proxmox VE hosts and multi-node clusters. It provides unified resource listing, parallel guest command execution, LXC container scaffolding and lifecycle control, snapshot management, syslog filtering, Wake-on-LAN with readiness polling, and zero-plaintext API token resolution.
+
+## Table of Contents
+
+- [Installation](#installation)
+- [CLI Surface](#cli-surface)
+- [Layered Configuration Precedence](#layered-configuration-precedence)
+- [Security](#security)
+- [Architecture & Core Modules](#architecture--core-modules)
+- [Development & Quality Gates](#development--quality-gates)
+- [License & Maintainer](#license--maintainer)
+
+## Installation
+
+### Homebrew (macOS / Linux)
+
+```bash
+brew install nicholaswilde/homebrew-tap/pvectl
+```
+
+### Debian / Ubuntu (APT)
+
+```bash
+curl -fsSL https://nicholaswilde.io/apt/KEY.gpg | sudo gpg --dearmor -o /usr/share/keyrings/nicholaswilde.gpg
+echo "deb [signed-by=/usr/share/keyrings/nicholaswilde.gpg] https://nicholaswilde.io/apt ./" | sudo tee /etc/apt/sources.list.d/nicholaswilde.list
+sudo apt-get update && sudo apt-get install pvectl
+```
+
+### Scoop (Windows)
+
+```powershell
+scoop bucket add nicholaswilde https://github.com/nicholaswilde/scoop-bucket
+scoop install nicholaswilde/pvectl
+```
+
+### From Source (Cargo)
+
+```bash
+cargo install --git https://github.com/nicholaswilde/pvectl
+```
+
+## CLI Surface
+
+```bash
+pvectl [GLOBAL FLAGS] <COMMAND>
+```
+
+### Global Flags
+
+| Flag | Env Var | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `-C, --config <PATH>` | `PVECTL_CONFIG` | auto | Explicit configuration file path |
+| `-n, --node <NODE>` | `PVECTL_NODE` | all | Filter or target a specific Proxmox node |
+| `-o, --output <FORMAT>` | `PVECTL_OUTPUT` | `table` | Output format (`table`, `json`, `plain`) |
+| `--concurrency <N>` | `PVECTL_CONCURRENCY` | `8` | Max concurrent node/guest requests |
+| `-t, --timeout <SECS>` | `PVECTL_TIMEOUT` | `30` | Request/operation timeout in seconds |
+| `-k, --insecure` | `PVECTL_INSECURE` | `false` | Accept self-signed Proxmox TLS certificates |
+
+### Subcommands
+
+- `pvectl ls [--type lxc|vm|node] [--status running|stopped]`: Aggregate nodes, LXC containers, and QEMU VMs across configured nodes concurrently.
+- `pvectl exec <TARGET> [--all] [--match <GLOB>] [--running] -- <CMD...>`: Execute commands on a single guest or fan out in parallel (`ssh ... pct exec` for LXC; `/agent/exec` with SSH fallback for QEMU).
+- `pvectl ip <TARGET> [--ipv6]`: Resolve and print a guest's primary non-loopback IPv4 or IPv6 address.
+- `pvectl ct create <HOSTNAME> --node <NODE> [--vmid <ID>] [--template <NAME>] [--storage <STORAGE>] [--memory <MIB>] [--cores <N>] [--rootfs-gb <GIB>] [--bridge <BRIDGE>] [--dry-run] [--bootstrap]`: Generate or execute `pct create` with optional idempotent bootstrap (`openssh-server`, `syncthing`, purge `cloud-init`, enable root SSH).
+- `pvectl ct start|stop|restart|status <TARGET>`: Control LXC container power state or inspect live status.
+- `pvectl snap ls <TARGET>`: List snapshots for an LXC container or QEMU VM.
+- `pvectl snap create <TARGET> <NAME> [--description <TEXT>] [--vmstate]`: Create a guest snapshot (`--vmstate` for QEMU RAM state).
+- `pvectl snap rollback <TARGET> <NAME>`: Roll back a guest to a snapshot.
+- `pvectl snap del <TARGET> <NAME>` (aliases `delete`, `rm`): Delete a snapshot.
+- `pvectl logs [--level err|warn|info] [--service <TAG>] [--limit <N>]`: Fetch and filter node syslog entries (default limit `50`).
+- `pvectl wake <NODE> [--via <SSH_HOST>] [--wait] [--check-only] [--force]`: Send 102-byte UDP Wake-on-LAN magic packet natively or via SSH relay and optionally poll TCP ports `22` and `8006`.
+- `pvectl templates [--storage <STORAGE>]`: List available LXC OS templates (`vztmpl`) across node storages.
+- `pvectl init [--force]`: Write a starter `.pvectl.toml` in the current working directory.
+- `pvectl doctor`: Verify config discovery, `ssh` binary, API token resolution, Proxmox API `/version`, and SSH reachability.
+- `pvectl completions <SHELL>`: Generate shell completion scripts (`bash`, `zsh`, `fish`, `powershell`, `elvish`).
+- `pvectl update`: Self-update `pvectl` from GitHub Releases.
+
+## Layered Configuration Precedence
+
+Settings merge from highest to lowest priority:
+
+1. CLI flags (`--config`, `--node`, `--output`, `--concurrency`, `--timeout`, `--insecure`)
+2. Environment variables (`PVECTL_CONFIG`, `PVECTL_NODE`, `PVECTL_OUTPUT`, `PVECTL_CONCURRENCY`, `PVECTL_TIMEOUT`, `PVECTL_INSECURE`)
+3. Project-local `.pvectl.toml`
+4. User global `~/.config/pvectl/config.toml`
+5. Built-in defaults (`output = "table"`, `concurrency = 8`, `timeout_secs = 30`, `insecure = false`)
+
+### Example `.pvectl.toml`
+
+```toml
+[defaults]
+output = "table"
+concurrency = 8
+timeout_secs = 30
+insecure = true
+
+[lxc_defaults]
+unprivileged = false
+nesting = true
+bridge = "vmbr0"
+ip = "dhcp"
+ip6 = "slaac"
+template_match = "debian-13-standard"
+
+[[nodes]]
+name = "pve04"
+api_url = "https://192.0.2.10:8006"
+ssh_host = "pve04"
+token_env = "PVE04_API_TOKEN"
+insecure = true
+
+[[nodes]]
+name = "pve03"
+api_url = "https://192.0.2.11:8006"
+ssh_host = "pve03"
+token_env = "PVE03_API_TOKEN"
+mac = "aa:bb:cc:dd:ee:ff"
+broadcast = "192.0.2.255"
+wol_relay = "pve04"
+insecure = true
+```
+
+## Security
+
+- **API Token Resolution:** Resolves tokens per node from `token_env` environment variable (accepting `user@realm!id=secret` or `PVEAPIToken=user@realm!id=secret`) or falls back to OS keyring (`service = "pvectl"`, account `keyring_user` or `node.name`). Never store plaintext tokens in `.pvectl.toml` or `~/.config/pvectl/config.toml`.
+- **TLS Verification:** Self-signed Proxmox VE certificates can be accepted per node (`insecure = true`), globally in `[defaults]`, or via `--insecure` / `PVECTL_INSECURE=true`.
+- **Exit Code Contract:** Returns `1` for configuration, API, and runtime errors; propagates guest non-zero exit codes on single-target `exec`.
+
+## Architecture & Core Modules
+
+- `src/main.rs`, `src/lib.rs`: Tokio async runtime entrypoint and command dispatcher.
+- `src/cli.rs`: `clap` derive CLI parser and argument structs.
+- `src/config.rs`: Layered TOML config loader, env override parser, `STARTER_CONFIG`, and keyring/env token resolver.
+- `src/error.rs`: `PvectlError` enum (`thiserror`) and `exit_code()` mapping.
+- `src/output.rs`: `comfy-table` renderer, JSON/plain output, and Catppuccin Mocha color helpers (`owo-colors`).
+- `src/pve/client.rs`, `src/pve/mod.rs`, `src/pve/models.rs`: `reqwest` Proxmox `/api2/json` client, concurrent `MultiNodeCoordinator`, and guest/node target disambiguation.
+- `src/ssh.rs`: Non-interactive `ssh` (`BatchMode=yes`, optional `ControlMaster`) and `pct exec` runner.
+- `src/wol.rs`: 102-byte WoL magic packet builder, local UDP broadcast, SSH relay fallback, and TCP `22`/`8006` readiness poller.
+- `src/commands/`: Individual command modules (`ls`, `exec`, `ip`, `ct`, `snap`, `logs`, `wake`, `templates`, `init`, `doctor`, `completions`, `update`).
+
+## Development & Quality Gates
+
+Primary task runner (`Taskfile.yml`):
+
+```bash
+task check         # Cargo compilation check
+task fmt           # Format Rust code (rustfmt)
+task fmt:check     # Check Rust formatting
+task lint          # Run clippy (-D warnings)
+task clippy        # Run clippy across workspace/all-targets/all-features
+task test          # Run fmt:check, lint, cargo test, and clippy
+task test:ci       # Run suite with CI profile
+task lint:md       # Lint Markdown files (rumdl)
+task lint:toml     # Lint TOML files (taplo)
+task coverage      # Run cargo llvm-cov summary
+task docs:build    # Build Zensical static docs (uv run zensical build --clean)
+task completions   # Regenerate shell completions in completions/
+task man           # Regenerate man page in assets/pvectl.1
+```
+
+## License & Maintainer
+
+- License: [Apache License 2.0](LICENSE)
+- Maintainer: Nicholas Wilde (<https://github.com/nicholaswilde>)

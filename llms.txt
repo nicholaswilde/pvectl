@@ -1,0 +1,54 @@
+# pvectl
+
+> Fast, agent-friendly Rust CLI for Proxmox VE managing standalone and clustered nodes, LXC containers, QEMU VMs, snapshots, syslogs, Wake-on-LAN, and parallel `pct exec` / SSH fan-out.
+
+`pvectl` aggregates multi-node Proxmox VE `/api2/json` inventories concurrently, resolves guest IPs and targets by VMID or hostname, fans out commands over SSH `pct exec` or QEMU guest-agent, scaffolds LXC containers, manages snapshots and syslogs, sends Wake-on-LAN magic packets, and resolves API tokens exclusively from environment variables or the OS keyring.
+
+## Documentation
+
+- [docs/README.md](docs/README.md): Project overview, TL;DR installation, features, and quick start.
+- [docs/index.md](docs/index.md): Documentation site homepage.
+- [docs/about.md](docs/about.md): Architecture and capability overview.
+- [docs/installation.md](docs/installation.md): Installation options (Homebrew, APT, Scoop, Cargo).
+- [docs/usage.md](docs/usage.md): Global flags and CLI subcommand reference.
+- [docs/configuration.md](docs/configuration.md): Layered config precedence and TOML schema.
+- [docs/security.md](docs/security.md): Token resolution via `token_env` / OS keyring and TLS handling.
+- [AGENTS.md](AGENTS.md): Architecture, tech stack, conventions, and quality gates.
+- [Man Page](assets/pvectl.1): UNIX roff manual page for `pvectl`.
+- [Example Config](assets/config.example.toml): Starter `.pvectl.toml` template.
+- [Full Context (llms-full.txt)](llms-full.txt): Single-file documentation and CLI specification for LLMs.
+
+## Core Modules
+
+- [src/main.rs](src/main.rs): Binary entrypoint and exit code handling.
+- [src/lib.rs](src/lib.rs): Library entrypoint dispatching parsed CLI subcommands.
+- [src/cli.rs](src/cli.rs): `clap` CLI parser, global flags, and subcommand definitions.
+- [src/config.rs](src/config.rs): Layered config loader (`CLI > Env > .pvectl.toml > ~/.config/pvectl/config.toml > defaults`) and token resolution.
+- [src/error.rs](src/error.rs): Domain error types and exit code mapping.
+- [src/output.rs](src/output.rs): Unified `table`, `json`, and `plain` output formatters and Catppuccin Mocha styling.
+- [src/pve/client.rs](src/pve/client.rs): Async Proxmox VE `/api2/json` REST API client (`reqwest`).
+- [src/pve/mod.rs](src/pve/mod.rs): Multi-node concurrent coordinator and target resolver.
+- [src/pve/models.rs](src/pve/models.rs): Proxmox API response models (`NodeInfo`, `GuestSummary`, `SnapshotInfo`, `LogEntry`, etc.).
+- [src/ssh.rs](src/ssh.rs): Async SSH subprocess wrapper (`BatchMode=yes`, `ControlMaster`, `pct exec`).
+- [src/wol.rs](src/wol.rs): 102-byte UDP Wake-on-LAN packet builder, SSH relay dispatch, and TCP `22`/`8006` readiness polling.
+- [src/commands/mod.rs](src/commands/mod.rs): Subcommand handlers (`ls`, `exec`, `ip`, `ct`, `snap`, `logs`, `wake`, `templates`, `init`, `doctor`, `completions`, `update`).
+
+## Build & Automation
+
+- [Cargo.toml](Cargo.toml): Rust crate manifest, dependencies, release/CI profiles, and `.deb` packaging metadata.
+- [Taskfile.yml](Taskfile.yml): Task runner for build, cross-compile, test, lint, coverage, docs, and release.
+- [build.rs](build.rs): Compile-time git version injection (`PROJECT_VERSION`).
+- [pyproject.toml](pyproject.toml): Python environment (`zensical` >=0.0.45) for building the static documentation site via `uv`.
+- [zensical.toml](zensical.toml): Zensical static documentation site configuration and navigation.
+- [.github/workflows/ci.yml](.github/workflows/ci.yml): Multi-platform CI test, lint, and Coveralls workflow.
+- [.github/workflows/docs.yml](.github/workflows/docs.yml): GitHub Pages deployment workflow for Zensical docs.
+- [.github/workflows/release.yml](.github/workflows/release.yml): Cross-compiled release, `.deb`, Homebrew, and Scoop publishing workflow.
+- [scripts/release.sh](scripts/release.sh): Automated version bump, tag, and atomic push script.
+- [scripts/release_summary.py](scripts/release_summary.py): Git log categorized release notes generator.
+
+## Optional
+
+- [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md): Development workflow, quality gates, and commit conventions.
+- [docs/CODE_OF_CONDUCT.md](docs/CODE_OF_CONDUCT.md): Contributor Covenant Code of Conduct.
+- [Shell Completions](completions/): Pre-generated completions for Bash, Zsh, Fish, PowerShell, and Elvish.
+- [LICENSE](LICENSE): Apache License 2.0.

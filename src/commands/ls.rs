@@ -1,0 +1,145 @@
+use std::io::Write;
+
+use serde::Serialize;
+
+use crate::cli::{LsArgs, ResourceTypeFilter, StatusFilter};
+use crate::config::ResolvedConfig;
+use crate::error::Result;
+use crate::output::{format_bytes, format_uptime, style_status, write_output};
+use crate::pve::MultiNodeCoordinator;
+
+#[derive(Debug, Serialize)]
+struct LsRow {
+    kind: String,
+    node: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vmid: Option<u64>,
+    name: String,
+    status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cpus: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mem: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maxmem: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    uptime: Option<u64>,
+}
+
+pub async fn run(args: LsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let node_filter = cfg.default_node.as_deref();
+
+    let include_nodes = matches!(args.resource_type, None | Some(ResourceTypeFilter::Node));
+    let include_guests = matches!(
+        args.resource_type,
+        None | Some(ResourceTypeFilter::Lxc | ResourceTypeFilter::Vm)
+    );
+
+    let mut items = Vec::new();
+    let mut warnings = Vec::new();
+
+    if include_nodes {
+        let (nodes, node_warnings) = coord.list_nodes(cfg, node_filter).await?;
+        warnings.extend(node_warnings);
+        for n in nodes {
+            if let Some(status_filter) = args.status {
+                let is_running = n.status.eq_ignore_ascii_case("online");
+                match status_filter {
+                    StatusFilter::Running if !is_running => continue,
+                    StatusFilter::Stopped if is_running => continue,
+                    _ => {}
+                }
+            }
+            items.push(LsRow {
+                kind: "node".to_string(),
+                node: n.node.clone(),
+                vmid: None,
+                name: n.node,
+                status: n.status,
+                cpus: n.maxcpu,
+                mem: n.mem,
+                maxmem: n.maxmem,
+                uptime: n.uptime,
+            });
+        }
+    }
+
+    if include_guests {
+        let (guests, guest_warnings) = coord.list_guests(cfg, node_filter).await?;
+        warnings.extend(guest_warnings);
+        for g in guests {
+            if let Some(kind_filter) = args.resource_type {
+                match (kind_filter, g.kind.label()) {
+                    (ResourceTypeFilter::Lxc, "lxc") | (ResourceTypeFilter::Vm, "vm") => {}
+                    _ => continue,
+                }
+            }
+            if let Some(status_filter) = args.status {
+                let is_running = g.status.eq_ignore_ascii_case("running");
+                match status_filter {
+                    StatusFilter::Running if !is_running => continue,
+                    StatusFilter::Stopped if is_running => continue,
+                    _ => {}
+                }
+            }
+            items.push(LsRow {
+                kind: g.kind.label().to_string(),
+                node: g.node,
+                vmid: Some(g.vmid),
+                name: g.name,
+                status: g.status,
+                cpus: g.cpus,
+                mem: g.mem,
+                maxmem: g.maxmem,
+                uptime: g.uptime,
+            });
+        }
+    }
+
+    for warn in warnings {
+        eprintln!("warning: {warn}");
+    }
+
+    let use_color = cfg.output == crate::config::OutputFormat::Table;
+    let rows: Vec<Vec<String>> = items
+        .iter()
+        .map(|item| {
+            let status = if use_color {
+                style_status(&item.status)
+            } else {
+                item.status.clone()
+            };
+            let mem_str = match (item.mem, item.maxmem) {
+                (Some(used), Some(max)) if max > 0 => {
+                    format!("{}/{}", format_bytes(used), format_bytes(max))
+                }
+                _ => "-".to_string(),
+            };
+            vec![
+                item.kind.clone(),
+                item.node.clone(),
+                item.vmid
+                    .map(|id| id.to_string())
+                    .unwrap_or_else(|| "-".to_string()),
+                item.name.clone(),
+                status,
+                item.cpus
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| "-".to_string()),
+                mem_str,
+                item.uptime.map(format_uptime).unwrap_or_else(|| "-".into()),
+            ]
+        })
+        .collect();
+
+    write_output(
+        out,
+        cfg.output,
+        &[
+            "TYPE", "NODE", "VMID", "NAME", "STATUS", "CPUS", "MEM", "UPTIME",
+        ],
+        rows,
+        &items,
+    )
+}

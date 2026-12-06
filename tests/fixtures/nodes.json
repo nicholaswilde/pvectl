@@ -1,0 +1,13 @@
+{
+  "data": [
+    {
+      "node": "pve04",
+      "status": "online",
+      "cpu": 0.12,
+      "maxcpu": 8,
+      "mem": 8589934592,
+      "maxmem": 34359738368,
+      "uptime": 345600
+    }
+  ]
+}

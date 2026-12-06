@@ -1,0 +1,48 @@
+# Configuration
+
+`pvectl` reads TOML configuration files. A starter template is provided in [`assets/config.example.toml`](https://github.com/nicholaswilde/pvectl/blob/main/assets/config.example.toml) or generated via `pvectl init`.
+
+## :1234: Layered Precedence
+
+Settings merge in order from highest to lowest priority:
+
+1. **CLI flags** (`--output`, `--node`, `--concurrency`, `--timeout`, `--insecure`, `--config`)
+2. **Environment variables** (`PVECTL_OUTPUT`, `PVECTL_NODE`, `PVECTL_CONCURRENCY`, `PVECTL_TIMEOUT`, `PVECTL_INSECURE`, `PVECTL_CONFIG`)
+3. **Project-local file** (`.pvectl.toml` in the current directory)
+4. **User global file** (`~/.config/pvectl/config.toml`)
+5. **Built-in defaults** (`output = "table"`, `concurrency = 8`, `timeout_secs = 30`, `insecure = false`)
+
+## :page_facing_up: Example `.pvectl.toml`
+
+```toml
+[defaults]
+output = "table"
+concurrency = 8
+timeout_secs = 30
+insecure = true
+
+[lxc_defaults]
+unprivileged = false
+nesting = true
+bridge = "vmbr0"
+ip = "dhcp"
+ip6 = "slaac"
+template_match = "debian-13-standard"
+
+[[nodes]]
+name = "pve04"
+api_url = "https://192.0.2.10:8006"
+ssh_host = "pve04"
+token_env = "PVE04_API_TOKEN"
+insecure = true
+
+[[nodes]]
+name = "pve03"
+api_url = "https://192.0.2.11:8006"
+ssh_host = "pve03"
+token_env = "PVE03_API_TOKEN"
+mac = "aa:bb:cc:dd:ee:ff"
+broadcast = "192.0.2.255"
+wol_relay = "pve04"
+insecure = true
+```

@@ -1,0 +1,33 @@
+{
+  "data": {
+    "result": [
+      {
+        "name": "lo",
+        "hardware-address": "00:00:00:00:00:00",
+        "ip-addresses": [
+          {
+            "ip-address": "127.0.0.1",
+            "ip-address-type": "ipv4",
+            "prefix": 8
+          }
+        ]
+      },
+      {
+        "name": "ens18",
+        "hardware-address": "bc:24:11:11:22:33",
+        "ip-addresses": [
+          {
+            "ip-address": "192.168.1.201",
+            "ip-address-type": "ipv4",
+            "prefix": 24
+          },
+          {
+            "ip-address": "2001:db8::201",
+            "ip-address-type": "ipv6",
+            "prefix": 64
+          }
+        ]
+      }
+    ]
+  }
+}
