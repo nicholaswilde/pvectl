@@ -500,8 +500,17 @@ pub struct NodeArgs {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum NodeCommands {
-    /// Execute a command directly on a Proxmox host node over SSH
+    /// Execute a command directly on one or all Proxmox host nodes over SSH
     Exec(NodeExecArgs),
+
+    /// Copy local file(s) or directories to Proxmox host node(s) over SSH
+    Push(NodePushArgs),
+
+    /// Copy a file or directory from a Proxmox host node over SSH
+    Pull(NodePullArgs),
+
+    /// Inspect host USB devices via the Proxmox VE API (no SSH required)
+    Usb(NodeUsbArgs),
 }
 
 #[derive(Args, Debug, Clone)]
@@ -518,20 +527,81 @@ pub enum ClusterCommands {
 
 #[derive(Args, Debug, Clone)]
 pub struct NodeExecArgs {
-    /// Configured Proxmox node name
-    pub node: String,
+    /// Configured Proxmox node name (omit when using --all)
+    #[arg(id = "target_node", value_name = "NODE")]
+    pub node: Option<String>,
 
-    /// Stream stdout/stderr directly to the terminal
+    /// Execute across all configured Proxmox nodes
+    #[arg(long)]
+    pub all: bool,
+
+    /// Stream stdout/stderr directly to the terminal (single-target only)
     #[arg(long)]
     pub stream: bool,
 
-    /// Forward stdin to the remote command
+    /// Forward stdin to the remote command (single-target only)
     #[arg(long)]
     pub stdin: bool,
 
-    /// Command and arguments to execute on the Proxmox host
+    /// Command and arguments to execute on the Proxmox host(s)
     #[arg(last = true, required = true)]
     pub cmd: Vec<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct NodePushArgs {
+    /// Local source path(s) followed by remote destination (<node>:<remote_path>, or <remote_path> with --all)
+    #[arg(required = true, num_args = 2.., value_name = "PATH")]
+    pub paths: Vec<String>,
+
+    /// Push to all configured Proxmox nodes
+    #[arg(long)]
+    pub all: bool,
+
+    /// File mode in octal (defaults to local file permissions on Unix; e.g. 0755)
+    #[arg(short = 'm', long, visible_alias = "perms", value_name = "OCTAL")]
+    pub mode: Option<String>,
+
+    /// Create missing remote parent directories before copying
+    #[arg(long)]
+    pub mkdir: bool,
+
+    /// Copy directories recursively
+    #[arg(short = 'r', long)]
+    pub recursive: bool,
+}
+
+impl NodePushArgs {
+    /// Split `paths` into `(local_sources, remote_destination)`.
+    pub fn split_sources_and_remote(&self) -> crate::error::Result<(&[String], &str)> {
+        if self.paths.len() < 2 {
+            return Err(crate::error::PvectlError::InvalidInput(
+                "node push requires at least one local source and a remote destination".to_string(),
+            ));
+        }
+        let (sources, remote) = self.paths.split_at(self.paths.len() - 1);
+        Ok((sources, remote[0].as_str()))
+    }
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct NodePullArgs {
+    /// Remote source (<node>:<remote_path>)
+    pub remote: String,
+
+    /// Local destination file or directory path
+    pub local: PathBuf,
+
+    /// Copy directories recursively
+    #[arg(short = 'r', long)]
+    pub recursive: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct NodeUsbArgs {
+    /// Optional configured Proxmox node name (defaults to -n/--node or all nodes)
+    #[arg(id = "target_node", value_name = "NODE")]
+    pub node: Option<String>,
 }
 
 /// Arguments for cloning an LXC container or QEMU VM.
@@ -1854,7 +1924,8 @@ mod tests {
             Commands::Node(NodeArgs {
                 command: NodeCommands::Exec(a),
             }) => {
-                assert_eq!(a.node, "pve01");
+                assert_eq!(a.node.as_deref(), Some("pve01"));
+                assert!(!a.all);
                 assert!(!a.stream);
                 assert!(!a.stdin);
                 assert_eq!(a.cmd, vec!["lsusb"]);
@@ -1870,7 +1941,8 @@ mod tests {
             Commands::Node(NodeArgs {
                 command: NodeCommands::Exec(a),
             }) => {
-                assert_eq!(a.node, "pve01");
+                assert_eq!(a.node.as_deref(), Some("pve01"));
+                assert!(!a.all);
                 assert!(a.stream);
                 assert!(a.stdin);
                 assert_eq!(a.cmd, vec!["dmesg", "-w"]);
@@ -1878,7 +1950,116 @@ mod tests {
             _ => panic!("expected node exec with flags"),
         }
 
+        let node_exec_all =
+            Cli::try_parse_from(["pvectl", "node", "exec", "--all", "--", "uname", "-a"]).unwrap();
+        match node_exec_all.command {
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Exec(a),
+            }) => {
+                assert!(a.node.is_none());
+                assert!(a.all);
+                assert_eq!(a.cmd, vec!["uname", "-a"]);
+            }
+            _ => panic!("expected node exec --all"),
+        }
+
         assert!(Cli::try_parse_from(["pvectl", "node", "exec", "pve01"]).is_err());
+
+        let node_push = Cli::try_parse_from([
+            "pvectl",
+            "node",
+            "push",
+            "-m",
+            "0755",
+            "--mkdir",
+            "-r",
+            "a.sh",
+            "b.sh",
+            "pve01:/usr/local/bin/",
+        ])
+        .unwrap();
+        match node_push.command {
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Push(a),
+            }) => {
+                assert!(!a.all);
+                assert_eq!(a.mode.as_deref(), Some("0755"));
+                assert!(a.mkdir);
+                assert!(a.recursive);
+                let (sources, remote) = a.split_sources_and_remote().unwrap();
+                assert_eq!(sources, &["a.sh", "b.sh"]);
+                assert_eq!(remote, "pve01:/usr/local/bin/");
+            }
+            _ => panic!("expected node push"),
+        }
+
+        let node_push_all = Cli::try_parse_from([
+            "pvectl",
+            "node",
+            "push",
+            "--all",
+            "setup.sh",
+            "/tmp/setup.sh",
+        ])
+        .unwrap();
+        match node_push_all.command {
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Push(a),
+            }) => {
+                assert!(a.all);
+                let (sources, remote) = a.split_sources_and_remote().unwrap();
+                assert_eq!(sources, &["setup.sh"]);
+                assert_eq!(remote, "/tmp/setup.sh");
+            }
+            _ => panic!("expected node push --all"),
+        }
+
+        let node_pull =
+            Cli::try_parse_from(["pvectl", "node", "pull", "-r", "pve01:/etc/pve", "./backup"])
+                .unwrap();
+        match node_pull.command {
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Pull(a),
+            }) => {
+                assert_eq!(a.remote, "pve01:/etc/pve");
+                assert_eq!(a.local, PathBuf::from("./backup"));
+                assert!(a.recursive);
+            }
+            _ => panic!("expected node pull"),
+        }
+
+        let node_usb_default = Cli::try_parse_from(["pvectl", "node", "usb"]).unwrap();
+        match node_usb_default.command {
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Usb(a),
+            }) => {
+                assert!(a.node.is_none());
+            }
+            _ => panic!("expected node usb"),
+        }
+
+        let node_usb_pos =
+            Cli::try_parse_from(["pvectl", "node", "usb", "pve01", "-o", "json"]).unwrap();
+        assert_eq!(node_usb_pos.output, Some(OutputFormat::Json));
+        match node_usb_pos.command {
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Usb(a),
+            }) => {
+                assert_eq!(a.node.as_deref(), Some("pve01"));
+            }
+            _ => panic!("expected node usb with positional node"),
+        }
+
+        let node_usb_flag = Cli::try_parse_from(["pvectl", "node", "usb", "-n", "pve04"]).unwrap();
+        assert_eq!(node_usb_flag.node.as_deref(), Some("pve04"));
+        match node_usb_flag.command {
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Usb(a),
+            }) => {
+                assert!(a.node.is_none());
+            }
+            _ => panic!("expected node usb with -n flag"),
+        }
     }
 
     #[test]

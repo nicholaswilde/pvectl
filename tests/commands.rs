@@ -8,9 +8,10 @@ use pvectl::cli::{
     AuthArgs, AuthCommands, Cli, ClusterArgs, ClusterCommands, Commands, CtArgs, CtCommands,
     CtCreateArgs, CtExportArgs, ExecArgs, ExportCompress, GuestCloneArgs, GuestRmArgs,
     GuestSetArgs, GuestTypeFilter, IpArgs, LogLevel, LogsArgs, LsArgs, NodeArgs, NodeCommands,
-    NodeExecArgs, PullArgs, PushArgs, ResolveArgs, ResourceTypeFilter, SnapArgs, SnapCommands,
-    StatusFilter, StorageArgs, TaskStatusFilter, TasksArgs, TemplatesArgs, TemplatesCommands,
-    TemplatesRefreshArgs, VmArgs, VmCommands, WakeArgs,
+    NodeExecArgs, NodePullArgs, NodePushArgs, NodeUsbArgs, PullArgs, PushArgs, ResolveArgs,
+    ResourceTypeFilter, SnapArgs, SnapCommands, StatusFilter, StorageArgs, TaskStatusFilter,
+    TasksArgs, TemplatesArgs, TemplatesCommands, TemplatesRefreshArgs, VmArgs, VmCommands,
+    WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, resolve_config_layers, resolve_node_token,
@@ -3503,7 +3504,8 @@ async fn test_run_guest_config_set_and_node_exec_validation() {
             sample_cli(
                 Commands::Node(NodeArgs {
                     command: NodeCommands::Exec(NodeExecArgs {
-                        node: "missing-node".into(),
+                        node: Some("missing-node".into()),
+                        all: false,
                         stream: false,
                         stdin: false,
                         cmd: vec!["lsusb".into()],
@@ -3526,7 +3528,8 @@ async fn test_run_guest_config_set_and_node_exec_validation() {
             sample_cli(
                 Commands::Node(NodeArgs {
                     command: NodeCommands::Exec(NodeExecArgs {
-                        node: "pve04".into(),
+                        node: Some("pve04".into()),
+                        all: false,
                         stream: true,
                         stdin: false,
                         cmd: vec!["lsusb".into()],
@@ -4953,4 +4956,335 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
         matches!(err, PvectlError::Timeout { secs: 1, .. }),
         "expected Timeout(1), got: {err:?}"
     );
+}
+
+#[tokio::test]
+async fn test_node_exec_push_pull_validation_and_node_usb_command() {
+    let dir = tempdir().unwrap();
+    let env_name = "PVECTL_TEST_NODE_ISSUE17_TOK";
+    std::env::set_var(env_name, "root@pam!pvectl=secret");
+
+    let srv1 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/hardware/usb"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("usb.json")))
+        .mount(&srv1)
+        .await;
+
+    let srv2 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve02/hardware/usb"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "busnum": 1,
+                    "devnum": 2,
+                    "vendid": "10c4",
+                    "prodid": "ea60",
+                    "manufacturer": "Silicon Labs",
+                    "product": "Sonoff Zigbee 3.0",
+                    "serial": "0001",
+                    "usbpath": "1-2",
+                    "speed": "12"
+                }
+            ]
+        })))
+        .mount(&srv2)
+        .await;
+
+    let cfg_path = dir.path().join("nodes.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "json"
+concurrency = 2
+timeout_secs = 5
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+
+[[nodes]]
+name = "pve02"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+"#,
+            srv1.uri(),
+            srv2.uri()
+        ),
+    )
+    .unwrap();
+
+    // 1. node exec validation errors
+    for args in [
+        NodeExecArgs {
+            node: None,
+            all: false,
+            stream: false,
+            stdin: false,
+            cmd: vec!["uname".into()],
+        },
+        NodeExecArgs {
+            node: Some("pve01".into()),
+            all: true,
+            stream: false,
+            stdin: false,
+            cmd: vec!["uname".into()],
+        },
+        NodeExecArgs {
+            node: None,
+            all: true,
+            stream: true,
+            stdin: false,
+            cmd: vec!["uname".into()],
+        },
+        NodeExecArgs {
+            node: None,
+            all: true,
+            stream: false,
+            stdin: true,
+            cmd: vec!["uname".into()],
+        },
+    ] {
+        let mut out = Vec::new();
+        let err = pvectl::run(
+            sample_cli(
+                Commands::Node(NodeArgs {
+                    command: NodeCommands::Exec(args),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Plain),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::InvalidInput(_)), "got {err:?}");
+    }
+
+    // 2. node push / pull validation errors
+    let local_file = dir.path().join("hello.txt");
+    fs::write(&local_file, b"hello").unwrap();
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Push(NodePushArgs {
+                    paths: vec![local_file.display().to_string(), "pve01:/tmp/x".into()],
+                    all: true,
+                    mode: None,
+                    mkdir: false,
+                    recursive: false,
+                }),
+            }),
+            cfg_path.clone(),
+            None,
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Push(NodePushArgs {
+                    paths: vec![local_file.display().to_string(), "missing:/tmp/x".into()],
+                    all: false,
+                    mode: None,
+                    mkdir: false,
+                    recursive: false,
+                }),
+            }),
+            cfg_path.clone(),
+            None,
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { .. }));
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Push(NodePushArgs {
+                    paths: vec![local_file.display().to_string(), "badspec".into()],
+                    all: false,
+                    mode: None,
+                    mkdir: false,
+                    recursive: false,
+                }),
+            }),
+            cfg_path.clone(),
+            None,
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Pull(NodePullArgs {
+                    remote: "pve01:/etc".into(),
+                    local: local_file.clone(),
+                    recursive: true,
+                }),
+            }),
+            cfg_path.clone(),
+            None,
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Pull(NodePullArgs {
+                    remote: "missing:/etc/hosts".into(),
+                    local: dir.path().join("hosts"),
+                    recursive: false,
+                }),
+            }),
+            cfg_path.clone(),
+            None,
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { .. }));
+
+    // 3. node usb multi-node json, -n filter plain, and table
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Usb(NodeUsbArgs { node: None }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let arr = parsed.as_array().unwrap();
+    assert_eq!(arr.len(), 3);
+    assert_eq!(arr[0]["node"], "pve01");
+    assert_eq!(arr[2]["node"], "pve02");
+    assert_eq!(arr[2]["vendid"], "10c4");
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Usb(NodeUsbArgs { node: None }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve02"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let plain = String::from_utf8(out).unwrap();
+    assert!(
+        plain.contains("pve02\t001:002\t10c4:ea60\t1-2\t12\tSilicon Labs Sonoff Zigbee 3.0\t0001")
+    );
+    assert!(!plain.contains("pve01"));
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Usb(NodeUsbArgs {
+                    node: Some("pve01".into()),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let table = String::from_utf8(out).unwrap();
+    assert!(table.contains("0bc2:ab31"), "table:\n{table}");
+    assert!(table.contains("Seagate"), "table:\n{table}");
+
+    // 4. node usb partial failure (one node down -> warning + remaining node results)
+    let dead_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let dead_port = dead_listener.local_addr().unwrap().port();
+    drop(dead_listener);
+    let partial_cfg = dir.path().join("partial.toml");
+    fs::write(
+        &partial_cfg,
+        format!(
+            r#"[defaults]
+output = "json"
+concurrency = 2
+timeout_secs = 2
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+
+[[nodes]]
+name = "pve-down"
+api_url = "http://127.0.0.1:{dead_port}"
+token_env = "{env_name}"
+insecure = true
+"#,
+            srv1.uri()
+        ),
+    )
+    .unwrap();
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Usb(NodeUsbArgs { node: None }),
+            }),
+            partial_cfg,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let partial_arr: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(partial_arr.as_array().unwrap().len(), 2);
 }

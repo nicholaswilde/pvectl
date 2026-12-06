@@ -667,29 +667,98 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
             cand --help 'Print help'
-            cand exec 'Execute a command directly on a Proxmox host node over SSH'
+            cand exec 'Execute a command directly on one or all Proxmox host nodes over SSH'
+            cand push 'Copy local file(s) or directories to Proxmox host node(s) over SSH'
+            cand pull 'Copy a file or directory from a Proxmox host node over SSH'
+            cand usb 'Inspect host USB devices via the Proxmox VE API (no SSH required)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;node;exec'= {
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
             cand -o 'Output format'
             cand --output 'Output format'
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds (0 disables timeout)'
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
-            cand --stream 'Stream stdout/stderr directly to the terminal'
-            cand --stdin 'Forward stdin to the remote command'
+            cand --all 'Execute across all configured Proxmox nodes'
+            cand --stream 'Stream stdout/stderr directly to the terminal (single-target only)'
+            cand --stdin 'Forward stdin to the remote command (single-target only)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;node;push'= {
+            cand -m 'File mode in octal (defaults to local file permissions on Unix; e.g. 0755)'
+            cand --mode 'File mode in octal (defaults to local file permissions on Unix; e.g. 0755)'
+            cand --perms 'File mode in octal (defaults to local file permissions on Unix; e.g. 0755)'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --all 'Push to all configured Proxmox nodes'
+            cand --mkdir 'Create missing remote parent directories before copying'
+            cand -r 'Copy directories recursively'
+            cand --recursive 'Copy directories recursively'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;node;pull'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -r 'Copy directories recursively'
+            cand --recursive 'Copy directories recursively'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;node;usb'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
             cand --help 'Print help'
         }
         &'pvectl;node;help'= {
-            cand exec 'Execute a command directly on a Proxmox host node over SSH'
+            cand exec 'Execute a command directly on one or all Proxmox host nodes over SSH'
+            cand push 'Copy local file(s) or directories to Proxmox host node(s) over SSH'
+            cand pull 'Copy a file or directory from a Proxmox host node over SSH'
+            cand usb 'Inspect host USB devices via the Proxmox VE API (no SSH required)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;node;help;exec'= {
+        }
+        &'pvectl;node;help;push'= {
+        }
+        &'pvectl;node;help;pull'= {
+        }
+        &'pvectl;node;help;usb'= {
         }
         &'pvectl;node;help;help'= {
         }
@@ -1230,9 +1299,18 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;help;vm;rm'= {
         }
         &'pvectl;help;node'= {
-            cand exec 'Execute a command directly on a Proxmox host node over SSH'
+            cand exec 'Execute a command directly on one or all Proxmox host nodes over SSH'
+            cand push 'Copy local file(s) or directories to Proxmox host node(s) over SSH'
+            cand pull 'Copy a file or directory from a Proxmox host node over SSH'
+            cand usb 'Inspect host USB devices via the Proxmox VE API (no SSH required)'
         }
         &'pvectl;help;node;exec'= {
+        }
+        &'pvectl;help;node;push'= {
+        }
+        &'pvectl;help;node;pull'= {
+        }
+        &'pvectl;help;node;usb'= {
         }
         &'pvectl;help;cluster'= {
             cand status 'Show cluster quorum state and member votes'

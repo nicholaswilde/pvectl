@@ -1,0 +1,31 @@
+{
+  "data": [
+    {
+      "busnum": 2,
+      "class": 0,
+      "devnum": 3,
+      "level": 1,
+      "manufacturer": "Seagate",
+      "port": 1,
+      "prodid": "ab31",
+      "product": "Backup Plus Portable",
+      "serial": "NA8XYZ12",
+      "speed": "5000",
+      "usbpath": "2-1",
+      "vendid": "0bc2"
+    },
+    {
+      "busnum": 1,
+      "class": 9,
+      "devnum": 1,
+      "level": 0,
+      "manufacturer": "Linux 6.8.12 xhci-hcd",
+      "port": 0,
+      "prodid": "0002",
+      "product": "xHCI Host Controller",
+      "speed": 480,
+      "usbpath": "usb1",
+      "vendid": "1d6b"
+    }
+  ]
+}

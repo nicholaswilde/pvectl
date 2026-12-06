@@ -3721,3 +3721,387 @@ async fn cli_mock_ssh_exec_cwd_env_script_and_stream_timeout() {
         .failure()
         .stderr(predicate::str::contains("timed out after 1s"));
 }
+
+#[tokio::test]
+async fn cli_node_usb_api_without_ssh() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let srv1 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/hardware/usb"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("usb.json")))
+        .mount(&srv1)
+        .await;
+
+    let srv2 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/hardware/usb"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "busnum": 1,
+                    "devnum": 4,
+                    "vendid": "10c4",
+                    "prodid": "ea60",
+                    "manufacturer": "Silicon Labs",
+                    "product": "Sonoff Zigbee 3.0",
+                    "serial": "0001",
+                    "usbpath": "1-4",
+                    "speed": "12"
+                }
+            ]
+        })))
+        .mount(&srv2)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let empty_bin = dir.path().join("empty-bin");
+    fs::create_dir_all(&empty_bin).unwrap();
+    let cfg = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg,
+        format!(
+            r#"[defaults]
+output = "table"
+concurrency = 2
+timeout_secs = 5
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{}"
+ssh_host = "root@pve01.lan"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+ssh_host = "root@pve04.lan"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+"#,
+            srv1.uri(),
+            srv2.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_str = cfg.to_str().unwrap();
+
+    // JSON across all configured nodes without ssh on PATH
+    let out = pvectl_bare(dir.path())
+        .env("PATH", &empty_bin)
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .args(["--config", cfg_str, "node", "usb", "-o", "json"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let arr: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(arr.as_array().unwrap().len(), 3);
+    assert_eq!(arr[0]["node"], "pve01");
+    assert_eq!(arr[2]["node"], "pve04");
+    assert_eq!(arr[2]["vendid"], "10c4");
+
+    // -n pve04 -o plain
+    pvectl_bare(dir.path())
+        .env("PATH", &empty_bin)
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .args([
+            "--config", cfg_str, "node", "usb", "-n", "pve04", "-o", "plain",
+        ])
+        .assert()
+        .success()
+        .stdout("pve04\t001:004\t10c4:ea60\t1-4\t12\tSilicon Labs Sonoff Zigbee 3.0\t0001\n");
+
+    // Table output
+    pvectl_bare(dir.path())
+        .env("PATH", &empty_bin)
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .args(["--config", cfg_str, "node", "usb", "-o", "table"])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("NODE")
+                .and(predicate::str::contains("0bc2:ab31"))
+                .and(predicate::str::contains("10c4:ea60")),
+        );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_mock_ssh_node_exec_all_push_pull() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let dir = tempdir().unwrap();
+    let mock_path = install_mock_ssh(dir.path());
+    let cfg = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg,
+        r#"[defaults]
+output = "json"
+concurrency = 2
+timeout_secs = 5
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "https://192.0.2.11:8006"
+ssh_host = "root@pve01.lan"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+
+[[nodes]]
+name = "pve02"
+api_url = "https://192.0.2.12:8006"
+ssh_host = "root@pve02.lan"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+"#,
+    )
+    .unwrap();
+    let cfg_str = cfg.to_str().unwrap();
+
+    // 1. node exec --all --concurrency 2 -o json
+    let exec_append = dir.path().join("node_exec_all.txt");
+    let exec_out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_APPEND_ARGS", &exec_append)
+        .env("MOCK_SSH_STDOUT", "Linux node")
+        .args([
+            "--config",
+            cfg_str,
+            "--concurrency",
+            "2",
+            "node",
+            "exec",
+            "--all",
+            "-o",
+            "json",
+            "--",
+            "uname",
+            "-a",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let exec_arr: serde_json::Value = serde_json::from_slice(&exec_out).unwrap();
+    let exec_items = exec_arr.as_array().unwrap();
+    assert_eq!(exec_items.len(), 2);
+    assert_eq!(exec_items[0]["node"], "pve01");
+    assert_eq!(exec_items[0]["ssh_host"], "root@pve01.lan");
+    assert_eq!(exec_items[1]["node"], "pve02");
+    assert_eq!(exec_items[1]["ssh_host"], "root@pve02.lan");
+    let exec_log = fs::read_to_string(&exec_append).unwrap();
+    assert!(exec_log.contains("root@pve01.lan"));
+    assert!(exec_log.contains("root@pve02.lan"));
+
+    // 2. node exec --all returns non-zero when one node fails
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_FAIL_SUBSTR", "pve02.lan")
+        .env("MOCK_SSH_EXIT", "2")
+        .args(["--config", cfg_str, "node", "exec", "--all", "--", "false"])
+        .assert()
+        .failure()
+        .code(1);
+
+    // 3. node push single file with -m 0755 --mkdir
+    let src_dir = dir.path().join("src");
+    fs::create_dir_all(&src_dir).unwrap();
+    let f1 = src_dir.join("setup.sh");
+    let f2 = src_dir.join("extra.conf");
+    fs::write(&f1, b"#!/bin/sh\necho hi\n").unwrap();
+    fs::write(&f2, b"k=v\n").unwrap();
+
+    let push_args = dir.path().join("node_push_single.txt");
+    let push_stdin = dir.path().join("node_push_stdin.txt");
+    let push_out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_CAPTURE_ARGS", &push_args)
+        .env("MOCK_SSH_CAPTURE_STDIN", &push_stdin)
+        .args([
+            "--config",
+            cfg_str,
+            "node",
+            "push",
+            "-m",
+            "0755",
+            "--mkdir",
+            f1.to_str().unwrap(),
+            "pve01:/opt/scripts/setup.sh",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let push_val: serde_json::Value = serde_json::from_slice(&push_out).unwrap();
+    assert_eq!(push_val["direction"], "push");
+    assert_eq!(push_val["node"], "pve01");
+    assert_eq!(push_val["ssh_host"], "root@pve01.lan");
+    assert_eq!(push_val["mode"], "0755");
+    assert_eq!(push_val["remote"], "pve01:/opt/scripts/setup.sh");
+    assert_eq!(fs::read(&push_stdin).unwrap(), b"#!/bin/sh\necho hi\n");
+    let push_cmd = fs::read_to_string(&push_args).unwrap();
+    assert!(push_cmd.contains("root@pve01.lan"));
+    assert!(push_cmd.contains("mkdir -p /opt/scripts"));
+    assert!(push_cmd.contains("chmod 0755 /opt/scripts/setup.sh"));
+
+    // 4. node push multi-file & -r directory & --all
+    let nested_dir = src_dir.join("tree");
+    fs::create_dir_all(nested_dir.join("sub")).unwrap();
+    fs::write(nested_dir.join("a.txt"), b"alpha").unwrap();
+    fs::write(nested_dir.join("sub/b.txt"), b"beta").unwrap();
+
+    let multi_out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .args([
+            "--config",
+            cfg_str,
+            "node",
+            "push",
+            f1.to_str().unwrap(),
+            f2.to_str().unwrap(),
+            "pve01:/etc/custom/",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let multi_arr: serde_json::Value = serde_json::from_slice(&multi_out).unwrap();
+    assert_eq!(multi_arr.as_array().unwrap().len(), 2);
+
+    let rec_append = dir.path().join("node_push_rec.txt");
+    let rec_out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_APPEND_ARGS", &rec_append)
+        .args([
+            "--config",
+            cfg_str,
+            "node",
+            "push",
+            "-r",
+            nested_dir.to_str().unwrap(),
+            "pve01:/etc/tree",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let rec_arr: serde_json::Value = serde_json::from_slice(&rec_out).unwrap();
+    assert_eq!(rec_arr.as_array().unwrap().len(), 2);
+    let rec_log = fs::read_to_string(&rec_append).unwrap();
+    assert!(rec_log.contains("mkdir -p"));
+
+    let all_append = dir.path().join("node_push_all.txt");
+    let all_out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_APPEND_ARGS", &all_append)
+        .args([
+            "--config",
+            cfg_str,
+            "node",
+            "push",
+            "--all",
+            f1.to_str().unwrap(),
+            "/tmp/setup.sh",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let all_arr: serde_json::Value = serde_json::from_slice(&all_out).unwrap();
+    assert_eq!(all_arr.as_array().unwrap().len(), 2);
+    let all_log = fs::read_to_string(&all_append).unwrap();
+    assert!(all_log.contains("root@pve01.lan"));
+    assert!(all_log.contains("root@pve02.lan"));
+
+    // 5. node pull single file
+    let raw_payload = vec![0x00, 0x01, 0x7f, b'N', b'O', b'D', b'E', 0xff, b'\n'];
+    let remote_src = dir.path().join("node_src.bin");
+    fs::write(&remote_src, &raw_payload).unwrap();
+    let pulled_single = dir.path().join("pulled_node.bin");
+    let pull_args = dir.path().join("node_pull_args.txt");
+
+    let pull_out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_STDOUT_FILE", &remote_src)
+        .env("MOCK_SSH_CAPTURE_ARGS", &pull_args)
+        .args([
+            "--config",
+            cfg_str,
+            "node",
+            "pull",
+            "pve02:/etc/pve/storage.cfg",
+            pulled_single.to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let pull_val: serde_json::Value = serde_json::from_slice(&pull_out).unwrap();
+    assert_eq!(pull_val["direction"], "pull");
+    assert_eq!(pull_val["node"], "pve02");
+    assert_eq!(pull_val["ssh_host"], "root@pve02.lan");
+    assert_eq!(pull_val["bytes"], raw_payload.len());
+    assert_eq!(fs::read(&pulled_single).unwrap(), raw_payload);
+    let pull_cmd = fs::read_to_string(&pull_args).unwrap();
+    assert!(pull_cmd.contains("root@pve02.lan"));
+    assert!(pull_cmd.contains("cat\n/etc/pve/storage.cfg"));
+
+    // 6. node pull -r tar extraction
+    let tar_fixture = dir.path().join("node_pull.tar");
+    {
+        let tar_file = fs::File::create(&tar_fixture).unwrap();
+        let mut builder = tar::Builder::new(tar_file);
+        let p1 = b"cluster: ok\n";
+        let mut h1 = tar::Header::new_gnu();
+        h1.set_mode(0o644);
+        h1.set_size(p1.len() as u64);
+        h1.set_cksum();
+        builder
+            .append_data(&mut h1, "./corosync.conf", &p1[..])
+            .unwrap();
+        builder.finish().unwrap();
+    }
+    let pull_rec_dest = dir.path().join("pulled-node-dir");
+    let pull_rec_args = dir.path().join("node_pull_rec.txt");
+    let pull_rec_out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_STDOUT_FILE", &tar_fixture)
+        .env("MOCK_SSH_CAPTURE_ARGS", &pull_rec_args)
+        .args([
+            "--config",
+            cfg_str,
+            "node",
+            "pull",
+            "-r",
+            "pve01:/etc/pve",
+            pull_rec_dest.to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let pull_rec_arr: serde_json::Value = serde_json::from_slice(&pull_rec_out).unwrap();
+    assert_eq!(pull_rec_arr.as_array().unwrap().len(), 1);
+    assert_eq!(
+        fs::read(pull_rec_dest.join("corosync.conf")).unwrap(),
+        b"cluster: ok\n"
+    );
+    let pull_rec_cmd = fs::read_to_string(&pull_rec_args).unwrap();
+    assert!(pull_rec_cmd.contains("tar\n-cf\n-\n-C\n/etc/pve\n."));
+}

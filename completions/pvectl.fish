@@ -431,28 +431,68 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcom
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "clone" -d 'Clone a QEMU VM or template'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "rm" -d 'Destroy (remove) a QEMU VM (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec help" -s C -l config -d 'Explicit configuration file path' -r -F
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec help" -s n -l node -d 'Filter or target a specific Proxmox node' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec help" -s o -l output -d 'Output format' -r -f -a "table\t''
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -s o -l output -d 'Output format' -r -f -a "table\t''
 json\t''
 plain\t''"
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec help" -l concurrency -d 'Maximum concurrent node/guest requests' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec help" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec help" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec help" -s h -l help -d 'Print help'
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec help" -f -a "exec" -d 'Execute a command directly on a Proxmox host node over SSH'
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -f -a "exec" -d 'Execute a command directly on one or all Proxmox host nodes over SSH'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -f -a "push" -d 'Copy local file(s) or directories to Proxmox host node(s) over SSH'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -f -a "pull" -d 'Copy a file or directory from a Proxmox host node over SSH'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -f -a "usb" -d 'Inspect host USB devices via the Proxmox VE API (no SSH required)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -s n -l node -d 'Filter or target a specific Proxmox node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -s o -l output -d 'Output format' -r -f -a "table\t''
 json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -l stream -d 'Stream stdout/stderr directly to the terminal'
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -l stdin -d 'Forward stdin to the remote command'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -l all -d 'Execute across all configured Proxmox nodes'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -l stream -d 'Stream stdout/stderr directly to the terminal (single-target only)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -l stdin -d 'Forward stdin to the remote command (single-target only)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -s h -l help -d 'Print help'
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from help" -f -a "exec" -d 'Execute a command directly on a Proxmox host node over SSH'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from push" -s m -l mode -l perms -d 'File mode in octal (defaults to local file permissions on Unix; e.g. 0755)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from push" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from push" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from push" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from push" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from push" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from push" -l all -d 'Push to all configured Proxmox nodes'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from push" -l mkdir -d 'Create missing remote parent directories before copying'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from push" -s r -l recursive -d 'Copy directories recursively'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from push" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from push" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from pull" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from pull" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from pull" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from pull" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from pull" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from pull" -s r -l recursive -d 'Copy directories recursively'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from pull" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from pull" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from usb" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from usb" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from usb" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from usb" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from usb" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from usb" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from usb" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from help" -f -a "exec" -d 'Execute a command directly on one or all Proxmox host nodes over SSH'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from help" -f -a "push" -d 'Copy local file(s) or directories to Proxmox host node(s) over SSH'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from help" -f -a "pull" -d 'Copy a file or directory from a Proxmox host node over SSH'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from help" -f -a "usb" -d 'Inspect host USB devices via the Proxmox VE API (no SSH required)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and not __fish_seen_subcommand_from status help" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and not __fish_seen_subcommand_from status help" -s n -l node -d 'Filter or target a specific Proxmox node' -r
@@ -768,7 +808,10 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subc
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "set" -d 'Update QEMU VM configuration keys (key=value...)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "clone" -d 'Clone a QEMU VM or template'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "rm" -d 'Destroy (remove) a QEMU VM (requires --force/--yes)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from node" -f -a "exec" -d 'Execute a command directly on a Proxmox host node over SSH'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from node" -f -a "exec" -d 'Execute a command directly on one or all Proxmox host nodes over SSH'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from node" -f -a "push" -d 'Copy local file(s) or directories to Proxmox host node(s) over SSH'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from node" -f -a "pull" -d 'Copy a file or directory from a Proxmox host node over SSH'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from node" -f -a "usb" -d 'Inspect host USB devices via the Proxmox VE API (no SSH required)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from cluster" -f -a "status" -d 'Show cluster quorum state and member votes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from snap" -f -a "ls" -d 'List snapshots for a guest'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from snap" -f -a "create" -d 'Create a snapshot'

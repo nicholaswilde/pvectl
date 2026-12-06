@@ -913,3 +913,37 @@ async fn test_cluster_status_endpoint() {
     assert!(status.members[0].local);
     assert!(!status.members[2].online);
 }
+
+#[tokio::test]
+async fn test_get_usb_devices() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/hardware/usb"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("usb.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    let devices = client.get_usb_devices("pve04").await.unwrap();
+    assert_eq!(devices.len(), 2);
+
+    assert_eq!(devices[0].node, "pve04");
+    assert_eq!(devices[0].busnum, Some(2));
+    assert_eq!(devices[0].devnum, Some(3));
+    assert_eq!(devices[0].usb_id(), "0bc2:ab31");
+    assert_eq!(devices[0].manufacturer.as_deref(), Some("Seagate"));
+    assert_eq!(devices[0].product.as_deref(), Some("Backup Plus Portable"));
+    assert_eq!(devices[0].serial.as_deref(), Some("NA8XYZ12"));
+    assert_eq!(devices[0].usbpath.as_deref(), Some("2-1"));
+    assert_eq!(devices[0].speed.as_deref(), Some("5000"));
+
+    assert_eq!(devices[1].node, "pve04");
+    assert_eq!(devices[1].usb_id(), "1d6b:0002");
+    assert_eq!(devices[1].speed.as_deref(), Some("480"));
+    assert_eq!(devices[1].serial, None);
+}

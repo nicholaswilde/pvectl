@@ -11,7 +11,7 @@ use crate::error::{PvectlError, Result};
 use crate::pve::models::{
     AgentExecStart, AgentExecStatus, ClusterStatusEntry, GuestKind, GuestSummary, InterfaceInfo,
     LogEntry, NodeInfo, QemuAgentNetworksResponse, RawLxcInterface, SnapshotInfo, StorageEntry,
-    TaskEntry, TaskStatus, TemplateInfo, VersionInfo,
+    TaskEntry, TaskStatus, TemplateInfo, UsbDevice, VersionInfo,
 };
 
 #[derive(Deserialize)]
@@ -539,6 +539,18 @@ impl ProxmoxClient {
     pub async fn get_storages(&self, node: &str) -> Result<Vec<StorageEntry>> {
         let path = format!("nodes/{node}/storage");
         let mut items: Vec<StorageEntry> = self.request(Method::GET, &path, None).await?;
+        for item in &mut items {
+            if item.node.is_empty() {
+                item.node = node.to_string();
+            }
+        }
+        Ok(items)
+    }
+
+    /// Fetch host USB devices from `/nodes/{node}/hardware/usb`.
+    pub async fn get_usb_devices(&self, node: &str) -> Result<Vec<UsbDevice>> {
+        let path = format!("nodes/{node}/hardware/usb");
+        let mut items: Vec<UsbDevice> = self.request(Method::GET, &path, None).await?;
         for item in &mut items {
             if item.node.is_empty() {
                 item.node = node.to_string();

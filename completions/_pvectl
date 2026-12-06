@@ -801,19 +801,86 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
-'--stream[Stream stdout/stderr directly to the terminal]' \
-'--stdin[Forward stdin to the remote command]' \
+'--all[Execute across all configured Proxmox nodes]' \
+'--stream[Stream stdout/stderr directly to the terminal (single-target only)]' \
+'--stdin[Forward stdin to the remote command (single-target only)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':node -- Configured Proxmox node name:_default' \
-'*::cmd -- Command and arguments to execute on the Proxmox host:_default' \
+'::target_node -- Configured Proxmox node name (omit when using --all):_default' \
+'*::cmd -- Command and arguments to execute on the Proxmox host(s):_default' \
+&& ret=0
+;;
+(push)
+_arguments "${_arguments_options[@]}" : \
+'-m+[File mode in octal (defaults to local file permissions on Unix; e.g. 0755)]:OCTAL:_default' \
+'--mode=[File mode in octal (defaults to local file permissions on Unix; e.g. 0755)]:OCTAL:_default' \
+'--perms=[File mode in octal (defaults to local file permissions on Unix; e.g. 0755)]:OCTAL:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Push to all configured Proxmox nodes]' \
+'--mkdir[Create missing remote parent directories before copying]' \
+'-r[Copy directories recursively]' \
+'--recursive[Copy directories recursively]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'*::paths -- Local source path(s) followed by remote destination (<node>\:<remote_path>, or <remote_path> with --all):_default' \
+&& ret=0
+;;
+(pull)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-r[Copy directories recursively]' \
+'--recursive[Copy directories recursively]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':remote -- Remote source (<node>\:<remote_path>):_default' \
+':local -- Local destination file or directory path:_files' \
+&& ret=0
+;;
+(usb)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'::target_node -- Optional configured Proxmox node name (defaults to -n/--node or all nodes):_default' \
 && ret=0
 ;;
 (help)
@@ -829,6 +896,18 @@ _arguments "${_arguments_options[@]}" : \
         curcontext="${curcontext%:*:*}:pvectl-node-help-command-$line[1]:"
         case $line[1] in
             (exec)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(push)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(pull)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(usb)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1604,6 +1683,18 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(push)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(pull)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(usb)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
         esac
     ;;
 esac
@@ -2227,7 +2318,10 @@ _pvectl__subcmd__help__subcmd__man_commands() {
 (( $+functions[_pvectl__subcmd__help__subcmd__node_commands] )) ||
 _pvectl__subcmd__help__subcmd__node_commands() {
     local commands; commands=(
-'exec:Execute a command directly on a Proxmox host node over SSH' \
+'exec:Execute a command directly on one or all Proxmox host nodes over SSH' \
+'push:Copy local file(s) or directories to Proxmox host node(s) over SSH' \
+'pull:Copy a file or directory from a Proxmox host node over SSH' \
+'usb:Inspect host USB devices via the Proxmox VE API (no SSH required)' \
     )
     _describe -t commands 'pvectl help node commands' commands "$@"
 }
@@ -2235,6 +2329,21 @@ _pvectl__subcmd__help__subcmd__node_commands() {
 _pvectl__subcmd__help__subcmd__node__subcmd__exec_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help node exec commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__node__subcmd__pull_commands] )) ||
+_pvectl__subcmd__help__subcmd__node__subcmd__pull_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help node pull commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__node__subcmd__push_commands] )) ||
+_pvectl__subcmd__help__subcmd__node__subcmd__push_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help node push commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__node__subcmd__usb_commands] )) ||
+_pvectl__subcmd__help__subcmd__node__subcmd__usb_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help node usb commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__pull_commands] )) ||
 _pvectl__subcmd__help__subcmd__pull_commands() {
@@ -2407,7 +2516,10 @@ _pvectl__subcmd__man_commands() {
 (( $+functions[_pvectl__subcmd__node_commands] )) ||
 _pvectl__subcmd__node_commands() {
     local commands; commands=(
-'exec:Execute a command directly on a Proxmox host node over SSH' \
+'exec:Execute a command directly on one or all Proxmox host nodes over SSH' \
+'push:Copy local file(s) or directories to Proxmox host node(s) over SSH' \
+'pull:Copy a file or directory from a Proxmox host node over SSH' \
+'usb:Inspect host USB devices via the Proxmox VE API (no SSH required)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'pvectl node commands' commands "$@"
@@ -2420,7 +2532,10 @@ _pvectl__subcmd__node__subcmd__exec_commands() {
 (( $+functions[_pvectl__subcmd__node__subcmd__help_commands] )) ||
 _pvectl__subcmd__node__subcmd__help_commands() {
     local commands; commands=(
-'exec:Execute a command directly on a Proxmox host node over SSH' \
+'exec:Execute a command directly on one or all Proxmox host nodes over SSH' \
+'push:Copy local file(s) or directories to Proxmox host node(s) over SSH' \
+'pull:Copy a file or directory from a Proxmox host node over SSH' \
+'usb:Inspect host USB devices via the Proxmox VE API (no SSH required)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'pvectl node help commands' commands "$@"
@@ -2434,6 +2549,36 @@ _pvectl__subcmd__node__subcmd__help__subcmd__exec_commands() {
 _pvectl__subcmd__node__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl node help help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__node__subcmd__help__subcmd__pull_commands] )) ||
+_pvectl__subcmd__node__subcmd__help__subcmd__pull_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl node help pull commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__node__subcmd__help__subcmd__push_commands] )) ||
+_pvectl__subcmd__node__subcmd__help__subcmd__push_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl node help push commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__node__subcmd__help__subcmd__usb_commands] )) ||
+_pvectl__subcmd__node__subcmd__help__subcmd__usb_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl node help usb commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__node__subcmd__pull_commands] )) ||
+_pvectl__subcmd__node__subcmd__pull_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl node pull commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__node__subcmd__push_commands] )) ||
+_pvectl__subcmd__node__subcmd__push_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl node push commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__node__subcmd__usb_commands] )) ||
+_pvectl__subcmd__node__subcmd__usb_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl node usb commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__pull_commands] )) ||
 _pvectl__subcmd__pull_commands() {

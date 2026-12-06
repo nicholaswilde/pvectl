@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Proxmox guest virtualization kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -459,6 +459,95 @@ impl ClusterStatus {
     }
 }
 
+fn deserialize_opt_string_or_number<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match val {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(s)) => Ok(Some(s)),
+        Some(serde_json::Value::Number(n)) => Ok(Some(n.to_string())),
+        Some(other) => Err(serde::de::Error::custom(format!(
+            "expected string, number, or null, got {other}"
+        ))),
+    }
+}
+
+/// Host USB device returned by `GET /nodes/{node}/hardware/usb`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsbDevice {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub busnum: Option<u32>,
+    #[serde(default)]
+    pub devnum: Option<u32>,
+    #[serde(default)]
+    pub vendid: String,
+    #[serde(default)]
+    pub prodid: String,
+    #[serde(default)]
+    pub manufacturer: Option<String>,
+    #[serde(default)]
+    pub product: Option<String>,
+    #[serde(default)]
+    pub serial: Option<String>,
+    #[serde(default)]
+    pub usbpath: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_string_or_number")]
+    pub speed: Option<String>,
+    #[serde(default)]
+    pub class: Option<u32>,
+    #[serde(default)]
+    pub level: Option<u32>,
+    #[serde(default)]
+    pub port: Option<u32>,
+}
+
+impl UsbDevice {
+    /// Returns `<vendid>:<prodid>` when either identifier is present, otherwise `"-"`.
+    pub fn usb_id(&self) -> String {
+        if self.vendid.is_empty() && self.prodid.is_empty() {
+            "-".to_string()
+        } else {
+            format!("{}:{}", self.vendid, self.prodid)
+        }
+    }
+
+    /// Returns zero-padded `bus:dev` (e.g. `002:003`), or `"-"` when both are absent.
+    pub fn bus_dev(&self) -> String {
+        match (self.busnum, self.devnum) {
+            (Some(b), Some(d)) => format!("{b:03}:{d:03}"),
+            (Some(b), None) => format!("{b:03}:-"),
+            (None, Some(d)) => format!("-:{d:03}"),
+            (None, None) => "-".to_string(),
+        }
+    }
+
+    /// Returns combined `<manufacturer> <product>`, whichever is present, or `"-"`.
+    pub fn display_device(&self) -> String {
+        let mfg = self
+            .manufacturer
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let prod = self
+            .product
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        match (mfg, prod) {
+            (Some(m), Some(p)) => format!("{m} {p}"),
+            (Some(m), None) => m.to_string(),
+            (None, Some(p)) => p.to_string(),
+            (None, None) => "-".to_string(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -566,5 +655,55 @@ mod tests {
         assert_eq!(empty.nodes_total, 0);
         assert_eq!(empty.total_votes, 0);
         assert!(empty.members.is_empty());
+    }
+
+    #[test]
+    fn test_usb_device_deserialization_and_usb_id() {
+        let full_json = r#"{
+            "busnum": 2,
+            "devnum": 3,
+            "vendid": "0bc2",
+            "prodid": "ab31",
+            "manufacturer": "Seagate",
+            "product": "Backup Plus",
+            "serial": "NA8XYZ12",
+            "usbpath": "2-1",
+            "speed": "5000",
+            "class": 0,
+            "level": 1,
+            "port": 1
+        }"#;
+        let full: UsbDevice = serde_json::from_str(full_json).unwrap();
+        assert_eq!(full.node, "");
+        assert_eq!(full.busnum, Some(2));
+        assert_eq!(full.devnum, Some(3));
+        assert_eq!(full.usb_id(), "0bc2:ab31");
+        assert_eq!(full.manufacturer.as_deref(), Some("Seagate"));
+        assert_eq!(full.product.as_deref(), Some("Backup Plus"));
+        assert_eq!(full.serial.as_deref(), Some("NA8XYZ12"));
+        assert_eq!(full.usbpath.as_deref(), Some("2-1"));
+        assert_eq!(full.speed.as_deref(), Some("5000"));
+        assert_eq!(full.class, Some(0));
+        assert_eq!(full.level, Some(1));
+        assert_eq!(full.port, Some(1));
+
+        let numeric_speed_json = r#"{
+            "node": "pve04",
+            "busnum": 1,
+            "devnum": 1,
+            "vendid": "1d6b",
+            "prodid": "0002",
+            "speed": 480,
+            "serial": null
+        }"#;
+        let num_dev: UsbDevice = serde_json::from_str(numeric_speed_json).unwrap();
+        assert_eq!(num_dev.node, "pve04");
+        assert_eq!(num_dev.speed.as_deref(), Some("480"));
+        assert_eq!(num_dev.serial, None);
+        assert_eq!(num_dev.usb_id(), "1d6b:0002");
+
+        let minimal: UsbDevice = serde_json::from_str("{}").unwrap();
+        assert_eq!(minimal.usb_id(), "-");
+        assert_eq!(minimal.speed, None);
     }
 }

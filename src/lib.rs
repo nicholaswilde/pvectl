@@ -34,7 +34,9 @@ pub async fn run(cli: Cli, out: &mut dyn Write) -> Result<()> {
                 Commands::Resolve(args) => commands::resolve::run(args, &cfg, out).await,
                 Commands::Ct(args) => commands::ct::run(args, &cfg, out).await,
                 Commands::Vm(args) => commands::vm::run(args, &cfg, out).await,
-                Commands::Node(args) => commands::node::run(args, &cfg, out).await,
+                Commands::Node(args) => {
+                    commands::node::run(args, &cfg, overrides.timeout_secs, out).await
+                }
                 Commands::Cluster(args) => commands::cluster::run(args, &cfg, out).await,
                 Commands::Snap(args) => commands::snap::run(args, &cfg, out).await,
                 Commands::Logs(args) => commands::logs::run(args, &cfg, out).await,
