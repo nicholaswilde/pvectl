@@ -41,6 +41,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('push', 'push', [CompletionResultType]::ParameterValue, 'Copy a local file into a guest (LXC via pct push, QEMU via SSH)')
             [CompletionResult]::new('pull', 'pull', [CompletionResultType]::ParameterValue, 'Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)')
             [CompletionResult]::new('ip', 'ip', [CompletionResultType]::ParameterValue, 'Resolve and print a guest''s primary IP address')
+            [CompletionResult]::new('resolve', 'resolve', [CompletionResultType]::ParameterValue, 'Resolve a guest target (VMID or hostname) to its owning node and metadata')
             [CompletionResult]::new('ct', 'ct', [CompletionResultType]::ParameterValue, 'Create and manage LXC containers')
             [CompletionResult]::new('vm', 'vm', [CompletionResultType]::ParameterValue, 'Manage QEMU virtual machines')
             [CompletionResult]::new('node', 'node', [CompletionResultType]::ParameterValue, 'Manage and run commands on Proxmox host nodes')
@@ -148,6 +149,26 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--ipv6', '--ipv6', [CompletionResultType]::ParameterName, 'Print IPv6 address instead of IPv4')
             [CompletionResult]::new('--running', '--running', [CompletionResultType]::ParameterName, 'Restrict target resolution to running guests')
             [CompletionResult]::new('--fuzzy', '--fuzzy', [CompletionResultType]::ParameterName, 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;resolve' {
+            [CompletionResult]::new('--type', '--type', [CompletionResultType]::ParameterName, 'Filter resolution by guest type')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--running', '--running', [CompletionResultType]::ParameterName, 'Restrict target resolution to running guests')
+            [CompletionResult]::new('--fuzzy', '--fuzzy', [CompletionResultType]::ParameterName, 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)')
+            [CompletionResult]::new('--with-ip', '--with-ip', [CompletionResultType]::ParameterName, 'Also fetch the guest''s primary IP address')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -1207,6 +1228,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('push', 'push', [CompletionResultType]::ParameterValue, 'Copy a local file into a guest (LXC via pct push, QEMU via SSH)')
             [CompletionResult]::new('pull', 'pull', [CompletionResultType]::ParameterValue, 'Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)')
             [CompletionResult]::new('ip', 'ip', [CompletionResultType]::ParameterValue, 'Resolve and print a guest''s primary IP address')
+            [CompletionResult]::new('resolve', 'resolve', [CompletionResultType]::ParameterValue, 'Resolve a guest target (VMID or hostname) to its owning node and metadata')
             [CompletionResult]::new('ct', 'ct', [CompletionResultType]::ParameterValue, 'Create and manage LXC containers')
             [CompletionResult]::new('vm', 'vm', [CompletionResultType]::ParameterValue, 'Manage QEMU virtual machines')
             [CompletionResult]::new('node', 'node', [CompletionResultType]::ParameterValue, 'Manage and run commands on Proxmox host nodes')
@@ -1239,6 +1261,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;help;ip' {
+            break
+        }
+        'pvectl;help;resolve' {
             break
         }
         'pvectl;help;ct' {

@@ -96,6 +96,7 @@ pub async fn run(args: ExecArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
             TargetResolveOptions {
                 running_only: args.running,
                 fuzzy: args.fuzzy,
+                kind: None,
             },
         )?]
     };

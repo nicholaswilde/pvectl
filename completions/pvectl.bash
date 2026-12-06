@@ -61,6 +61,9 @@ _pvectl() {
             pvectl,push)
                 cmd="pvectl__subcmd__push"
                 ;;
+            pvectl,resolve)
+                cmd="pvectl__subcmd__resolve"
+                ;;
             pvectl,snap)
                 cmd="pvectl__subcmd__snap"
                 ;;
@@ -234,6 +237,9 @@ _pvectl() {
                 ;;
             pvectl__subcmd__help,push)
                 cmd="pvectl__subcmd__help__subcmd__push"
+                ;;
+            pvectl__subcmd__help,resolve)
+                cmd="pvectl__subcmd__help__subcmd__resolve"
                 ;;
             pvectl__subcmd__help,snap)
                 cmd="pvectl__subcmd__help__subcmd__snap"
@@ -476,7 +482,7 @@ _pvectl() {
 
     case "${cmd}" in
         pvectl)
-            opts="-C -n -o -t -k -h -V --config --node --output --concurrency --timeout --insecure --help --version ls exec push pull ip ct vm node cluster snap logs tasks storage wake templates init auth doctor completions man update help"
+            opts="-C -n -o -t -k -h -V --config --node --output --concurrency --timeout --insecure --help --version ls exec push pull ip resolve ct vm node cluster snap logs tasks storage wake templates init auth doctor completions man update help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -1950,7 +1956,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__help)
-            opts="ls exec push pull ip ct vm node cluster snap logs tasks storage wake templates init auth doctor completions man update help"
+            opts="ls exec push pull ip resolve ct vm node cluster snap logs tasks storage wake templates init auth doctor completions man update help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2384,6 +2390,20 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__help__subcmd__push)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__help__subcmd__resolve)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -3180,6 +3200,60 @@ _pvectl() {
                     ;;
                 -m)
                     COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -C)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --node)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -n)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --output)
+                    COMPREPLY=($(compgen -W "table json plain" -- "${cur}"))
+                    return 0
+                    ;;
+                -o)
+                    COMPREPLY=($(compgen -W "table json plain" -- "${cur}"))
+                    return 0
+                    ;;
+                --concurrency)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --timeout)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -t)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__resolve)
+            opts="-C -n -o -t -k -h --type --running --fuzzy --with-ip --config --node --output --concurrency --timeout --insecure --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --type)
+                    COMPREPLY=($(compgen -W "lxc vm" -- "${cur}"))
                     return 0
                     ;;
                 --config)

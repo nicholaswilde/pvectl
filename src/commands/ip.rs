@@ -28,6 +28,7 @@ pub async fn run(args: IpArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
             TargetResolveOptions {
                 running_only: args.running,
                 fuzzy: args.fuzzy,
+                kind: None,
             },
         )
         .await?;

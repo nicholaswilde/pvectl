@@ -7,10 +7,10 @@ use clap_complete::Shell;
 use pvectl::cli::{
     AuthArgs, AuthCommands, Cli, ClusterArgs, ClusterCommands, Commands, CtArgs, CtCommands,
     CtCreateArgs, CtExportArgs, ExecArgs, ExportCompress, GuestCloneArgs, GuestRmArgs,
-    GuestSetArgs, IpArgs, LogLevel, LogsArgs, LsArgs, NodeArgs, NodeCommands, NodeExecArgs,
-    PullArgs, PushArgs, ResourceTypeFilter, SnapArgs, SnapCommands, StatusFilter, StorageArgs,
-    TaskStatusFilter, TasksArgs, TemplatesArgs, TemplatesCommands, TemplatesRefreshArgs, VmArgs,
-    VmCommands, WakeArgs,
+    GuestSetArgs, GuestTypeFilter, IpArgs, LogLevel, LogsArgs, LsArgs, NodeArgs, NodeCommands,
+    NodeExecArgs, PullArgs, PushArgs, ResolveArgs, ResourceTypeFilter, SnapArgs, SnapCommands,
+    StatusFilter, StorageArgs, TaskStatusFilter, TasksArgs, TemplatesArgs, TemplatesCommands,
+    TemplatesRefreshArgs, VmArgs, VmCommands, WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, resolve_config_layers, resolve_node_token,
@@ -4094,4 +4094,438 @@ fn test_broken_pipe_error_handling() {
             .expect_err("expected broken pipe from generate_completions");
     assert!(comp_err.is_broken_pipe());
     assert_eq!(comp_err.exit_code(), 0);
+}
+
+#[tokio::test]
+async fn test_resolve_command() {
+    let env_name = "PVECTL_TEST_RESOLVE_TOKEN";
+    unsafe { std::env::set_var(env_name, "user@pam!tok=secret") };
+
+    let srv3 = MockServer::start().await;
+    let srv4 = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 101, "name": "homepage", "status": "stopped" },
+                { "vmid": 102, "name": "shared-app", "status": "stopped" }
+            ]
+        })))
+        .mount(&srv3)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 201, "name": "db-vm", "status": "running" }
+            ]
+        })))
+        .mount(&srv3)
+        .await;
+    // Stopped guest should never trigger interface lookup even with --with-ip
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/lxc/102/interfaces"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("should not be called"))
+        .expect(0)
+        .mount(&srv3)
+        .await;
+    // Running QEMU VM with guest agent disabled returns HTTP 500 -> graceful None IP
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve03/qemu/201/agent/network-get-interfaces",
+        ))
+        .respond_with(ResponseTemplate::new(500).set_body_string("QEMU guest agent is not running"))
+        .mount(&srv3)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 110, "name": "homepage", "status": "running" },
+                { "vmid": 112, "name": "home-assistant", "status": "running" },
+                { "vmid": 113, "name": "home-assistant-proxy", "status": "running" }
+            ]
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 210, "name": "shared-app", "status": "running" }
+            ]
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/112/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "name": "lo", "inet": "127.0.0.1/8" },
+                { "name": "eth0", "inet": "10.0.0.112/24" }
+            ]
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/210/agent/network-get-interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "result": [
+                    { "name": "eth0", "ip-addresses": [{ "ip-address": "10.0.0.210", "ip-address-type": "ipv4" }] }
+                ]
+            }
+        })))
+        .mount(&srv4)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            "[defaults]\noutput = \"table\"\nconcurrency = 4\ntimeout_secs = 5\ninsecure = true\n\
+             [[nodes]]\nname = \"pve03\"\napi_url = \"{}\"\ntoken_env = \"{env_name}\"\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"{env_name}\"\ninsecure = true\n",
+            srv3.uri(),
+            srv4.uri()
+        ),
+    )
+    .unwrap();
+
+    // 1. Exact hostname across Json, Plain, Table without --with-ip
+    for fmt in [OutputFormat::Json, OutputFormat::Plain, OutputFormat::Table] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Resolve(ResolveArgs {
+                    target: "home-assistant".into(),
+                    guest_type: None,
+                    running: false,
+                    fuzzy: false,
+                    with_ip: false,
+                }),
+                cfg_path.clone(),
+                Some(fmt),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        match fmt {
+            OutputFormat::Json => {
+                let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+                assert_eq!(v["kind"], "lxc");
+                assert_eq!(v["node"], "pve04");
+                assert_eq!(v["vmid"], 112);
+                assert_eq!(v["name"], "home-assistant");
+                assert_eq!(v["status"], "running");
+                assert!(v.get("ip").is_none());
+            }
+            OutputFormat::Plain => {
+                assert_eq!(text, "lxc\tpve04\t112\thome-assistant\trunning\n");
+            }
+            OutputFormat::Table => {
+                assert!(text.contains("TYPE"));
+                assert!(text.contains("home-assistant"));
+                assert!(!text.contains("IP"));
+            }
+        }
+    }
+
+    // 2. Exact VMID lookup
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "112".into(),
+                guest_type: None,
+                running: false,
+                fuzzy: false,
+                with_ip: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["name"], "home-assistant");
+
+    // 3. Normalized and substring matching requires --fuzzy
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "home_assistant".into(),
+                guest_type: None,
+                running: false,
+                fuzzy: false,
+                with_ip: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { .. }));
+
+    for query in ["home_assistant", "proxy"] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Resolve(ResolveArgs {
+                    target: query.into(),
+                    guest_type: None,
+                    running: false,
+                    fuzzy: true,
+                    with_ip: false,
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(v["node"], "pve04");
+    }
+
+    // 4. --type lxc vs --type vm disambiguation + mismatch NotFound
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "shared-app".into(),
+                guest_type: Some(GuestTypeFilter::Lxc),
+                running: false,
+                fuzzy: false,
+                with_ip: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["kind"], "lxc");
+    assert_eq!(v["node"], "pve03");
+    assert_eq!(v["vmid"], 102);
+    assert_eq!(v["status"], "stopped");
+    assert!(v.get("ip").is_none());
+
+    // Stopped guest with --with-ip in plain format prints '-'
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "shared-app".into(),
+                guest_type: Some(GuestTypeFilter::Lxc),
+                running: false,
+                fuzzy: false,
+                with_ip: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "lxc\tpve03\t102\tshared-app\tstopped\t-\n"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "shared-app".into(),
+                guest_type: Some(GuestTypeFilter::Vm),
+                running: false,
+                fuzzy: false,
+                with_ip: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["kind"], "vm");
+    assert_eq!(v["node"], "pve04");
+    assert_eq!(v["vmid"], 210);
+    assert_eq!(v["ip"], "10.0.0.210");
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "db-vm".into(),
+                guest_type: Some(GuestTypeFilter::Lxc),
+                running: false,
+                fuzzy: false,
+                with_ip: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { .. }));
+
+    // 5. --running and -n <node> disambiguation
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "homepage".into(),
+                guest_type: None,
+                running: true,
+                fuzzy: false,
+                with_ip: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["node"], "pve04");
+    assert_eq!(v["vmid"], 110);
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "homepage".into(),
+                guest_type: None,
+                running: false,
+                fuzzy: false,
+                with_ip: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve03"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["node"], "pve03");
+    assert_eq!(v["vmid"], 101);
+
+    // 6. --with-ip on running LXC and running QEMU with disabled guest agent
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "home_assistant".into(),
+                guest_type: Some(GuestTypeFilter::Lxc),
+                running: true,
+                fuzzy: true,
+                with_ip: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["vmid"], 112);
+    assert_eq!(v["ip"], "10.0.0.112");
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "db-vm".into(),
+                guest_type: Some(GuestTypeFilter::Vm),
+                running: true,
+                fuzzy: false,
+                with_ip: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["kind"], "vm");
+    assert_eq!(v["vmid"], 201);
+    assert!(v.get("ip").is_none());
+
+    // 7. Ambiguous exact and ambiguous fuzzy substring errors
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "homepage".into(),
+                guest_type: None,
+                running: false,
+                fuzzy: false,
+                with_ip: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::AmbiguousTarget { .. }));
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "assist".into(),
+                guest_type: None,
+                running: false,
+                fuzzy: true,
+                with_ip: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::AmbiguousTarget { .. }));
 }

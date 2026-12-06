@@ -75,6 +75,9 @@ pub enum Commands {
     /// Resolve and print a guest's primary IP address
     Ip(IpArgs),
 
+    /// Resolve a guest target (VMID or hostname) to its owning node and metadata
+    Resolve(ResolveArgs),
+
     /// Create and manage LXC containers
     Ct(CtArgs),
 
@@ -126,6 +129,12 @@ pub enum Commands {
 
     /// Self-update pvectl from GitHub Releases
     Update,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum GuestTypeFilter {
+    Lxc,
+    Vm,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -224,6 +233,28 @@ pub struct IpArgs {
     /// Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)
     #[arg(long)]
     pub fuzzy: bool,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ResolveArgs {
+    /// Guest hostname or VMID
+    pub target: String,
+
+    /// Filter resolution by guest type
+    #[arg(long = "type", value_enum)]
+    pub guest_type: Option<GuestTypeFilter>,
+
+    /// Restrict target resolution to running guests
+    #[arg(long)]
+    pub running: bool,
+
+    /// Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)
+    #[arg(long)]
+    pub fuzzy: bool,
+
+    /// Also fetch the guest's primary IP address
+    #[arg(long = "with-ip")]
+    pub with_ip: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1761,5 +1792,60 @@ mod tests {
                 command: ClusterCommands::Status
             })
         ));
+    }
+
+    #[test]
+    fn test_parse_resolve_command() {
+        let basic = Cli::try_parse_from(["pvectl", "resolve", "caddy"]).unwrap();
+        match basic.command {
+            Commands::Resolve(a) => {
+                assert_eq!(a.target, "caddy");
+                assert_eq!(a.guest_type, None);
+                assert!(!a.running);
+                assert!(!a.fuzzy);
+                assert!(!a.with_ip);
+            }
+            _ => panic!("expected resolve"),
+        }
+
+        let full = Cli::try_parse_from([
+            "pvectl",
+            "resolve",
+            "--type",
+            "lxc",
+            "--running",
+            "--fuzzy",
+            "--with-ip",
+            "-n",
+            "pve04",
+            "-o",
+            "json",
+            "home_assistant",
+        ])
+        .unwrap();
+        assert_eq!(full.node.as_deref(), Some("pve04"));
+        assert_eq!(full.output, Some(OutputFormat::Json));
+        match full.command {
+            Commands::Resolve(a) => {
+                assert_eq!(a.target, "home_assistant");
+                assert_eq!(a.guest_type, Some(GuestTypeFilter::Lxc));
+                assert!(a.running);
+                assert!(a.fuzzy);
+                assert!(a.with_ip);
+            }
+            _ => panic!("expected resolve"),
+        }
+
+        let vm = Cli::try_parse_from(["pvectl", "resolve", "--type", "vm", "200"]).unwrap();
+        match vm.command {
+            Commands::Resolve(a) => {
+                assert_eq!(a.target, "200");
+                assert_eq!(a.guest_type, Some(GuestTypeFilter::Vm));
+            }
+            _ => panic!("expected resolve"),
+        }
+
+        assert!(Cli::try_parse_from(["pvectl", "resolve", "--type", "node", "pve04"]).is_err());
+        assert!(Cli::try_parse_from(["pvectl", "resolve"]).is_err());
     }
 }

@@ -38,6 +38,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand push 'Copy a local file into a guest (LXC via pct push, QEMU via SSH)'
             cand pull 'Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)'
             cand ip 'Resolve and print a guest''s primary IP address'
+            cand resolve 'Resolve a guest target (VMID or hostname) to its owning node and metadata'
             cand ct 'Create and manage LXC containers'
             cand vm 'Manage QEMU virtual machines'
             cand node 'Manage and run commands on Proxmox host nodes'
@@ -140,6 +141,25 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --ipv6 'Print IPv6 address instead of IPv4'
             cand --running 'Restrict target resolution to running guests'
             cand --fuzzy 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;resolve'= {
+            cand --type 'Filter resolution by guest type'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --running 'Restrict target resolution to running guests'
+            cand --fuzzy 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)'
+            cand --with-ip 'Also fetch the guest''s primary IP address'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -1106,6 +1126,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand push 'Copy a local file into a guest (LXC via pct push, QEMU via SSH)'
             cand pull 'Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)'
             cand ip 'Resolve and print a guest''s primary IP address'
+            cand resolve 'Resolve a guest target (VMID or hostname) to its owning node and metadata'
             cand ct 'Create and manage LXC containers'
             cand vm 'Manage QEMU virtual machines'
             cand node 'Manage and run commands on Proxmox host nodes'
@@ -1133,6 +1154,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;help;pull'= {
         }
         &'pvectl;help;ip'= {
+        }
+        &'pvectl;help;resolve'= {
         }
         &'pvectl;help;ct'= {
             cand create 'Create an LXC container (use --dry-run to preview commands)'

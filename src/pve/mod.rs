@@ -286,6 +286,7 @@ pub fn merge_cluster_statuses(statuses: Vec<ClusterStatus>) -> ClusterStatus {
 pub struct TargetResolveOptions {
     pub running_only: bool,
     pub fuzzy: bool,
+    pub kind: Option<GuestKind>,
 }
 
 /// Normalize a guest name for fuzzy comparison (lowercase, strip `-` and `_`).
@@ -357,6 +358,7 @@ pub fn resolve_target_with(
     let scoped: Vec<&GuestInfo> = guests
         .iter()
         .filter(|g| node_filter.is_none_or(|n| g.node == n))
+        .filter(|g| opts.kind.is_none_or(|k| g.kind == k))
         .filter(|g| !opts.running_only || g.status.eq_ignore_ascii_case("running"))
         .collect();
 
@@ -368,10 +370,11 @@ pub fn resolve_target_with(
 
     match matches.len() {
         0 => Err(PvectlError::NotFound {
-            target: if opts.running_only {
-                format!("{trimmed} (running)")
-            } else {
-                trimmed.to_string()
+            target: match (opts.running_only, opts.kind) {
+                (true, Some(kind)) => format!("{trimmed} (running {})", kind.label()),
+                (true, None) => format!("{trimmed} (running)"),
+                (false, Some(kind)) => format!("{trimmed} ({})", kind.label()),
+                (false, None) => trimmed.to_string(),
             },
         }),
         1 => Ok(matches[0].clone()),
@@ -473,6 +476,7 @@ mod tests {
             TargetResolveOptions {
                 running_only: true,
                 fuzzy: false,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -496,6 +500,7 @@ mod tests {
             TargetResolveOptions {
                 running_only: true,
                 fuzzy: false,
+                ..Default::default()
             },
         )
         .unwrap_err();
@@ -513,6 +518,7 @@ mod tests {
             TargetResolveOptions {
                 running_only: true,
                 fuzzy: false,
+                ..Default::default()
             },
         )
         .unwrap_err();
@@ -533,6 +539,7 @@ mod tests {
             TargetResolveOptions {
                 running_only: true,
                 fuzzy: false,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -553,6 +560,7 @@ mod tests {
         let opts = TargetResolveOptions {
             running_only: false,
             fuzzy: true,
+            ..Default::default()
         };
 
         // Hyphen/underscore insensitive exact normalized match
@@ -617,11 +625,96 @@ mod tests {
             TargetResolveOptions {
                 running_only: true,
                 fuzzy: true,
+                ..Default::default()
             },
         )
         .unwrap();
         assert_eq!(resolved.node, "pve04");
         assert_eq!(resolved.vmid, 102);
+    }
+
+    #[test]
+    fn test_resolve_target_kind_disambiguation_and_filters() {
+        let guests = vec![
+            guest_with_status("pve03", 101, "app", GuestKind::Lxc, "stopped"),
+            guest_with_status("pve04", 201, "app", GuestKind::Qemu, "running"),
+            guest_with_status("pve04", 102, "home-assistant", GuestKind::Lxc, "running"),
+        ];
+
+        // Ambiguous without kind filter
+        let err = resolve_target("app", None, &guests).unwrap_err();
+        assert!(matches!(err, PvectlError::AmbiguousTarget { .. }));
+
+        // Kind filter disambiguates LXC vs QEMU
+        let lxc = resolve_target_with(
+            "app",
+            None,
+            &guests,
+            TargetResolveOptions {
+                kind: Some(GuestKind::Lxc),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(lxc.vmid, 101);
+        assert_eq!(lxc.kind, GuestKind::Lxc);
+
+        let vm = resolve_target_with(
+            "app",
+            None,
+            &guests,
+            TargetResolveOptions {
+                kind: Some(GuestKind::Qemu),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(vm.vmid, 201);
+        assert_eq!(vm.kind, GuestKind::Qemu);
+
+        // Kind + running_only NotFound includes both qualifiers
+        let err = resolve_target_with(
+            "app",
+            None,
+            &guests,
+            TargetResolveOptions {
+                running_only: true,
+                fuzzy: false,
+                kind: Some(GuestKind::Lxc),
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::NotFound { .. }));
+        assert!(err.to_string().contains("running lxc"));
+
+        // Kind only NotFound includes kind label
+        let err = resolve_target_with(
+            "home-assistant",
+            None,
+            &guests,
+            TargetResolveOptions {
+                kind: Some(GuestKind::Qemu),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::NotFound { .. }));
+        assert!(err.to_string().contains("(vm)"));
+
+        // Combined kind + running_only + fuzzy
+        let resolved = resolve_target_with(
+            "home_assistant",
+            None,
+            &guests,
+            TargetResolveOptions {
+                running_only: true,
+                fuzzy: true,
+                kind: Some(GuestKind::Lxc),
+            },
+        )
+        .unwrap();
+        assert_eq!(resolved.vmid, 102);
+        assert_eq!(resolved.node, "pve04");
     }
 
     #[test]

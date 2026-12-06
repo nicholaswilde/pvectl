@@ -145,6 +145,28 @@ _arguments "${_arguments_options[@]}" : \
 ':target -- Guest hostname or VMID:_default' \
 && ret=0
 ;;
+(resolve)
+_arguments "${_arguments_options[@]}" : \
+'--type=[Filter resolution by guest type]:GUEST_TYPE:(lxc vm)' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--running[Restrict target resolution to running guests]' \
+'--fuzzy[Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)]' \
+'--with-ip[Also fetch the guest'\''s primary IP address]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname or VMID:_default' \
+&& ret=0
+;;
 (ct)
 _arguments "${_arguments_options[@]}" : \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -1443,6 +1465,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(resolve)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (ct)
 _arguments "${_arguments_options[@]}" : \
 ":: :_pvectl__subcmd__help__subcmd__ct_commands" \
@@ -1736,6 +1762,7 @@ _pvectl_commands() {
 'push:Copy a local file into a guest (LXC via pct push, QEMU via SSH)' \
 'pull:Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)' \
 'ip:Resolve and print a guest'\''s primary IP address' \
+'resolve:Resolve a guest target (VMID or hostname) to its owning node and metadata' \
 'ct:Create and manage LXC containers' \
 'vm:Manage QEMU virtual machines' \
 'node:Manage and run commands on Proxmox host nodes' \
@@ -2016,6 +2043,7 @@ _pvectl__subcmd__help_commands() {
 'push:Copy a local file into a guest (LXC via pct push, QEMU via SSH)' \
 'pull:Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)' \
 'ip:Resolve and print a guest'\''s primary IP address' \
+'resolve:Resolve a guest target (VMID or hostname) to its owning node and metadata' \
 'ct:Create and manage LXC containers' \
 'vm:Manage QEMU virtual machines' \
 'node:Manage and run commands on Proxmox host nodes' \
@@ -2211,6 +2239,11 @@ _pvectl__subcmd__help__subcmd__push_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help push commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__help__subcmd__resolve_commands] )) ||
+_pvectl__subcmd__help__subcmd__resolve_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help resolve commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__help__subcmd__snap_commands] )) ||
 _pvectl__subcmd__help__subcmd__snap_commands() {
     local commands; commands=(
@@ -2404,6 +2437,11 @@ _pvectl__subcmd__pull_commands() {
 _pvectl__subcmd__push_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl push commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__resolve_commands] )) ||
+_pvectl__subcmd__resolve_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl resolve commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__snap_commands] )) ||
 _pvectl__subcmd__snap_commands() {

@@ -3191,3 +3191,126 @@ insecure = true
     assert_clean_broken_pipe(dir.path(), &["--config", cfg_str, "ls", "-o", "plain"], 1);
     assert_clean_broken_pipe(dir.path(), &["--config", cfg_str, "ls"], 5);
 }
+
+#[tokio::test]
+async fn cli_resolve_command() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 101, "name": "homepage", "status": "stopped" },
+                { "vmid": 102, "name": "homepage", "status": "running" },
+                { "vmid": 112, "name": "home-assistant", "status": "running" },
+                { "vmid": 113, "name": "dup-ct", "status": "running" },
+                { "vmid": 114, "name": "dup-ct", "status": "running" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": []
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/112/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "name": "eth0", "inet": "10.0.0.112/24" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = write_mock_config(dir.path(), &server.uri());
+    let cfg_str = cfg.to_str().unwrap();
+
+    // JSON output with --type, --running, --fuzzy, --with-ip
+    let out = pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .args([
+            "--config",
+            cfg_str,
+            "resolve",
+            "--type",
+            "lxc",
+            "--running",
+            "--fuzzy",
+            "--with-ip",
+            "-o",
+            "json",
+            "home_assistant",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["kind"], "lxc");
+    assert_eq!(v["node"], "pve04");
+    assert_eq!(v["vmid"], 112);
+    assert_eq!(v["name"], "home-assistant");
+    assert_eq!(v["status"], "running");
+    assert_eq!(v["ip"], "10.0.0.112");
+
+    // Plain output
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .args([
+            "--config",
+            cfg_str,
+            "resolve",
+            "--running",
+            "-o",
+            "plain",
+            "homepage",
+        ])
+        .assert()
+        .success()
+        .stdout("lxc\tpve04\t102\thomepage\trunning\n");
+
+    // Table output
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .args([
+            "--config",
+            cfg_str,
+            "resolve",
+            "--running",
+            "-o",
+            "table",
+            "homepage",
+        ])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("TYPE")
+                .and(predicate::str::contains("pve04"))
+                .and(predicate::str::contains("homepage")),
+        );
+
+    // Missing target exits non-zero (1)
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .args(["--config", cfg_str, "resolve", "does-not-exist"])
+        .assert()
+        .failure()
+        .code(1);
+
+    // Ambiguous target exits non-zero (1)
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .args(["--config", cfg_str, "resolve", "dup-ct"])
+        .assert()
+        .failure()
+        .code(1);
+}
