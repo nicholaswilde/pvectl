@@ -88,6 +88,7 @@ pub async fn send_via_ssh_relay(
     let opts = SshOptions {
         timeout_secs,
         control_master: false,
+        inherit_stdin: false,
     };
     let out = run_ssh(relay_host, &["sh".into(), "-c".into(), script], &opts).await?;
     if out.exit_code != 0 {
@@ -110,8 +111,8 @@ pub async fn check_tcp_port(host: &str, port: u16, timeout: Duration) -> bool {
 
 /// Poll TCP port 22 (SSH) and port 8006 (Proxmox API) until both accept connections or timeout expires.
 pub async fn wait_for_node_ready(host: &str, timeout_secs: u64) -> Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-    while Instant::now() < deadline {
+    let deadline = (timeout_secs > 0).then(|| Instant::now() + Duration::from_secs(timeout_secs));
+    while deadline.is_none_or(|d| Instant::now() < d) {
         let ssh_ok = check_tcp_port(host, 22, Duration::from_secs(2)).await;
         let api_ok = check_tcp_port(host, 8006, Duration::from_secs(2)).await;
         if ssh_ok && api_ok {

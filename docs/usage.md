@@ -12,7 +12,7 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | `-n, --node <NODE>` | `PVECTL_NODE` | all | Filter or target a specific Proxmox node |
 | `-o, --output <FORMAT>` | `PVECTL_OUTPUT` | `table` | Output format (`table`, `json`, `plain`) |
 | `--concurrency <N>` | `PVECTL_CONCURRENCY` | `8` | Max concurrent node/guest requests |
-| `-t, --timeout <SECS>` | `PVECTL_TIMEOUT` | `30` | Request/operation timeout in seconds |
+| `-t, --timeout <SECS>` | `PVECTL_TIMEOUT` | `30` | Request/operation timeout in seconds (`0` disables timeout) |
 | `-k, --insecure` | `PVECTL_INSECURE` | `false` | Accept self-signed Proxmox TLS certificates |
 
 ## :keyboard: Commands
@@ -20,7 +20,9 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | Command | Description | Example |
 | :--- | :--- | :--- |
 | `ls` | List nodes, LXCs, and VMs | `pvectl ls --type lxc --status running` |
-| `exec` | Execute commands on one or more guests | `pvectl exec --all --running -- uptime` |
+| `exec` | Execute commands on one or more guests (`--stream`, `--stdin` for single target) | `pvectl exec --all --running -- uptime` |
+| `push` | Copy a local file into a guest (`--mode`/`--perms` octal permissions) | `pvectl push ./update.sh caddy:/usr/local/bin/update.sh` |
+| `pull` | Copy a file from a guest to the local machine | `pvectl pull caddy:/etc/webhook/hooks.json ./hooks.json` |
 | `ip` | Resolve primary IPv4/IPv6 address | `pvectl ip caddy --ipv6` |
 | `ct` | Create, clone, destroy, and manage LXC containers (`create`, `clone`, `rm`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`) | `pvectl ct clone 9000 --hostname web01 --wait` |
 | `vm` | Clone, destroy, and manage QEMU virtual machines (`clone`, `rm`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`) | `pvectl vm shutdown k3s-node1 --wait` |

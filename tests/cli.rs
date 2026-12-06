@@ -268,6 +268,12 @@ fn install_mock_ssh(dir: &Path) -> std::ffi::OsString {
 if [ -n "${MOCK_SSH_SLEEP:-}" ]; then
   sleep "$MOCK_SSH_SLEEP"
 fi
+if [ -n "${MOCK_SSH_CAPTURE_ARGS:-}" ]; then
+  printf '%s\n' "$@" > "$MOCK_SSH_CAPTURE_ARGS"
+fi
+if [ -n "${MOCK_SSH_CAPTURE_STDIN:-}" ]; then
+  cat > "$MOCK_SSH_CAPTURE_STDIN"
+fi
 if [ -n "${MOCK_SSH_FAIL_SUBSTR:-}" ]; then
   case "$*" in
     *"$MOCK_SSH_FAIL_SUBSTR"*)
@@ -281,7 +287,11 @@ fi
 if [ -n "${MOCK_SSH_STDERR:-}" ]; then
   printf '%s\n' "$MOCK_SSH_STDERR" >&2
 fi
-if [ -n "${MOCK_SSH_STDOUT:-}" ]; then
+if [ -n "${MOCK_SSH_STDOUT_FILE:-}" ]; then
+  cat "$MOCK_SSH_STDOUT_FILE"
+elif [ -n "${MOCK_SSH_ECHO_STDIN:-}" ]; then
+  cat
+elif [ -n "${MOCK_SSH_STDOUT:-}" ]; then
   printf '%s\n' "$MOCK_SSH_STDOUT"
 fi
 exit "${MOCK_SSH_EXIT:-0}"
@@ -968,6 +978,99 @@ insecure = true
         .failure()
         .code(1);
 
+    // Streaming exec (--stream) and unbounded timeout (--timeout 0)
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_STDOUT", "live-out")
+        .env("MOCK_SSH_STDERR", "live-err")
+        .args(["exec", "101", "--stream", "--", "uname", "-a"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("live-out"))
+        .stderr(predicate::str::contains("live-err"));
+
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_EXIT", "42")
+        .args(["exec", "101", "--stream", "--", "false"])
+        .assert()
+        .failure()
+        .code(42);
+
+    let cfg_short_to = dir.path().join("cfg_short_to.toml");
+    fs::write(
+        &cfg_short_to,
+        format!(
+            "[defaults]\noutput = \"plain\"\ntimeout_secs = 1\ninsecure = true\n[[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\nssh_host = \"pve04\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    pvectl_bare(&clean_dir)
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_SLEEP", "2")
+        .args([
+            "--config",
+            cfg_short_to.to_str().unwrap(),
+            "--timeout",
+            "0",
+            "exec",
+            "101",
+            "--stream",
+            "--",
+            "sleep",
+        ])
+        .assert()
+        .success();
+
+    pvectl_bare(&clean_dir)
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_SLEEP", "2")
+        .args([
+            "--config",
+            cfg_short_to.to_str().unwrap(),
+            "--timeout",
+            "0",
+            "exec",
+            "101",
+            "--",
+            "sleep",
+        ])
+        .assert()
+        .success();
+
+    pvectl_bare(&xdg)
+        .current_dir(&work)
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_SLEEP", "2")
+        .args(["--timeout", "1", "exec", "101", "--stream", "--", "sleep"])
+        .assert()
+        .failure()
+        .code(1);
+
+    for bad_args in [
+        vec!["exec", "--all", "--stream", "--", "true"],
+        vec!["exec", "--match", "caddy", "--stream", "--", "true"],
+        vec!["-o", "json", "exec", "101", "--stream", "--", "true"],
+    ] {
+        pvectl_bare(&xdg)
+            .current_dir(&work)
+            .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+            .args(&bad_args)
+            .assert()
+            .failure()
+            .code(1)
+            .stderr(predicate::str::contains("--stream"));
+    }
+
     // 5. Multi-node partial failure warnings & all-fail error paths + ip/snap/wake/json-err
     let cfg_multi = dir.path().join("cfg_multi.toml");
     fs::write(
@@ -1483,4 +1586,283 @@ async fn cli_guest_clone_and_rm() {
         .success()
         .stdout(predicate::str::contains("destroy"))
         .stdout(predicate::str::contains("OK"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_exec_stdin_push_and_pull() {
+    use std::os::unix::fs::PermissionsExt;
+
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = write_mock_config(dir.path(), &server.uri());
+    let mock_path = install_mock_ssh(dir.path());
+
+    // 1. exec --stdin forwards stdin to single target
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_ECHO_STDIN", "1")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "-o",
+            "plain",
+            "exec",
+            "--stdin",
+            "caddy",
+            "--",
+            "tee",
+            "/etc/foo",
+        ])
+        .write_stdin("hello-from-stdin\n")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("hello-from-stdin"));
+
+    // 2. exec --stdin --stream forwards stdin in streaming mode
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_ECHO_STDIN", "1")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "-o",
+            "plain",
+            "exec",
+            "--stdin",
+            "--stream",
+            "caddy",
+            "--",
+            "cat",
+        ])
+        .write_stdin("streamed-stdin\n")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("streamed-stdin"));
+
+    // 3. exec --stdin --all fails
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "exec",
+            "--stdin",
+            "--all",
+            "--",
+            "cat",
+        ])
+        .assert()
+        .failure()
+        .code(1);
+
+    // 4. push executable file to LXC preserves 0755 and transfers exact bytes
+    let local_script = dir.path().join("update.sh");
+    let script_bytes = b"#!/bin/sh\necho updated\n";
+    fs::write(&local_script, script_bytes).unwrap();
+    fs::set_permissions(&local_script, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let captured_stdin = dir.path().join("captured_stdin.bin");
+    let captured_args = dir.path().join("captured_args.txt");
+
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_STDIN", &captured_stdin)
+        .env("MOCK_SSH_CAPTURE_ARGS", &captured_args)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "push",
+            local_script.to_str().unwrap(),
+            "caddy:/usr/local/bin/update.sh",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"direction\": \"push\""))
+        .stdout(predicate::str::contains("\"mode\": \"0755\""));
+
+    assert_eq!(fs::read(&captured_stdin).unwrap(), script_bytes);
+    let args_text = fs::read_to_string(&captured_args).unwrap();
+    assert!(
+        args_text.contains("pct push 101 \"$tmp\" /usr/local/bin/update.sh --perms 0755"),
+        "unexpected ssh args: {args_text}"
+    );
+
+    // 5. push --mode / --perms overrides local permissions
+    for (flag, raw_mode, expected_mode) in [("--mode", "0600", "0600"), ("--perms", "644", "0644")]
+    {
+        pvectl_bare(dir.path())
+            .env("PATH", &mock_path)
+            .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+            .env("MOCK_SSH_CAPTURE_ARGS", &captured_args)
+            .args([
+                "--config",
+                cfg.to_str().unwrap(),
+                "-o",
+                "table",
+                "push",
+                local_script.to_str().unwrap(),
+                "caddy:/etc/webhook/hooks.json",
+                flag,
+                raw_mode,
+            ])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains(expected_mode));
+
+        let args_text = fs::read_to_string(&captured_args).unwrap();
+        assert!(
+            args_text.contains(&format!("--perms {expected_mode}")),
+            "expected --perms {expected_mode} in {args_text}"
+        );
+    }
+
+    // 6. push to QEMU VM invokes direct SSH with cat > ... && chmod ...
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &captured_args)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "push",
+            local_script.to_str().unwrap(),
+            "k3s-node1:/tmp/app.conf",
+            "-m",
+            "600",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"name\": \"k3s-node1\""));
+
+    let qemu_push_args = fs::read_to_string(&captured_args).unwrap();
+    assert!(qemu_push_args.contains("k3s-node1"));
+    assert!(qemu_push_args.contains("cat > /tmp/app.conf && chmod 0600 /tmp/app.conf"));
+
+    // 7. push failure propagates non-zero exit code
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_EXIT", "5")
+        .env("MOCK_SSH_STDERR", "pct push failed")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "push",
+            local_script.to_str().unwrap(),
+            "caddy:/tmp/fail.sh",
+        ])
+        .assert()
+        .failure()
+        .code(5);
+
+    // 8. pull binary bytes from LXC
+    let binary_payload = vec![0x00, 0x01, 0x7f, b'P', b'V', b'E', 0xff, 0xfe, b'\n'];
+    let source_bin = dir.path().join("remote_source.bin");
+    fs::write(&source_bin, &binary_payload).unwrap();
+    let pulled_file = dir.path().join("pulled.bin");
+
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_STDOUT_FILE", &source_bin)
+        .env("MOCK_SSH_CAPTURE_ARGS", &captured_args)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "pull",
+            "caddy:/etc/webhook/hooks.json",
+            pulled_file.to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"direction\": \"pull\""))
+        .stdout(predicate::str::contains("\"bytes\": 9"));
+
+    assert_eq!(fs::read(&pulled_file).unwrap(), binary_payload);
+    let pull_args = fs::read_to_string(&captured_args).unwrap();
+    assert!(
+        pull_args.contains("pct pull 101 /etc/webhook/hooks.json \"$tmp\" >&2 && cat \"$tmp\""),
+        "unexpected pull args: {pull_args}"
+    );
+
+    // 9. pull into existing directory resolves filename
+    let pull_dir = dir.path().join("out-dir");
+    fs::create_dir_all(&pull_dir).unwrap();
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_STDOUT_FILE", &source_bin)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "pull",
+            "caddy:/etc/webhook/hooks.json",
+            pull_dir.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read(pull_dir.join("hooks.json")).unwrap(),
+        binary_payload
+    );
+
+    // 10. pull from QEMU VM runs cat <remote>
+    let qemu_pulled = dir.path().join("qemu.out");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_STDOUT_FILE", &source_bin)
+        .env("MOCK_SSH_CAPTURE_ARGS", &captured_args)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "pull",
+            "k3s-node1:/etc/hosts",
+            qemu_pulled.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+    let qemu_pull_args = fs::read_to_string(&captured_args).unwrap();
+    assert!(qemu_pull_args.contains("k3s-node1"));
+    assert!(qemu_pull_args.contains("cat"));
+    assert!(qemu_pull_args.contains("/etc/hosts"));
+
+    // 11. pull failure does not create destination file
+    let failed_dest = dir.path().join("should-not-exist.bin");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_EXIT", "2")
+        .env("MOCK_SSH_STDERR", "no such file")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "pull",
+            "caddy:/missing",
+            failed_dest.to_str().unwrap(),
+        ])
+        .assert()
+        .failure()
+        .code(2);
+    assert!(!failed_dest.exists());
 }

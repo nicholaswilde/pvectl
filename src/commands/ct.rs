@@ -100,8 +100,13 @@ async fn run_create(args: CtCreateArgs, cfg: &ResolvedConfig, out: &mut dyn Writ
         PvectlError::InvalidInput("--vmid <ID> is required when creating a container".to_string())
     })?;
     let opts = SshOptions {
-        timeout_secs: cfg.timeout_secs.max(120),
+        timeout_secs: if cfg.timeout_secs == 0 {
+            0
+        } else {
+            cfg.timeout_secs.max(120)
+        },
         control_master: true,
+        inherit_stdin: false,
     };
 
     let mut full_pct = vec!["pct".to_string()];

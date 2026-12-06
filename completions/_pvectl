@@ -22,8 +22,8 @@ _pvectl() {
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -50,8 +50,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -68,16 +68,59 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--all[Execute across all discovered guests]' \
 '--running[Restrict fan-out targets to running guests]' \
+'--stream[Stream stdout/stderr directly to the terminal (single-target only)]' \
+'--stdin[Forward stdin to the remote command (single-target only)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
 '::target -- Guest hostname or VMID (omit when using --all or --match):_default' \
 '*::cmd -- Command and arguments to execute inside guest(s):_default' \
+&& ret=0
+;;
+(push)
+_arguments "${_arguments_options[@]}" : \
+'-m+[File mode in octal (defaults to local file permissions on Unix; e.g. 0755)]:OCTAL:_default' \
+'--mode=[File mode in octal (defaults to local file permissions on Unix; e.g. 0755)]:OCTAL:_default' \
+'--perms=[File mode in octal (defaults to local file permissions on Unix; e.g. 0755)]:OCTAL:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':local -- Local file path to upload:_files' \
+':remote -- Remote destination (<target>\:<remote_path>):_default' \
+&& ret=0
+;;
+(pull)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':remote -- Remote source (<target>\:<remote_path>):_default' \
+':local -- Local destination file or directory path:_files' \
 && ret=0
 ;;
 (ip)
@@ -89,8 +132,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--ipv6[Print IPv6 address instead of IPv4]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -108,8 +151,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -140,8 +183,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--dry-run[Print generated pct create / bootstrap commands without executing]' \
 '--bootstrap[Run idempotent post-create bootstrap (openssh-server, syncthing, purge cloud-init)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
@@ -160,8 +203,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -179,8 +222,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -198,8 +241,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -217,8 +260,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -236,8 +279,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -259,8 +302,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--full[Create a full independent copy instead of a linked clone]' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
@@ -279,8 +322,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-f[Confirm destructive guest removal (required safety guard)]' \
 '-y[Confirm destructive guest removal (required safety guard)]' \
 '--force[Confirm destructive guest removal (required safety guard)]' \
@@ -359,8 +402,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -384,8 +427,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -403,8 +446,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -422,8 +465,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -441,8 +484,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -460,8 +503,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -483,8 +526,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--full[Create a full independent copy instead of a linked clone]' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
@@ -503,8 +546,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-f[Confirm destructive guest removal (required safety guard)]' \
 '-y[Confirm destructive guest removal (required safety guard)]' \
 '--force[Confirm destructive guest removal (required safety guard)]' \
@@ -579,8 +622,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -604,8 +647,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -623,8 +666,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--vmstate[Include RAM state (QEMU VMs only)]' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
@@ -644,8 +687,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -664,8 +707,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -728,8 +771,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -747,8 +790,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--errors[Show only failed tasks (alias for --status error)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -766,8 +809,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--active[Show only active storage pools]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -783,8 +826,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait until TCP port 22 and Proxmox API port 8006 become reachable]' \
 '--check-only[Only check whether the node is already reachable without sending WoL]' \
 '--force[Send WoL packet even if node already appears reachable]' \
@@ -805,8 +848,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -822,8 +865,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--force[Overwrite existing .pvectl.toml]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -840,8 +883,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -863,8 +906,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--stdin[Read API token from standard input instead of interactive prompt]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -880,8 +923,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -898,8 +941,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -951,8 +994,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -968,8 +1011,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -986,8 +1029,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -1003,8 +1046,8 @@ _arguments "${_arguments_options[@]}" : \
 '-o+[Output format]:OUTPUT:(table json plain)' \
 '--output=[Output format]:OUTPUT:(table json plain)' \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
-'-t+[Request/operation timeout in seconds]:TIMEOUT:_default' \
-'--timeout=[Request/operation timeout in seconds]:TIMEOUT:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -1028,6 +1071,14 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (exec)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(push)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(pull)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1245,6 +1296,8 @@ _pvectl_commands() {
     local commands; commands=(
 'ls:List nodes, LXC containers, and QEMU VMs across configured nodes' \
 'exec:Execute a command on a single guest or fan out in parallel' \
+'push:Copy a local file into a guest (LXC via pct push, QEMU via SSH)' \
+'pull:Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)' \
 'ip:Resolve and print a guest'\''s primary IP address' \
 'ct:Create and manage LXC containers' \
 'vm:Manage QEMU virtual machines' \
@@ -1454,6 +1507,8 @@ _pvectl__subcmd__help_commands() {
     local commands; commands=(
 'ls:List nodes, LXC containers, and QEMU VMs across configured nodes' \
 'exec:Execute a command on a single guest or fan out in parallel' \
+'push:Copy a local file into a guest (LXC via pct push, QEMU via SSH)' \
+'pull:Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)' \
 'ip:Resolve and print a guest'\''s primary IP address' \
 'ct:Create and manage LXC containers' \
 'vm:Manage QEMU virtual machines' \
@@ -1596,6 +1651,16 @@ _pvectl__subcmd__help__subcmd__man_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help man commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__help__subcmd__pull_commands] )) ||
+_pvectl__subcmd__help__subcmd__pull_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help pull commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__push_commands] )) ||
+_pvectl__subcmd__help__subcmd__push_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help push commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__help__subcmd__snap_commands] )) ||
 _pvectl__subcmd__help__subcmd__snap_commands() {
     local commands; commands=(
@@ -1723,6 +1788,16 @@ _pvectl__subcmd__ls_commands() {
 _pvectl__subcmd__man_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl man commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__pull_commands] )) ||
+_pvectl__subcmd__pull_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl pull commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__push_commands] )) ||
+_pvectl__subcmd__push_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl push commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__snap_commands] )) ||
 _pvectl__subcmd__snap_commands() {

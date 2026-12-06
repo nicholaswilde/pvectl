@@ -452,11 +452,17 @@ async fn test_tasks_status_list_and_wait_polling() {
     assert!(matches!(fail_err, PvectlError::TaskFailed { .. }));
     assert_eq!(fail_err.exit_code(), 1);
 
+    let unbounded = client
+        .wait_for_task_with_interval("pve04", upid_ok, 0, Duration::from_millis(10))
+        .await
+        .unwrap();
+    assert!(unbounded.is_ok());
+
     let to_err = client
-        .wait_for_task_with_interval("pve04", upid_timeout, 0, Duration::from_millis(10))
+        .wait_for_task_with_interval("pve04", upid_timeout, 1, Duration::from_millis(10))
         .await
         .unwrap_err();
-    assert!(matches!(to_err, PvectlError::Timeout { secs: 0, .. }));
+    assert!(matches!(to_err, PvectlError::Timeout { secs: 1, .. }));
     assert_eq!(to_err.exit_code(), 1);
 
     let bad_upid = client

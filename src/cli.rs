@@ -31,7 +31,7 @@ pub struct Cli {
     #[arg(long, global = true, env = "PVECTL_CONCURRENCY")]
     pub concurrency: Option<usize>,
 
-    /// Request/operation timeout in seconds
+    /// Request/operation timeout in seconds (0 disables timeout)
     #[arg(short = 't', long, global = true, env = "PVECTL_TIMEOUT")]
     pub timeout: Option<u64>,
 
@@ -64,6 +64,12 @@ pub enum Commands {
 
     /// Execute a command on a single guest or fan out in parallel
     Exec(ExecArgs),
+
+    /// Copy a local file into a guest (LXC via pct push, QEMU via SSH)
+    Push(PushArgs),
+
+    /// Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)
+    Pull(PullArgs),
 
     /// Resolve and print a guest's primary IP address
     Ip(IpArgs),
@@ -156,9 +162,39 @@ pub struct ExecArgs {
     #[arg(long)]
     pub running: bool,
 
+    /// Stream stdout/stderr directly to the terminal (single-target only)
+    #[arg(long)]
+    pub stream: bool,
+
+    /// Forward stdin to the remote command (single-target only)
+    #[arg(long)]
+    pub stdin: bool,
+
     /// Command and arguments to execute inside guest(s)
     #[arg(last = true, required = true)]
     pub cmd: Vec<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct PushArgs {
+    /// Local file path to upload
+    pub local: PathBuf,
+
+    /// Remote destination (<target>:<remote_path>)
+    pub remote: String,
+
+    /// File mode in octal (defaults to local file permissions on Unix; e.g. 0755)
+    #[arg(short = 'm', long, visible_alias = "perms", value_name = "OCTAL")]
+    pub mode: Option<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct PullArgs {
+    /// Remote source (<target>:<remote_path>)
+    pub remote: String,
+
+    /// Local destination file or directory path
+    pub local: PathBuf,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -596,9 +632,52 @@ mod tests {
             Commands::Exec(args) => {
                 assert_eq!(args.target.as_deref(), Some("web01"));
                 assert!(!args.all);
+                assert!(!args.stream);
+                assert!(!args.stdin);
                 assert_eq!(args.cmd, vec!["uname", "-a"]);
             }
             _ => panic!("expected exec"),
+        }
+
+        let streamed = Cli::try_parse_from([
+            "pvectl", "exec", "web01", "--stream", "--", "apt", "upgrade", "-y",
+        ])
+        .unwrap();
+        match streamed.command {
+            Commands::Exec(args) => {
+                assert_eq!(args.target.as_deref(), Some("web01"));
+                assert!(args.stream);
+                assert_eq!(args.cmd, vec!["apt", "upgrade", "-y"]);
+            }
+            _ => panic!("expected exec"),
+        }
+
+        for argv in [
+            vec![
+                "pvectl",
+                "--timeout",
+                "0",
+                "exec",
+                "web01",
+                "--stream",
+                "--",
+                "cargo",
+                "build",
+            ],
+            vec![
+                "pvectl",
+                "exec",
+                "web01",
+                "--timeout",
+                "0",
+                "--",
+                "cargo",
+                "build",
+            ],
+        ] {
+            let parsed = Cli::try_parse_from(argv).unwrap();
+            assert_eq!(parsed.timeout, Some(0));
+            assert!(matches!(parsed.command, Commands::Exec(_)));
         }
 
         let fanout = Cli::try_parse_from([
@@ -621,6 +700,83 @@ mod tests {
                 assert_eq!(args.cmd, vec!["uptime"]);
             }
             _ => panic!("expected exec"),
+        }
+    }
+
+    #[test]
+    fn test_parse_exec_stdin_push_pull() {
+        let exec_stdin = Cli::try_parse_from([
+            "pvectl", "exec", "--stdin", "caddy", "--", "tee", "/etc/foo",
+        ])
+        .unwrap();
+        match exec_stdin.command {
+            Commands::Exec(args) => {
+                assert_eq!(args.target.as_deref(), Some("caddy"));
+                assert!(args.stdin);
+                assert!(!args.stream);
+                assert_eq!(args.cmd, vec!["tee", "/etc/foo"]);
+            }
+            _ => panic!("expected exec"),
+        }
+
+        let exec_both = Cli::try_parse_from([
+            "pvectl", "exec", "--stdin", "--stream", "caddy", "--", "cat",
+        ])
+        .unwrap();
+        match exec_both.command {
+            Commands::Exec(args) => {
+                assert!(args.stdin);
+                assert!(args.stream);
+                assert_eq!(args.cmd, vec!["cat"]);
+            }
+            _ => panic!("expected exec"),
+        }
+
+        let push_default = Cli::try_parse_from([
+            "pvectl",
+            "push",
+            "./update.sh",
+            "caddy:/usr/local/bin/update.sh",
+        ])
+        .unwrap();
+        match push_default.command {
+            Commands::Push(args) => {
+                assert_eq!(args.local, PathBuf::from("./update.sh"));
+                assert_eq!(args.remote, "caddy:/usr/local/bin/update.sh");
+                assert!(args.mode.is_none());
+            }
+            _ => panic!("expected push"),
+        }
+
+        for (flag, val) in [("-m", "755"), ("--mode", "0755"), ("--perms", "0644")] {
+            let push_mode = Cli::try_parse_from([
+                "pvectl",
+                "push",
+                "./update.sh",
+                "caddy:/usr/local/bin/update.sh",
+                flag,
+                val,
+            ])
+            .unwrap();
+            match push_mode.command {
+                Commands::Push(args) => assert_eq!(args.mode.as_deref(), Some(val)),
+                _ => panic!("expected push"),
+            }
+        }
+
+        let pull = Cli::try_parse_from([
+            "pvectl",
+            "pull",
+            "caddy:/etc/webhook/hooks.json",
+            "./hooks.json",
+        ])
+        .unwrap();
+        match pull.command {
+            Commands::Pull(args) => {
+                assert_eq!(args.remote, "caddy:/etc/webhook/hooks.json");
+                assert_eq!(args.local, PathBuf::from("./hooks.json"));
+            }
+            _ => panic!("expected pull"),
         }
     }
 

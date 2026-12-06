@@ -6,9 +6,9 @@ use std::time::Duration;
 use clap_complete::Shell;
 use pvectl::cli::{
     AuthArgs, AuthCommands, Cli, Commands, CtArgs, CtCommands, CtCreateArgs, ExecArgs,
-    GuestCloneArgs, GuestRmArgs, IpArgs, LogLevel, LogsArgs, LsArgs, ResourceTypeFilter, SnapArgs,
-    SnapCommands, StatusFilter, StorageArgs, TaskStatusFilter, TasksArgs, TemplatesArgs, VmArgs,
-    VmCommands, WakeArgs,
+    GuestCloneArgs, GuestRmArgs, IpArgs, LogLevel, LogsArgs, LsArgs, PullArgs, PushArgs,
+    ResourceTypeFilter, SnapArgs, SnapCommands, StatusFilter, StorageArgs, TaskStatusFilter,
+    TasksArgs, TemplatesArgs, VmArgs, VmCommands, WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, resolve_config_layers, resolve_node_token,
@@ -219,10 +219,6 @@ async fn test_wol_and_ssh_helpers() {
     drop(listener);
     assert!(!check_tcp_port("127.0.0.1", port, Duration::from_millis(100)).await);
 
-    let err = wait_for_node_ready("127.0.0.1", 0).await.unwrap_err();
-    assert!(matches!(err, PvectlError::Timeout { .. }));
-
-    // Loop branch with 1-second timeout against closed port
     let err_loop = wait_for_node_ready("127.0.0.1", 1).await.unwrap_err();
     assert!(matches!(err_loop, PvectlError::Timeout { .. }));
 
@@ -337,16 +333,17 @@ fn test_config_layers_validation_and_tokens() {
         vec![]
     )
     .is_err());
-    assert!(resolve_config_layers(
+    let zero_timeout_cfg = resolve_config_layers(
         None,
         None,
         &CliOverrides {
             timeout_secs: Some(0),
             ..Default::default()
         },
-        vec![]
+        vec![],
     )
-    .is_err());
+    .unwrap();
+    assert_eq!(zero_timeout_cfg.timeout_secs, 0);
 
     assert_eq!(
         normalize_api_token("root@pam!id=sec").unwrap(),
@@ -1243,32 +1240,107 @@ async fn test_run_ct_exec_and_wake() {
     }
 
     // exec validation errors
-    for args in [
-        ExecArgs {
-            target: None,
-            all: false,
-            match_glob: None,
-            running: false,
-            cmd: vec!["uptime".into()],
-        },
-        ExecArgs {
-            target: None,
-            all: false,
-            match_glob: Some("[bad".into()),
-            running: false,
-            cmd: vec!["uptime".into()],
-        },
-        ExecArgs {
-            target: None,
-            all: false,
-            match_glob: Some("no-match-*".into()),
-            running: true,
-            cmd: vec!["uptime".into()],
-        },
+    for (args, fmt) in [
+        (
+            ExecArgs {
+                target: None,
+                all: false,
+                match_glob: None,
+                running: false,
+                stream: false,
+                stdin: false,
+                cmd: vec!["uptime".into()],
+            },
+            None,
+        ),
+        (
+            ExecArgs {
+                target: None,
+                all: false,
+                match_glob: Some("[bad".into()),
+                running: false,
+                stream: false,
+                stdin: false,
+                cmd: vec!["uptime".into()],
+            },
+            None,
+        ),
+        (
+            ExecArgs {
+                target: None,
+                all: false,
+                match_glob: Some("no-match-*".into()),
+                running: true,
+                stream: false,
+                stdin: false,
+                cmd: vec!["uptime".into()],
+            },
+            None,
+        ),
+        (
+            ExecArgs {
+                target: None,
+                all: true,
+                match_glob: None,
+                running: false,
+                stream: true,
+                stdin: false,
+                cmd: vec!["uptime".into()],
+            },
+            None,
+        ),
+        (
+            ExecArgs {
+                target: None,
+                all: false,
+                match_glob: Some("k3s-*".into()),
+                running: false,
+                stream: true,
+                stdin: false,
+                cmd: vec!["uptime".into()],
+            },
+            None,
+        ),
+        (
+            ExecArgs {
+                target: None,
+                all: true,
+                match_glob: None,
+                running: false,
+                stream: false,
+                stdin: true,
+                cmd: vec!["cat".into()],
+            },
+            None,
+        ),
+        (
+            ExecArgs {
+                target: None,
+                all: false,
+                match_glob: Some("k3s-*".into()),
+                running: false,
+                stream: false,
+                stdin: true,
+                cmd: vec!["cat".into()],
+            },
+            None,
+        ),
+        (
+            ExecArgs {
+                target: Some("201".into()),
+                all: false,
+                match_glob: None,
+                running: false,
+                stream: true,
+                stdin: false,
+                cmd: vec!["uptime".into()],
+            },
+            Some(OutputFormat::Json),
+        ),
     ] {
         let mut out = Vec::new();
         assert!(pvectl::run(
-            sample_cli(Commands::Exec(args), cfg_path.clone(), None, None),
+            sample_cli(Commands::Exec(args), cfg_path.clone(), fmt, None),
             &mut out
         )
         .await
@@ -1285,6 +1357,8 @@ async fn test_run_ct_exec_and_wake() {
                     all: false,
                     match_glob: None,
                     running: false,
+                    stream: false,
+                    stdin: false,
                     cmd: vec!["uname".into(), "-a".into()],
                 }),
                 cfg_path.clone(),
@@ -1298,6 +1372,28 @@ async fn test_run_ct_exec_and_wake() {
         assert!(String::from_utf8(out).unwrap().contains("Linux k3s-node1"));
     }
 
+    // exec QEMU single target with --stream and --timeout 0
+    {
+        let mut out = Vec::new();
+        let mut cli = sample_cli(
+            Commands::Exec(ExecArgs {
+                target: Some("201".into()),
+                all: false,
+                match_glob: None,
+                running: false,
+                stream: true,
+                stdin: false,
+                cmd: vec!["uname".into(), "-a".into()],
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            None,
+        );
+        cli.timeout = Some(0);
+        pvectl::run(cli, &mut out).await.unwrap();
+        assert!(String::from_utf8(out).unwrap().contains("Linux k3s-node1"));
+    }
+
     for fmt in [OutputFormat::Json, OutputFormat::Plain, OutputFormat::Table] {
         let mut out = Vec::new();
         pvectl::run(
@@ -1307,6 +1403,8 @@ async fn test_run_ct_exec_and_wake() {
                     all: false,
                     match_glob: Some("k3s-*".into()),
                     running: true,
+                    stream: false,
+                    stdin: false,
                     cmd: vec!["uname".into(), "-a".into()],
                 }),
                 cfg_path.clone(),
@@ -1362,9 +1460,11 @@ async fn test_run_ct_exec_and_wake() {
                 all: false,
                 match_glob: None,
                 running: false,
+                stream: false,
+                stdin: false,
                 cmd: vec!["false".into()],
             }),
-            err_cfg_path,
+            err_cfg_path.clone(),
             Some(OutputFormat::Table),
             None,
         ),
@@ -1373,6 +1473,92 @@ async fn test_run_ct_exec_and_wake() {
     .await
     .unwrap_err();
     assert_eq!(exec_err.exit_code(), 7);
+
+    let mut out = Vec::new();
+    let stream_exec_err = pvectl::run(
+        sample_cli(
+            Commands::Exec(ExecArgs {
+                target: Some("201".into()),
+                all: false,
+                match_glob: None,
+                running: false,
+                stream: true,
+                stdin: false,
+                cmd: vec!["false".into()],
+            }),
+            err_cfg_path.clone(),
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(stream_exec_err.exit_code(), 7);
+
+    // push / pull validation errors
+    let sample_file = dir.path().join("sample.txt");
+    fs::write(&sample_file, "hello\n").unwrap();
+    for bad_push in [
+        PushArgs {
+            local: sample_file.clone(),
+            remote: "no-colon".into(),
+            mode: None,
+        },
+        PushArgs {
+            local: sample_file.clone(),
+            remote: "caddy:".into(),
+            mode: None,
+        },
+        PushArgs {
+            local: dir.path().join("does-not-exist.txt"),
+            remote: "caddy:/tmp/x".into(),
+            mode: None,
+        },
+        PushArgs {
+            local: dir.path().to_path_buf(),
+            remote: "caddy:/tmp/x".into(),
+            mode: None,
+        },
+        PushArgs {
+            local: sample_file,
+            remote: "caddy:/tmp/x".into(),
+            mode: Some("999".into()),
+        },
+    ] {
+        let mut out = Vec::new();
+        assert!(matches!(
+            pvectl::run(
+                sample_cli(Commands::Push(bad_push), err_cfg_path.clone(), None, None),
+                &mut out,
+            )
+            .await
+            .unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
+    }
+
+    for bad_pull in [
+        PullArgs {
+            remote: "missing-colon".into(),
+            local: dir.path().join("out.txt"),
+        },
+        PullArgs {
+            remote: "caddy:/etc/dir/".into(),
+            local: dir.path().join("out.txt"),
+        },
+    ] {
+        let mut out = Vec::new();
+        assert!(matches!(
+            pvectl::run(
+                sample_cli(Commands::Pull(bad_pull), err_cfg_path.clone(), None, None),
+                &mut out,
+            )
+            .await
+            .unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
+    }
 
     // wake tests: missing node, invalid url, check-only (Table & Json), direct UDP, missing mac, --wait timeout
     let mut out = Vec::new();
@@ -1476,8 +1662,8 @@ async fn test_run_ct_exec_and_wake() {
         PvectlError::InvalidUrl { .. }
     ));
 
-    let mut zero_to = wake_cfg;
-    zero_to.timeout_secs = 0;
+    let mut short_to = wake_cfg;
+    short_to.timeout_secs = 1;
     let mut out = Vec::new();
     assert!(matches!(
         pvectl::commands::wake::run(
@@ -1488,12 +1674,12 @@ async fn test_run_ct_exec_and_wake() {
                 check_only: false,
                 force: false,
             },
-            &zero_to,
+            &short_to,
             &mut out,
         )
         .await
         .unwrap_err(),
-        PvectlError::Timeout { .. }
+        PvectlError::Timeout { secs: 1, .. }
     ));
 }
 

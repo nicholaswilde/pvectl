@@ -11,9 +11,10 @@ use crate::cli::ExecArgs;
 use crate::config::{NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::style_prefix;
+use crate::pve::client::ProxmoxClient;
 use crate::pve::models::{GuestInfo, GuestKind};
 use crate::pve::{resolve_target, MultiNodeCoordinator};
-use crate::ssh::{run_pct_exec, run_ssh, SshOptions};
+use crate::ssh::{run_pct_exec, run_pct_exec_stream, run_ssh, run_ssh_stream, SshOptions};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ExecResult {
@@ -32,6 +33,23 @@ pub async fn run(args: ExecArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
         ));
     }
 
+    let is_fanout = args.all || args.match_glob.is_some();
+    if args.stream && is_fanout {
+        return Err(PvectlError::InvalidInput(
+            "--stream cannot be used with --all or --match".to_string(),
+        ));
+    }
+    if args.stdin && is_fanout {
+        return Err(PvectlError::InvalidInput(
+            "--stdin cannot be used with --all or --match".to_string(),
+        ));
+    }
+    if args.stream && cfg.output == OutputFormat::Json {
+        return Err(PvectlError::InvalidInput(
+            "--stream cannot be used with --output json".to_string(),
+        ));
+    }
+
     let coord = MultiNodeCoordinator::from_config(cfg);
     let node_filter = cfg.default_node.as_deref();
     let (all_guests, warnings) = coord.list_guests(cfg, node_filter).await?;
@@ -39,7 +57,6 @@ pub async fn run(args: ExecArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
         eprintln!("warning: {warn}");
     }
 
-    let is_fanout = args.all || args.match_glob.is_some();
     let targets: Vec<GuestInfo> = if is_fanout {
         let matcher = args
             .match_glob
@@ -76,10 +93,40 @@ pub async fn run(args: ExecArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
         });
     }
 
-    let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
-    let cmd = args.cmd.clone();
     let timeout_secs = cfg.timeout_secs;
     let global_insecure = cfg.insecure;
+
+    if args.stream {
+        let guest = &targets[0];
+        let node_cfg = cfg
+            .nodes
+            .iter()
+            .find(|n| n.name == guest.node)
+            .ok_or_else(|| PvectlError::NotFound {
+                target: guest.node.clone(),
+            })?;
+        let exit_code = exec_on_guest_stream(
+            guest,
+            node_cfg,
+            &args.cmd,
+            timeout_secs,
+            global_insecure,
+            args.stdin,
+            out,
+        )
+        .await?;
+        if exit_code != 0 {
+            return Err(PvectlError::ExecFailed {
+                exit_code,
+                message: format!("{}/{} exited with {}", guest.node, guest.name, exit_code),
+            });
+        }
+        return Ok(());
+    }
+
+    let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
+    let cmd = args.cmd.clone();
+    let inherit_stdin = args.stdin;
 
     let futures = targets.into_iter().map(|guest| {
         let sem = Arc::clone(&sem);
@@ -93,7 +140,15 @@ pub async fn run(args: ExecArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
             let node_cfg = node_cfg.ok_or_else(|| PvectlError::NotFound {
                 target: guest.node.clone(),
             })?;
-            exec_on_guest(&guest, &node_cfg, &cmd, timeout_secs, global_insecure).await
+            exec_on_guest(
+                &guest,
+                &node_cfg,
+                &cmd,
+                timeout_secs,
+                global_insecure,
+                inherit_stdin,
+            )
+            .await
         }
     });
 
@@ -127,16 +182,114 @@ pub async fn run(args: ExecArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
     Ok(())
 }
 
+fn single_node_client(
+    node_cfg: &NodeConfig,
+    timeout_secs: u64,
+    global_insecure: bool,
+) -> Result<ProxmoxClient> {
+    let coord_cfg = crate::config::ResolvedConfig {
+        output: OutputFormat::Json,
+        concurrency: 1,
+        timeout_secs,
+        insecure: global_insecure,
+        default_node: None,
+        lxc_defaults: Default::default(),
+        nodes: vec![node_cfg.clone()],
+        loaded_paths: vec![],
+    };
+    let coord = MultiNodeCoordinator::from_config(&coord_cfg);
+    coord.client_for_node(node_cfg)
+}
+
+async fn poll_qemu_agent_exec(
+    client: &ProxmoxClient,
+    guest: &GuestInfo,
+    pid: i64,
+    timeout_secs: u64,
+) -> Result<ExecResult> {
+    let deadline = (timeout_secs > 0).then(|| Instant::now() + Duration::from_secs(timeout_secs));
+    loop {
+        let status = client
+            .agent_exec_status(&guest.node, guest.vmid, pid)
+            .await?;
+        if status.exited != 0 {
+            return Ok(ExecResult {
+                node: guest.node.clone(),
+                vmid: guest.vmid,
+                name: guest.name.clone(),
+                exit_code: status.exitcode.unwrap_or(0),
+                stdout: status.out_data.unwrap_or_default(),
+                stderr: status.err_data.unwrap_or_default(),
+            });
+        }
+        if deadline.is_some_and(|d| Instant::now() >= d) {
+            return Err(PvectlError::Timeout {
+                secs: timeout_secs,
+                context: format!(
+                    "waiting for qemu-guest-agent exec on {}/{}",
+                    guest.node, guest.vmid
+                ),
+            });
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+async fn exec_on_guest_stream(
+    guest: &GuestInfo,
+    node_cfg: &NodeConfig,
+    cmd: &[String],
+    timeout_secs: u64,
+    global_insecure: bool,
+    inherit_stdin: bool,
+    out: &mut dyn Write,
+) -> Result<i32> {
+    let ssh_opts = SshOptions {
+        timeout_secs,
+        control_master: true,
+        inherit_stdin,
+    };
+
+    match guest.kind {
+        GuestKind::Lxc => {
+            run_pct_exec_stream(node_cfg.effective_ssh_host(), guest.vmid, cmd, &ssh_opts).await
+        }
+        GuestKind::Qemu => {
+            if inherit_stdin {
+                return run_ssh_stream(&guest.name, cmd, &ssh_opts).await;
+            }
+            let client = single_node_client(node_cfg, timeout_secs, global_insecure)?;
+            match client.agent_exec(&guest.node, guest.vmid, cmd).await {
+                Ok(started) => {
+                    let result =
+                        poll_qemu_agent_exec(&client, guest, started.pid, timeout_secs).await?;
+                    write!(out, "{}", result.stdout)?;
+                    if !result.stderr.is_empty() {
+                        eprint!("{}", result.stderr);
+                    }
+                    Ok(result.exit_code)
+                }
+                Err(_) => {
+                    // Fallback to SSH directly to guest hostname when QEMU guest-agent is unavailable.
+                    run_ssh_stream(&guest.name, cmd, &ssh_opts).await
+                }
+            }
+        }
+    }
+}
+
 async fn exec_on_guest(
     guest: &GuestInfo,
     node_cfg: &NodeConfig,
     cmd: &[String],
     timeout_secs: u64,
     global_insecure: bool,
+    inherit_stdin: bool,
 ) -> Result<ExecResult> {
     let ssh_opts = SshOptions {
         timeout_secs,
         control_master: true,
+        inherit_stdin,
     };
 
     match guest.kind {
@@ -153,47 +306,22 @@ async fn exec_on_guest(
             })
         }
         GuestKind::Qemu => {
-            let coord_cfg = crate::config::ResolvedConfig {
-                output: OutputFormat::Json,
-                concurrency: 1,
-                timeout_secs,
-                insecure: global_insecure,
-                default_node: None,
-                lxc_defaults: Default::default(),
-                nodes: vec![node_cfg.clone()],
-                loaded_paths: vec![],
-            };
-            let coord = MultiNodeCoordinator::from_config(&coord_cfg);
-            let client = coord.client_for_node(node_cfg)?;
+            if inherit_stdin {
+                let output = run_ssh(&guest.name, cmd, &ssh_opts).await?;
+                return Ok(ExecResult {
+                    node: guest.node.clone(),
+                    vmid: guest.vmid,
+                    name: guest.name.clone(),
+                    exit_code: output.exit_code,
+                    stdout: output.stdout,
+                    stderr: output.stderr,
+                });
+            }
+            let client = single_node_client(node_cfg, timeout_secs, global_insecure)?;
 
             match client.agent_exec(&guest.node, guest.vmid, cmd).await {
                 Ok(started) => {
-                    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-                    loop {
-                        let status = client
-                            .agent_exec_status(&guest.node, guest.vmid, started.pid)
-                            .await?;
-                        if status.exited != 0 {
-                            return Ok(ExecResult {
-                                node: guest.node.clone(),
-                                vmid: guest.vmid,
-                                name: guest.name.clone(),
-                                exit_code: status.exitcode.unwrap_or(0),
-                                stdout: status.out_data.unwrap_or_default(),
-                                stderr: status.err_data.unwrap_or_default(),
-                            });
-                        }
-                        if Instant::now() >= deadline {
-                            return Err(PvectlError::Timeout {
-                                secs: timeout_secs,
-                                context: format!(
-                                    "waiting for qemu-guest-agent exec on {}/{}",
-                                    guest.node, guest.vmid
-                                ),
-                            });
-                        }
-                        tokio::time::sleep(Duration::from_millis(200)).await;
-                    }
+                    poll_qemu_agent_exec(&client, guest, started.pid, timeout_secs).await
                 }
                 Err(_) => {
                     // Fallback to SSH directly to guest hostname when QEMU guest-agent is unavailable.

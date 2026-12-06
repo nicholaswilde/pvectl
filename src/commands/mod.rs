@@ -11,6 +11,7 @@ pub mod snap;
 pub mod storage;
 pub mod tasks;
 pub mod templates;
+pub mod transfer;
 pub mod update;
 pub mod vm;
 pub mod wake;

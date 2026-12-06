@@ -66,10 +66,13 @@ impl ProxmoxClient {
             reason: e.to_string(),
         })?;
 
-        let client = Client::builder()
+        let mut builder = Client::builder()
             .danger_accept_invalid_certs(insecure)
-            .cookie_store(true)
-            .timeout(Duration::from_secs(timeout_secs))
+            .cookie_store(true);
+        if timeout_secs > 0 {
+            builder = builder.timeout(Duration::from_secs(timeout_secs));
+        }
+        let client = builder
             .build()
             .map_err(|e| PvectlError::Config(format!("failed building HTTP client: {e}")))?;
 
@@ -560,7 +563,8 @@ impl ProxmoxClient {
         timeout_secs: u64,
         poll_interval: Duration,
     ) -> Result<TaskStatus> {
-        let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+        let deadline =
+            (timeout_secs > 0).then(|| Instant::now() + Duration::from_secs(timeout_secs));
         loop {
             let status = self.get_task_status(node, upid).await?;
             if status.is_stopped() {
@@ -574,14 +578,20 @@ impl ProxmoxClient {
                     exitstatus,
                 });
             }
-            let now = Instant::now();
-            if now >= deadline {
-                return Err(PvectlError::Timeout {
-                    secs: timeout_secs,
-                    context: format!("waiting for task '{upid}' on node '{node}'"),
-                });
-            }
-            tokio::time::sleep(poll_interval.min(deadline.saturating_duration_since(now))).await;
+            let sleep_for = match deadline {
+                Some(d) => {
+                    let now = Instant::now();
+                    if now >= d {
+                        return Err(PvectlError::Timeout {
+                            secs: timeout_secs,
+                            context: format!("waiting for task '{upid}' on node '{node}'"),
+                        });
+                    }
+                    poll_interval.min(d.saturating_duration_since(now))
+                }
+                None => poll_interval,
+            };
+            tokio::time::sleep(sleep_for).await;
         }
     }
 
