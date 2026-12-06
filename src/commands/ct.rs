@@ -1841,14 +1841,18 @@ mod tests {
 
     #[tokio::test]
     async fn test_resolve_password_cmd() {
-        let pw = resolve_password_cmd("printf 'topsecret\\nsecondline\\n'")
-            .await
-            .unwrap();
+        #[cfg(unix)]
+        let (ok_cmd, empty_cmd, fail_cmd) =
+            ("printf 'topsecret\\nsecondline\\n'", "printf ''", "exit 2");
+        #[cfg(windows)]
+        let (ok_cmd, empty_cmd, fail_cmd) = ("echo topsecret& echo secondline", "rem", "exit /b 2");
+
+        let pw = resolve_password_cmd(ok_cmd).await.unwrap();
         assert_eq!(pw, "topsecret");
 
         assert!(resolve_password_cmd("   ").await.is_err());
-        assert!(resolve_password_cmd("printf ''").await.is_err());
-        assert!(resolve_password_cmd("exit 2").await.is_err());
+        assert!(resolve_password_cmd(empty_cmd).await.is_err());
+        assert!(resolve_password_cmd(fail_cmd).await.is_err());
     }
 
     #[tokio::test]

@@ -1977,6 +1977,7 @@ async fn cli_logs_default_since_and_tail_first() {
         .stdout(predicate::str::contains("tail from all"));
 }
 
+#[cfg(unix)]
 fn install_stateful_ct_mock_ssh(dir: &Path) -> std::ffi::OsString {
     use std::os::unix::fs::PermissionsExt;
 
@@ -2023,6 +2024,7 @@ exit 0
     std::env::join_paths(joined).unwrap()
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn cli_ct_create_parity() {
     if !can_execute_binary() {
