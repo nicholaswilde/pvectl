@@ -80,6 +80,9 @@ pub enum Commands {
     /// Manage QEMU virtual machines
     Vm(VmArgs),
 
+    /// Manage and run commands on Proxmox host nodes
+    Node(NodeArgs),
+
     /// Manage guest snapshots
     Snap(SnapArgs),
 
@@ -255,6 +258,13 @@ pub enum CtCommands {
         /// Container hostname or VMID
         target: String,
     },
+    /// Inspect LXC container configuration
+    Config {
+        /// Container hostname or VMID
+        target: String,
+    },
+    /// Update LXC container configuration keys (key=value...)
+    Set(GuestSetArgs),
     /// Clone an LXC container or template
     Clone(GuestCloneArgs),
     /// Destroy (remove) an LXC container (requires --force/--yes)
@@ -308,11 +318,59 @@ pub enum VmCommands {
         /// VM hostname or VMID
         target: String,
     },
+    /// Inspect QEMU VM configuration
+    Config {
+        /// VM hostname or VMID
+        target: String,
+    },
+    /// Update QEMU VM configuration keys (key=value...)
+    Set(GuestSetArgs),
     /// Clone a QEMU VM or template
     Clone(GuestCloneArgs),
     /// Destroy (remove) a QEMU VM (requires --force/--yes)
     #[command(alias = "delete", alias = "destroy")]
     Rm(GuestRmArgs),
+}
+
+/// Arguments for updating LXC container or QEMU VM configuration keys.
+#[derive(Args, Debug, Clone)]
+pub struct GuestSetArgs {
+    /// Guest hostname or VMID
+    pub target: String,
+
+    /// Configuration key=value pairs (e.g. usb0=host=0bc2:ab31, memory=4096)
+    #[arg(required = true, value_name = "KEY=VALUE")]
+    pub pairs: Vec<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct NodeArgs {
+    #[command(subcommand)]
+    pub command: NodeCommands,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum NodeCommands {
+    /// Execute a command directly on a Proxmox host node over SSH
+    Exec(NodeExecArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct NodeExecArgs {
+    /// Configured Proxmox node name
+    pub node: String,
+
+    /// Stream stdout/stderr directly to the terminal
+    #[arg(long)]
+    pub stream: bool,
+
+    /// Forward stdin to the remote command
+    #[arg(long)]
+    pub stdin: bool,
+
+    /// Command and arguments to execute on the Proxmox host
+    #[arg(last = true, required = true)]
+    pub cmd: Vec<String>,
 }
 
 /// Arguments for cloning an LXC container or QEMU VM.
@@ -1328,5 +1386,90 @@ mod tests {
             }) => assert_eq!(a.nameserver.as_deref(), Some("1.1.1.1")),
             _ => panic!("expected ct create with --dns"),
         }
+    }
+
+    #[test]
+    fn test_parse_guest_config_set_and_node_exec() {
+        let vm_cfg = Cli::try_parse_from(["pvectl", "vm", "config", "100", "-o", "json"]).unwrap();
+        assert_eq!(vm_cfg.output, Some(OutputFormat::Json));
+        match vm_cfg.command {
+            Commands::Vm(VmArgs {
+                command: VmCommands::Config { target },
+            }) => assert_eq!(target, "100"),
+            _ => panic!("expected vm config"),
+        }
+
+        let ct_cfg = Cli::try_parse_from(["pvectl", "ct", "config", "caddy"]).unwrap();
+        match ct_cfg.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Config { target },
+            }) => assert_eq!(target, "caddy"),
+            _ => panic!("expected ct config"),
+        }
+
+        let vm_set = Cli::try_parse_from([
+            "pvectl",
+            "vm",
+            "set",
+            "100",
+            "usb0=host=0bc2:ab31",
+            "memory=4096",
+        ])
+        .unwrap();
+        match vm_set.command {
+            Commands::Vm(VmArgs {
+                command: VmCommands::Set(a),
+            }) => {
+                assert_eq!(a.target, "100");
+                assert_eq!(a.pairs, vec!["usb0=host=0bc2:ab31", "memory=4096"]);
+            }
+            _ => panic!("expected vm set"),
+        }
+
+        let ct_set =
+            Cli::try_parse_from(["pvectl", "ct", "set", "101", "memory=2048", "cores=2"]).unwrap();
+        match ct_set.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Set(a),
+            }) => {
+                assert_eq!(a.target, "101");
+                assert_eq!(a.pairs, vec!["memory=2048", "cores=2"]);
+            }
+            _ => panic!("expected ct set"),
+        }
+
+        assert!(Cli::try_parse_from(["pvectl", "vm", "set", "100"]).is_err());
+
+        let node_exec =
+            Cli::try_parse_from(["pvectl", "node", "exec", "pve01", "--", "lsusb"]).unwrap();
+        match node_exec.command {
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Exec(a),
+            }) => {
+                assert_eq!(a.node, "pve01");
+                assert!(!a.stream);
+                assert!(!a.stdin);
+                assert_eq!(a.cmd, vec!["lsusb"]);
+            }
+            _ => panic!("expected node exec"),
+        }
+
+        let node_exec_flags = Cli::try_parse_from([
+            "pvectl", "node", "exec", "pve01", "--stream", "--stdin", "--", "dmesg", "-w",
+        ])
+        .unwrap();
+        match node_exec_flags.command {
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Exec(a),
+            }) => {
+                assert_eq!(a.node, "pve01");
+                assert!(a.stream);
+                assert!(a.stdin);
+                assert_eq!(a.cmd, vec!["dmesg", "-w"]);
+            }
+            _ => panic!("expected node exec with flags"),
+        }
+
+        assert!(Cli::try_parse_from(["pvectl", "node", "exec", "pve01"]).is_err());
     }
 }

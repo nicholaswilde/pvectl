@@ -31,6 +31,7 @@ pub async fn run(cli: Cli, out: &mut dyn Write) -> Result<()> {
                 Commands::Ip(args) => commands::ip::run(args, &cfg, out).await,
                 Commands::Ct(args) => commands::ct::run(args, &cfg, out).await,
                 Commands::Vm(args) => commands::vm::run(args, &cfg, out).await,
+                Commands::Node(args) => commands::node::run(args, &cfg, out).await,
                 Commands::Snap(args) => commands::snap::run(args, &cfg, out).await,
                 Commands::Logs(args) => commands::logs::run(args, &cfg, out).await,
                 Commands::Tasks(args) => commands::tasks::run(args, &cfg, out).await,

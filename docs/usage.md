@@ -24,8 +24,9 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | `push` | Copy a local file into a guest (`--mode`/`--perms` octal permissions) | `pvectl push ./update.sh caddy:/usr/local/bin/update.sh` |
 | `pull` | Copy a file from a guest to the local machine | `pvectl pull caddy:/etc/webhook/hooks.json ./hooks.json` |
 | `ip` | Resolve primary IPv4/IPv6 address | `pvectl ip caddy --ipv6` |
-| `ct` | Create, clone, destroy, and manage LXC containers (`create`, `clone`, `rm`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`; `ct create` supports auto-VMID, arch-aware template resolution, `--nameserver`/`--ip`/`--gw`/`--pin-dhcp`, `--password-cmd`/`--ssh-public-keys`, `--packages`, `--bootstrap`, `--no-rollback`) | `pvectl -n pve04 ct create web01 --pin-dhcp --bootstrap` |
-| `vm` | Clone, destroy, and manage QEMU virtual machines (`clone`, `rm`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`) | `pvectl vm shutdown k3s-node1 --wait` |
+| `ct` | Create, clone, destroy, configure, and manage LXC containers (`create`, `clone`, `rm`, `config`, `set`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`; `ct create` supports auto-VMID, arch-aware template resolution, `--nameserver`/`--ip`/`--gw`/`--pin-dhcp`, `--password-cmd`/`--ssh-public-keys`, `--packages`, `--bootstrap`, `--no-rollback`) | `pvectl -n pve04 ct create web01 --pin-dhcp --bootstrap` |
+| `vm` | Clone, destroy, configure, and manage QEMU virtual machines (`clone`, `rm`, `config`, `set`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`) | `pvectl vm shutdown k3s-node1 --wait` |
+| `node` | Execute host-level commands on a configured Proxmox node over SSH (`exec`, `--stream`, `--stdin`) | `pvectl node exec pve01 -- lsusb` |
 | `snap` | List, create, rollback, delete snapshots (`--wait` on mutating ops) | `pvectl snap create 101 pre-upgrade --wait` |
 | `logs` | View and filter node syslog entries (defaults to `--since 1h`; pass `--since all` for full history) | `pvectl logs --since 1h --level warn --service pvedaemon` |
 | `tasks` | List recent, running, or failed node tasks | `pvectl tasks --errors --limit 25` |

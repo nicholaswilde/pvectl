@@ -7,6 +7,7 @@ pub mod init;
 pub mod ip;
 pub mod logs;
 pub mod ls;
+pub mod node;
 pub mod snap;
 pub mod storage;
 pub mod tasks;

@@ -1,7 +1,10 @@
 use std::io::Write;
 
 use crate::cli::{VmArgs, VmCommands};
-use crate::commands::ct::{run_guest_clone, run_guest_power, run_guest_rm, run_guest_status};
+use crate::commands::ct::{
+    run_guest_clone, run_guest_config, run_guest_power, run_guest_rm, run_guest_set,
+    run_guest_status,
+};
 use crate::config::ResolvedConfig;
 use crate::error::Result;
 use crate::pve::models::GuestKind;
@@ -22,6 +25,8 @@ pub async fn run(args: VmArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
             run_guest_power(&target, GuestKind::Qemu, "reboot", wait, cfg, out).await
         }
         VmCommands::Status { target } => run_guest_status(&target, GuestKind::Qemu, cfg, out).await,
+        VmCommands::Config { target } => run_guest_config(&target, GuestKind::Qemu, cfg, out).await,
+        VmCommands::Set(set_args) => run_guest_set(set_args, GuestKind::Qemu, cfg, out).await,
         VmCommands::Clone(clone_args) => {
             run_guest_clone(clone_args, GuestKind::Qemu, cfg, out).await
         }

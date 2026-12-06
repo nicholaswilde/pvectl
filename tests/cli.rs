@@ -2182,3 +2182,296 @@ async fn cli_ct_create_parity() {
     let no_rb_log = fs::read_to_string(&log_no_rb).unwrap();
     assert!(!no_rb_log.contains("pct destroy"));
 }
+
+#[tokio::test]
+async fn cli_wiremock_vm_ct_config_and_set() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "name": "k3s-node1",
+                "memory": 4096,
+                "usb0": "host=0bc2:ab31"
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "hostname": "caddy",
+                "memory": 512
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/config"))
+        .and(body_json(json!({ "usb0": "host=0bc2:ab31" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .and(body_json(json!({ "memory": "2048" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = write_mock_config(dir.path(), &server.uri());
+
+    // pvectl vm config 201 -o json
+    let out = pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "vm",
+            "config",
+            "201",
+            "-o",
+            "json",
+        ])
+        .assert()
+        .success();
+    let parsed: serde_json::Value = serde_json::from_slice(&out.get_output().stdout).unwrap();
+    assert_eq!(parsed["name"], "k3s-node1");
+    assert_eq!(parsed["usb0"], "host=0bc2:ab31");
+
+    // pvectl vm config 201 -o plain
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "vm",
+            "config",
+            "201",
+            "-o",
+            "plain",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("usb0\thost=0bc2:ab31"));
+
+    // pvectl ct config 101 -o table
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "ct",
+            "config",
+            "101",
+            "-o",
+            "table",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("hostname"))
+        .stdout(predicate::str::contains("caddy"));
+
+    // pvectl vm set 201 usb0=host=0bc2:ab31
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "vm",
+            "set",
+            "201",
+            "usb0=host=0bc2:ab31",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"usb0\": \"host=0bc2:ab31\""));
+
+    // pvectl ct set 101 memory=2048
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "ct",
+            "set",
+            "101",
+            "memory=2048",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"memory\": \"2048\""));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_mock_ssh_node_exec() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let dir = tempdir().unwrap();
+    let cfg = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg,
+        r#"[defaults]
+output = "table"
+concurrency = 4
+timeout_secs = 10
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "https://192.0.2.10:8006"
+ssh_host = "root@pve01.lan"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+"#,
+    )
+    .unwrap();
+
+    let mock_path = install_mock_ssh(dir.path());
+    let args_file = dir.path().join("ssh_args.txt");
+
+    // 1. Success in table/plain mode using custom ssh_host
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_CAPTURE_ARGS", &args_file)
+        .env(
+            "MOCK_SSH_STDOUT",
+            "Bus 002 Device 003: ID 0bc2:ab31 Seagate RSS LLC",
+        )
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "node",
+            "exec",
+            "pve01",
+            "--",
+            "lsusb",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("0bc2:ab31"));
+
+    let captured_args = fs::read_to_string(&args_file).unwrap();
+    assert!(captured_args.contains("root@pve01.lan\n"));
+    assert!(captured_args.contains("lsusb\n"));
+
+    // 2. JSON output + non-zero exit code propagation (stdout still emitted)
+    let fail_assert = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_STDOUT", "partial out")
+        .env("MOCK_SSH_STDERR", "usb reset failed")
+        .env("MOCK_SSH_EXIT", "42")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "-o",
+            "json",
+            "node",
+            "exec",
+            "pve01",
+            "--",
+            "usbreset",
+            "0bc2:ab31",
+        ])
+        .assert()
+        .failure()
+        .code(42);
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&fail_assert.get_output().stdout).unwrap();
+    assert_eq!(parsed["node"], "pve01");
+    assert_eq!(parsed["ssh_host"], "root@pve01.lan");
+    assert_eq!(parsed["exit_code"], 42);
+    assert_eq!(parsed["stdout"], "partial out\n");
+    assert_eq!(parsed["stderr"], "usb reset failed\n");
+
+    // 3. --stream mode (success & failure)
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_STDOUT", "streamed host line")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "node",
+            "exec",
+            "pve01",
+            "--stream",
+            "--",
+            "uname",
+            "-a",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("streamed host line"));
+
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_EXIT", "7")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "node",
+            "exec",
+            "pve01",
+            "--stream",
+            "--",
+            "false",
+        ])
+        .assert()
+        .failure()
+        .code(7);
+
+    // 4. --stdin mode
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_ECHO_STDIN", "1")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "node",
+            "exec",
+            "pve01",
+            "--stdin",
+            "--",
+            "cat",
+        ])
+        .write_stdin("hello node stdin\n")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("hello node stdin"));
+
+    // 5. Unknown node fails with exit code 1
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "node",
+            "exec",
+            "unknown-node",
+            "--",
+            "uptime",
+        ])
+        .assert()
+        .failure()
+        .code(1);
+}

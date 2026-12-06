@@ -6,9 +6,10 @@ use std::time::Duration;
 use clap_complete::Shell;
 use pvectl::cli::{
     AuthArgs, AuthCommands, Cli, Commands, CtArgs, CtCommands, CtCreateArgs, ExecArgs,
-    GuestCloneArgs, GuestRmArgs, IpArgs, LogLevel, LogsArgs, LsArgs, PullArgs, PushArgs,
-    ResourceTypeFilter, SnapArgs, SnapCommands, StatusFilter, StorageArgs, TaskStatusFilter,
-    TasksArgs, TemplatesArgs, VmArgs, VmCommands, WakeArgs,
+    GuestCloneArgs, GuestRmArgs, GuestSetArgs, IpArgs, LogLevel, LogsArgs, LsArgs, NodeArgs,
+    NodeCommands, NodeExecArgs, PullArgs, PushArgs, ResourceTypeFilter, SnapArgs, SnapCommands,
+    StatusFilter, StorageArgs, TaskStatusFilter, TasksArgs, TemplatesArgs, VmArgs, VmCommands,
+    WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, resolve_config_layers, resolve_node_token,
@@ -3102,4 +3103,325 @@ insecure = true
     assert!(String::from_utf8(out_cfg_all)
         .unwrap()
         .contains("config all history"));
+}
+
+#[tokio::test]
+async fn test_run_guest_config_set_and_node_exec_validation() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "name": "k3s-node1",
+                "memory": 4096,
+                "onboot": true,
+                "usb0": "host=0bc2:ab31"
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "hostname": "caddy",
+                "memory": 512,
+                "cores": 2
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/config"))
+        .and(body_json(json!({ "usb0": "host=0bc2:ab31" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .and(body_json(json!({ "cores": "4", "memory": "2048" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    std::env::set_var("PVECTL_CMD_TEST_CFG_TOK", "root@pam!pvectl=sec");
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(
+        dir.path(),
+        &server.uri(),
+        "PVECTL_CMD_TEST_CFG_TOK",
+        "table",
+        false,
+    );
+
+    // 1. vm config in Json, Plain, Table
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Config {
+                    target: "201".into(),
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(parsed["name"], "k3s-node1");
+    assert_eq!(parsed["memory"], 4096);
+    assert_eq!(parsed["usb0"], "host=0bc2:ab31");
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Config {
+                    target: "k3s-node1".into(),
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "memory\t4096\nname\tk3s-node1\nonboot\ttrue\nusb0\thost=0bc2:ab31\n"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Config {
+                    target: "caddy".into(),
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let tbl = String::from_utf8(out).unwrap();
+    assert!(tbl.contains("KEY"));
+    assert!(tbl.contains("hostname"));
+    assert!(tbl.contains("caddy"));
+
+    // 2. Wrong-kind rejection
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Vm(VmArgs {
+                    command: VmCommands::Config {
+                        target: "101".into(),
+                    },
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::InvalidInput(_)
+    ));
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Config {
+                        target: "201".into(),
+                    },
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::InvalidInput(_)
+    ));
+
+    // 3. vm set & ct set in Json, Plain, Table + validation errors
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Set(GuestSetArgs {
+                    target: "201".into(),
+                    pairs: vec!["usb0=host=0bc2:ab31".into()],
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let set_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(set_json["vmid"], 201);
+    assert_eq!(set_json["updated"]["usb0"], "host=0bc2:ab31");
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Set(GuestSetArgs {
+                    target: "caddy".into(),
+                    pairs: vec!["memory=2048".into(), "cores=4".into()],
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "pve04\t101\tcaddy\tcores\t4\npve04\t101\tcaddy\tmemory\t2048\n"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Set(GuestSetArgs {
+                    target: "201".into(),
+                    pairs: vec!["usb0=host=0bc2:ab31".into()],
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let set_tbl = String::from_utf8(out).unwrap();
+    assert!(set_tbl.contains("usb0"));
+    assert!(set_tbl.contains("host=0bc2:ab31"));
+
+    // Malformed key=value fails with InvalidInput before API calls
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Vm(VmArgs {
+                    command: VmCommands::Set(GuestSetArgs {
+                        target: "201".into(),
+                        pairs: vec!["not-a-pair".into()],
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::InvalidInput(_)
+    ));
+
+    // Wrong-kind rejection for set
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Set(GuestSetArgs {
+                        target: "201".into(),
+                        pairs: vec!["memory=1024".into()],
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::InvalidInput(_)
+    ));
+
+    // 4. node exec validation (unknown node, --stream + json)
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Node(NodeArgs {
+                    command: NodeCommands::Exec(NodeExecArgs {
+                        node: "missing-node".into(),
+                        stream: false,
+                        stdin: false,
+                        cmd: vec!["lsusb".into()],
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Plain),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::NotFound { .. }
+    ));
+
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Node(NodeArgs {
+                    command: NodeCommands::Exec(NodeExecArgs {
+                        node: "pve04".into(),
+                        stream: true,
+                        stdin: false,
+                        cmd: vec!["lsusb".into()],
+                    }),
+                }),
+                cfg_path,
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::InvalidInput(_)
+    ));
 }

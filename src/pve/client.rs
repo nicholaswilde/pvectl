@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use reqwest::{Client, Method, StatusCode};
@@ -343,6 +344,29 @@ impl ProxmoxClient {
     pub async fn get_guest_status(&self, node: &str, kind: GuestKind, vmid: u64) -> Result<Value> {
         let path = format!("nodes/{node}/{}/{vmid}/status/current", kind.api_segment());
         self.request(Method::GET, &path, None).await
+    }
+
+    /// Fetch guest configuration from `/nodes/{node}/{type}/{vmid}/config`.
+    pub async fn get_guest_config(&self, node: &str, kind: GuestKind, vmid: u64) -> Result<Value> {
+        let path = format!("nodes/{node}/{}/{vmid}/config", kind.api_segment());
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Update guest configuration via `PUT /nodes/{node}/{type}/{vmid}/config`.
+    pub async fn set_guest_config(
+        &self,
+        node: &str,
+        kind: GuestKind,
+        vmid: u64,
+        params: &BTreeMap<String, String>,
+    ) -> Result<Value> {
+        let path = format!("nodes/{node}/{}/{vmid}/config", kind.api_segment());
+        let mut map = serde_json::Map::with_capacity(params.len());
+        for (k, v) in params {
+            map.insert(k.clone(), Value::String(v.clone()));
+        }
+        let payload = Value::Object(map);
+        self.request(Method::PUT, &path, Some(&payload)).await
     }
 
     /// Allocate the next available VMID from `/cluster/nextid`.

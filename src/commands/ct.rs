@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::Write;
 use std::net::IpAddr;
@@ -10,7 +11,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::process::Command;
 
-use crate::cli::{CtArgs, CtCommands, CtCreateArgs, GuestCloneArgs, GuestRmArgs};
+use crate::cli::{CtArgs, CtCommands, CtCreateArgs, GuestCloneArgs, GuestRmArgs, GuestSetArgs};
 use crate::config::{OutputFormat, ResolvedConfig, ResolvedLxcDefaults};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
@@ -79,6 +80,8 @@ pub async fn run(args: CtArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
             run_guest_power(&target, GuestKind::Lxc, "reboot", wait, cfg, out).await
         }
         CtCommands::Status { target } => run_guest_status(&target, GuestKind::Lxc, cfg, out).await,
+        CtCommands::Config { target } => run_guest_config(&target, GuestKind::Lxc, cfg, out).await,
+        CtCommands::Set(set_args) => run_guest_set(set_args, GuestKind::Lxc, cfg, out).await,
         CtCommands::Clone(clone_args) => {
             run_guest_clone(clone_args, GuestKind::Lxc, cfg, out).await
         }
@@ -1422,6 +1425,132 @@ pub(crate) async fn run_guest_rm(
     }
 }
 
+/// Parse and validate `KEY=VALUE` configuration pairs (splitting on the first `=`).
+pub fn parse_config_pairs(pairs: &[String]) -> Result<BTreeMap<String, String>> {
+    if pairs.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "at least one key=value pair is required".to_string(),
+        ));
+    }
+    let mut map = BTreeMap::new();
+    for raw in pairs {
+        let (key, val) = raw.split_once('=').ok_or_else(|| {
+            PvectlError::InvalidInput(format!("invalid config pair '{raw}': expected KEY=VALUE"))
+        })?;
+        if key.is_empty()
+            || !key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+        {
+            return Err(PvectlError::InvalidInput(format!(
+                "invalid config key '{key}' in '{raw}'"
+            )));
+        }
+        map.insert(key.to_string(), val.to_string());
+    }
+    Ok(map)
+}
+
+fn format_config_value(val: &Value) -> String {
+    match val {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Null => String::new(),
+        other => other.to_string(),
+    }
+}
+
+pub(crate) async fn run_guest_config(
+    target: &str,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, _node, client) = coord
+        .resolve_guest(cfg, target, cfg.default_node.as_deref())
+        .await?;
+
+    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
+
+    let val = client
+        .get_guest_config(&guest.node, guest.kind, guest.vmid)
+        .await?;
+
+    let mut rows: Vec<Vec<String>> = match val.as_object() {
+        Some(obj) => {
+            let mut entries: Vec<(&String, &Value)> = obj.iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(b.0));
+            entries
+                .into_iter()
+                .map(|(k, v)| vec![k.clone(), format_config_value(v)])
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    rows.shrink_to_fit();
+
+    write_output(out, cfg.output, &["KEY", "VALUE"], rows, &val)
+}
+
+pub(crate) async fn run_guest_set(
+    args: GuestSetArgs,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let params = parse_config_pairs(&args.pairs)?;
+
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, _node, client) = coord
+        .resolve_guest(cfg, &args.target, cfg.default_node.as_deref())
+        .await?;
+
+    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
+
+    client
+        .set_guest_config(&guest.node, guest.kind, guest.vmid, &params)
+        .await?;
+
+    #[derive(Serialize)]
+    struct ConfigSetResult {
+        node: String,
+        vmid: u64,
+        name: String,
+        updated: BTreeMap<String, String>,
+    }
+
+    let res = ConfigSetResult {
+        node: guest.node,
+        vmid: guest.vmid,
+        name: guest.name,
+        updated: params,
+    };
+
+    let rows: Vec<Vec<String>> = res
+        .updated
+        .iter()
+        .map(|(k, v)| {
+            vec![
+                res.node.clone(),
+                res.vmid.to_string(),
+                res.name.clone(),
+                k.clone(),
+                v.clone(),
+            ]
+        })
+        .collect();
+
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "VMID", "NAME", "KEY", "VALUE"],
+        rows,
+        &res,
+    )
+}
+
 /// Render `pct create` arguments from CLI overrides and `lxc_defaults`.
 ///
 /// Secrets from `--password-cmd` are rendered as `<redacted>` for safe display/dry-run output.
@@ -2074,5 +2203,41 @@ mod tests {
         assert!(cf_cmds.contains(&vec!["pct".into(), "status".into(), "107".into()]));
         assert!(!cf_cmds.iter().any(|c| c.contains(&"stop".to_string())));
         assert!(!cf_cmds.iter().any(|c| c.contains(&"destroy".to_string())));
+    }
+
+    #[test]
+    fn test_parse_config_pairs_and_format_config_value() {
+        let parsed = parse_config_pairs(&[
+            "usb0=host=0bc2:ab31".to_string(),
+            "memory=4096".to_string(),
+            "description=".to_string(),
+            "lxc.apparmor.profile=unconfined".to_string(),
+        ])
+        .unwrap();
+        assert_eq!(
+            parsed.get("usb0").map(String::as_str),
+            Some("host=0bc2:ab31")
+        );
+        assert_eq!(parsed.get("memory").map(String::as_str), Some("4096"));
+        assert_eq!(parsed.get("description").map(String::as_str), Some(""));
+        assert_eq!(
+            parsed.get("lxc.apparmor.profile").map(String::as_str),
+            Some("unconfined")
+        );
+
+        assert!(parse_config_pairs(&[]).is_err());
+        assert!(parse_config_pairs(&["usb0".to_string()]).is_err());
+        assert!(parse_config_pairs(&["=value".to_string()]).is_err());
+        assert!(parse_config_pairs(&["bad key=value".to_string()]).is_err());
+        assert!(parse_config_pairs(&["bad/key=value".to_string()]).is_err());
+
+        assert_eq!(
+            format_config_value(&json!("host=0bc2:ab31")),
+            "host=0bc2:ab31"
+        );
+        assert_eq!(format_config_value(&json!(4096)), "4096");
+        assert_eq!(format_config_value(&json!(true)), "true");
+        assert_eq!(format_config_value(&Value::Null), "");
+        assert_eq!(format_config_value(&json!(["a", 1])), "[\"a\",1]");
     }
 }

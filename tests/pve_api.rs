@@ -799,3 +799,86 @@ async fn test_get_node_status() {
     assert!(status["kversion"].as_str().unwrap().contains("aarch64"));
     assert_eq!(status["cpuinfo"]["cpus"], 4);
 }
+
+#[tokio::test]
+async fn test_get_and_set_guest_config() {
+    use std::collections::BTreeMap;
+
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "name": "k3s-node1",
+                "memory": 4096,
+                "cores": 4,
+                "usb0": "host=0bc2:ab31"
+            }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "hostname": "caddy",
+                "memory": 512,
+                "unprivileged": 1
+            }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/config"))
+        .and(body_json(json!({ "usb0": "host=0bc2:ab31" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .and(body_json(json!({ "cores": "2", "memory": "1024" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    let vm_cfg = client
+        .get_guest_config("pve04", GuestKind::Qemu, 201)
+        .await
+        .unwrap();
+    assert_eq!(vm_cfg["name"], "k3s-node1");
+    assert_eq!(vm_cfg["usb0"], "host=0bc2:ab31");
+
+    let ct_cfg = client
+        .get_guest_config("pve04", GuestKind::Lxc, 101)
+        .await
+        .unwrap();
+    assert_eq!(ct_cfg["hostname"], "caddy");
+    assert_eq!(ct_cfg["memory"], 512);
+
+    let mut vm_params = BTreeMap::new();
+    vm_params.insert("usb0".to_string(), "host=0bc2:ab31".to_string());
+    client
+        .set_guest_config("pve04", GuestKind::Qemu, 201, &vm_params)
+        .await
+        .unwrap();
+
+    let mut ct_params = BTreeMap::new();
+    ct_params.insert("memory".to_string(), "1024".to_string());
+    ct_params.insert("cores".to_string(), "2".to_string());
+    client
+        .set_guest_config("pve04", GuestKind::Lxc, 101, &ct_params)
+        .await
+        .unwrap();
+}
