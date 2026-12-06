@@ -66,10 +66,10 @@ pub enum Commands {
     /// Execute a command on a single guest or fan out in parallel
     Exec(ExecArgs),
 
-    /// Copy a local file into a guest (LXC via pct push, QEMU via SSH)
+    /// Copy local file(s) or directories into a guest (LXC via pct push, QEMU via SSH)
     Push(PushArgs),
 
-    /// Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)
+    /// Copy a file or directory from a guest to the local machine (LXC via pct pull, QEMU via SSH)
     Pull(PullArgs),
 
     /// Resolve and print a guest's primary IP address
@@ -209,15 +209,35 @@ pub struct ExecArgs {
 
 #[derive(Args, Debug, Clone)]
 pub struct PushArgs {
-    /// Local file path to upload
-    pub local: PathBuf,
-
-    /// Remote destination (<target>:<remote_path>)
-    pub remote: String,
+    /// Local source path(s) followed by remote destination (<target>:<remote_path>)
+    #[arg(required = true, num_args = 2.., value_name = "PATH")]
+    pub paths: Vec<String>,
 
     /// File mode in octal (defaults to local file permissions on Unix; e.g. 0755)
     #[arg(short = 'm', long, visible_alias = "perms", value_name = "OCTAL")]
     pub mode: Option<String>,
+
+    /// Create missing remote parent directories before copying
+    #[arg(long)]
+    pub mkdir: bool,
+
+    /// Copy directories recursively
+    #[arg(short = 'r', long)]
+    pub recursive: bool,
+}
+
+impl PushArgs {
+    /// Split `paths` into `(local_sources, remote_destination)`.
+    pub fn split_sources_and_remote(&self) -> crate::error::Result<(&[String], &str)> {
+        if self.paths.len() < 2 {
+            return Err(crate::error::PvectlError::InvalidInput(
+                "push requires at least one local source and a <target>:<remote_path> destination"
+                    .to_string(),
+            ));
+        }
+        let (sources, remote) = self.paths.split_at(self.paths.len() - 1);
+        Ok((sources, remote[0].as_str()))
+    }
 }
 
 #[derive(Args, Debug, Clone)]
@@ -227,6 +247,10 @@ pub struct PullArgs {
 
     /// Local destination file or directory path
     pub local: PathBuf,
+
+    /// Copy directories recursively
+    #[arg(short = 'r', long)]
+    pub recursive: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1044,9 +1068,16 @@ mod tests {
         .unwrap();
         match push_default.command {
             Commands::Push(args) => {
-                assert_eq!(args.local, PathBuf::from("./update.sh"));
-                assert_eq!(args.remote, "caddy:/usr/local/bin/update.sh");
+                assert_eq!(
+                    args.paths,
+                    vec!["./update.sh", "caddy:/usr/local/bin/update.sh"]
+                );
                 assert!(args.mode.is_none());
+                assert!(!args.mkdir);
+                assert!(!args.recursive);
+                let (sources, remote) = args.split_sources_and_remote().unwrap();
+                assert_eq!(sources, &["./update.sh".to_string()]);
+                assert_eq!(remote, "caddy:/usr/local/bin/update.sh");
             }
             _ => panic!("expected push"),
         }
@@ -1078,8 +1109,98 @@ mod tests {
             Commands::Pull(args) => {
                 assert_eq!(args.remote, "caddy:/etc/webhook/hooks.json");
                 assert_eq!(args.local, PathBuf::from("./hooks.json"));
+                assert!(!args.recursive);
             }
             _ => panic!("expected pull"),
+        }
+    }
+
+    #[test]
+    fn test_parse_push_mkdir_multi_and_recursive_pull() {
+        let multi = Cli::try_parse_from([
+            "pvectl",
+            "push",
+            "--mkdir",
+            "./a.json",
+            "./b.sh",
+            "caddy:/etc/webhook/",
+        ])
+        .unwrap();
+        match multi.command {
+            Commands::Push(args) => {
+                assert!(args.mkdir);
+                assert!(!args.recursive);
+                let (sources, remote) = args.split_sources_and_remote().unwrap();
+                assert_eq!(sources, &["./a.json".to_string(), "./b.sh".to_string()]);
+                assert_eq!(remote, "caddy:/etc/webhook/");
+            }
+            _ => panic!("expected push"),
+        }
+
+        let rec_push = Cli::try_parse_from([
+            "pvectl",
+            "push",
+            "-r",
+            "--mkdir",
+            "-m",
+            "0644",
+            "./conf.d/",
+            "caddy:/etc/traefik/conf.d/",
+        ])
+        .unwrap();
+        match rec_push.command {
+            Commands::Push(args) => {
+                assert!(args.mkdir);
+                assert!(args.recursive);
+                assert_eq!(args.mode.as_deref(), Some("0644"));
+                let (sources, remote) = args.split_sources_and_remote().unwrap();
+                assert_eq!(sources, &["./conf.d/".to_string()]);
+                assert_eq!(remote, "caddy:/etc/traefik/conf.d/");
+            }
+            _ => panic!("expected push"),
+        }
+
+        let mixed = Cli::try_parse_from([
+            "pvectl",
+            "push",
+            "--recursive",
+            "./a.txt",
+            "./dir",
+            "caddy:/etc/app/",
+            "--perms",
+            "640",
+        ])
+        .unwrap();
+        match mixed.command {
+            Commands::Push(args) => {
+                assert!(args.recursive);
+                assert_eq!(args.mode.as_deref(), Some("640"));
+                let (sources, remote) = args.split_sources_and_remote().unwrap();
+                assert_eq!(sources, &["./a.txt".to_string(), "./dir".to_string()]);
+                assert_eq!(remote, "caddy:/etc/app/");
+            }
+            _ => panic!("expected push"),
+        }
+
+        assert!(Cli::try_parse_from(["pvectl", "push", "./only-one"]).is_err());
+
+        for flag in ["-r", "--recursive"] {
+            let rec_pull = Cli::try_parse_from([
+                "pvectl",
+                "pull",
+                flag,
+                "caddy:/etc/traefik/conf.d",
+                "./local-conf",
+            ])
+            .unwrap();
+            match rec_pull.command {
+                Commands::Pull(args) => {
+                    assert!(args.recursive);
+                    assert_eq!(args.remote, "caddy:/etc/traefik/conf.d");
+                    assert_eq!(args.local, PathBuf::from("./local-conf"));
+                }
+                _ => panic!("expected pull"),
+            }
         }
     }
 

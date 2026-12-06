@@ -21,8 +21,8 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | :--- | :--- | :--- |
 | `ls` | List nodes, LXCs, and VMs | `pvectl ls --type lxc --status running` |
 | `exec` | Execute commands or local scripts on one or more guests (`--cwd`, `--env`, `--script`, `--running` for single-target or fan-out, `--fuzzy` for single-target, `--stream` with unbounded default timeout unless `-t`/`--timeout` is set, `--stdin`) | `pvectl exec --cwd /opt/app --env FOO=bar --stream home_assistant -- make build` |
-| `push` | Copy a local file into a guest (`--mode`/`--perms` octal permissions) | `pvectl push ./update.sh caddy:/usr/local/bin/update.sh` |
-| `pull` | Copy a file from a guest to the local machine | `pvectl pull caddy:/etc/webhook/hooks.json ./hooks.json` |
+| `push` | Copy local file(s) or directories into a guest (`--mkdir`, `-r`/`--recursive`, `--mode`/`--perms` octal permissions) | `pvectl push -r --mkdir ./conf.d/ caddy:/etc/traefik/conf.d/` |
+| `pull` | Copy a file or directory (`-r`/`--recursive`) from a guest to the local machine | `pvectl pull -r caddy:/etc/traefik/conf.d ./conf.d` |
 | `ip` | Resolve primary IPv4/IPv6 address (`--running`, `--fuzzy`) | `pvectl ip caddy --ipv6` |
 | `resolve` | Resolve a guest target (VMID or hostname) to its owning node and metadata (`--type lxc\|vm`, `--running`, `--fuzzy`, `--with-ip`) | `pvectl resolve --type lxc --running --fuzzy --with-ip home_assistant -o json` |
 | `ct` | Create, clone, export, destroy, configure, and manage LXC containers (`create`, `clone`, `export`, `rm`, `config`, `set`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`; `ct create` supports auto-VMID, arch-aware template resolution, `--nameserver`/`--ip`/`--gw`/`--pin-dhcp`, `--password-cmd`/`--ssh-public-keys`, `--packages`, `--bootstrap`, `--no-rollback`; `ct export` checks active `vzdump` tasks and exports via `vzdump --mode stop`) | `pvectl -n pve04 ct create web01 --pin-dhcp --bootstrap` |

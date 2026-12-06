@@ -273,6 +273,9 @@ fi
 if [ -n "${MOCK_SSH_CAPTURE_ARGS:-}" ]; then
   printf '%s\n' "$@" > "$MOCK_SSH_CAPTURE_ARGS"
 fi
+if [ -n "${MOCK_SSH_APPEND_ARGS:-}" ]; then
+  printf '%s\n' "$*" >> "$MOCK_SSH_APPEND_ARGS"
+fi
 if [ -n "${MOCK_SSH_CAPTURE_STDIN:-}" ]; then
   cat > "$MOCK_SSH_CAPTURE_STDIN"
 fi
@@ -1885,6 +1888,302 @@ async fn cli_exec_stdin_push_and_pull() {
         .failure()
         .code(2);
     assert!(!failed_dest.exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_push_mkdir_multi_recursive_and_pull_recursive() {
+    use std::os::unix::fs::PermissionsExt;
+
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = write_mock_config(dir.path(), &server.uri());
+    let mock_path = install_mock_ssh(dir.path());
+
+    let hooks = dir.path().join("hooks.json");
+    let update = dir.path().join("update.sh");
+    fs::write(&hooks, "{\"id\": 1}\n").unwrap();
+    fs::write(&update, "#!/bin/sh\necho ok\n").unwrap();
+    fs::set_permissions(&hooks, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::set_permissions(&update, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // 1. Single-file push --mkdir to LXC
+    let captured_args = dir.path().join("single_lxc_mkdir.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &captured_args)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "push",
+            "--mkdir",
+            hooks.to_str().unwrap(),
+            "caddy:/etc/webhook/hooks.json",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"direction\": \"push\""));
+    let lxc_single = fs::read_to_string(&captured_args).unwrap();
+    assert!(
+        lxc_single.contains("pct exec 101 -- mkdir -p /etc/webhook &&")
+            && lxc_single.contains("pct push 101 \"$tmp\" /etc/webhook/hooks.json --perms 0644"),
+        "unexpected single LXC --mkdir args: {lxc_single}"
+    );
+
+    // 2. Single-file push --mkdir to QEMU
+    let qemu_single_args = dir.path().join("single_qemu_mkdir.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &qemu_single_args)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "push",
+            "--mkdir",
+            "-m",
+            "0640",
+            hooks.to_str().unwrap(),
+            "k3s-node1:/etc/app/app.conf",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"name\": \"k3s-node1\""));
+    let qemu_single = fs::read_to_string(&qemu_single_args).unwrap();
+    assert!(
+        qemu_single.contains(
+            "mkdir -p /etc/app && cat > /etc/app/app.conf && chmod 0640 /etc/app/app.conf"
+        ),
+        "unexpected single QEMU --mkdir args: {qemu_single}"
+    );
+
+    // 3. Multi-file push --mkdir to LXC
+    let multi_calls = dir.path().join("multi_calls.txt");
+    let multi_out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_APPEND_ARGS", &multi_calls)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "push",
+            "--mkdir",
+            hooks.to_str().unwrap(),
+            update.to_str().unwrap(),
+            "caddy:/etc/webhook/",
+        ])
+        .output()
+        .unwrap();
+    assert!(multi_out.status.success());
+    let multi_json: serde_json::Value = serde_json::from_slice(&multi_out.stdout).unwrap();
+    assert_eq!(multi_json.as_array().unwrap().len(), 2);
+    assert_eq!(multi_json[0]["remote"], "caddy:/etc/webhook/hooks.json");
+    assert_eq!(multi_json[0]["mode"], "0644");
+    assert_eq!(multi_json[1]["remote"], "caddy:/etc/webhook/update.sh");
+    assert_eq!(multi_json[1]["mode"], "0755");
+    let multi_lines: Vec<String> = fs::read_to_string(&multi_calls)
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
+    assert_eq!(multi_lines.len(), 3);
+    assert!(multi_lines[0].contains("pct exec 101 -- mkdir -p /etc/webhook"));
+    assert!(multi_lines[1].contains("pct push 101 \"$tmp\" /etc/webhook/hooks.json --perms 0644"));
+    assert!(multi_lines[2].contains("pct push 101 \"$tmp\" /etc/webhook/update.sh --perms 0755"));
+
+    // 4. Recursive push -r --mkdir -m 0644 to LXC
+    let conf_dir = dir.path().join("conf.d");
+    let sub_dir = conf_dir.join("sub");
+    fs::create_dir_all(&sub_dir).unwrap();
+    fs::write(conf_dir.join("a.yml"), "a: 1\n").unwrap();
+    fs::write(sub_dir.join("b.yml"), "b: 2\n").unwrap();
+    let rec_lxc_calls = dir.path().join("rec_lxc_calls.txt");
+    let rec_lxc_src = format!("{}/", conf_dir.display());
+    let rec_lxc_out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_APPEND_ARGS", &rec_lxc_calls)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "push",
+            "-r",
+            "--mkdir",
+            "-m",
+            "0644",
+            &rec_lxc_src,
+            "caddy:/etc/traefik/conf.d/",
+        ])
+        .output()
+        .unwrap();
+    assert!(rec_lxc_out.status.success());
+    let rec_lxc_json: serde_json::Value = serde_json::from_slice(&rec_lxc_out.stdout).unwrap();
+    assert_eq!(rec_lxc_json.as_array().unwrap().len(), 2);
+    let rec_lxc_lines: Vec<String> = fs::read_to_string(&rec_lxc_calls)
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
+    assert_eq!(rec_lxc_lines.len(), 3);
+    assert!(
+        rec_lxc_lines[0]
+            .contains("pct exec 101 -- mkdir -p /etc/traefik/conf.d /etc/traefik/conf.d/sub"),
+        "unexpected mkdir line: {}",
+        rec_lxc_lines[0]
+    );
+    assert!(
+        rec_lxc_lines[1].contains("pct push 101 \"$tmp\" /etc/traefik/conf.d/a.yml --perms 0644")
+    );
+    assert!(rec_lxc_lines[2]
+        .contains("pct push 101 \"$tmp\" /etc/traefik/conf.d/sub/b.yml --perms 0644"));
+
+    // 5. Recursive push -r to QEMU VM
+    let rec_qemu_calls = dir.path().join("rec_qemu_calls.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_APPEND_ARGS", &rec_qemu_calls)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "push",
+            "-r",
+            "-m",
+            "0640",
+            &rec_lxc_src,
+            "k3s-node1:/etc/myapp/",
+        ])
+        .assert()
+        .success();
+    let rec_qemu_lines: Vec<String> = fs::read_to_string(&rec_qemu_calls)
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
+    assert_eq!(rec_qemu_lines.len(), 3);
+    assert!(rec_qemu_lines[0].contains("mkdir -p /etc/myapp /etc/myapp/sub"));
+    assert!(rec_qemu_lines[1].contains("cat > /etc/myapp/a.yml && chmod 0640 /etc/myapp/a.yml"));
+    assert!(
+        rec_qemu_lines[2].contains("cat > /etc/myapp/sub/b.yml && chmod 0640 /etc/myapp/sub/b.yml")
+    );
+
+    // 6. Recursive pull -r from LXC
+    let tar_fixture = dir.path().join("remote.tar");
+    {
+        let f = fs::File::create(&tar_fixture).unwrap();
+        let mut builder = tar::Builder::new(f);
+        let payload1 = b"port: 8080\n";
+        let mut h1 = tar::Header::new_gnu();
+        h1.set_mode(0o644);
+        h1.set_size(payload1.len() as u64);
+        h1.set_cksum();
+        builder
+            .append_data(&mut h1, "./config.yml", &payload1[..])
+            .unwrap();
+        let payload2 = b"nested: true\n";
+        let mut h2 = tar::Header::new_gnu();
+        h2.set_mode(0o640);
+        h2.set_size(payload2.len() as u64);
+        h2.set_cksum();
+        builder
+            .append_data(&mut h2, "./sub/extra.yml", &payload2[..])
+            .unwrap();
+        builder.finish().unwrap();
+    }
+    let lxc_pull_dest = dir.path().join("pulled-lxc");
+    let lxc_pull_args = dir.path().join("lxc_pull_rec.txt");
+    let lxc_pull_out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_STDOUT_FILE", &tar_fixture)
+        .env("MOCK_SSH_CAPTURE_ARGS", &lxc_pull_args)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "pull",
+            "-r",
+            "caddy:/etc/traefik/conf.d",
+            lxc_pull_dest.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(lxc_pull_out.status.success());
+    let lxc_pull_json: serde_json::Value = serde_json::from_slice(&lxc_pull_out.stdout).unwrap();
+    assert_eq!(lxc_pull_json.as_array().unwrap().len(), 2);
+    assert_eq!(
+        fs::read(lxc_pull_dest.join("config.yml")).unwrap(),
+        b"port: 8080\n"
+    );
+    assert_eq!(
+        fs::read(lxc_pull_dest.join("sub/extra.yml")).unwrap(),
+        b"nested: true\n"
+    );
+    let lxc_pull_cmd = fs::read_to_string(&lxc_pull_args).unwrap();
+    assert!(lxc_pull_cmd.contains("pct\nexec\n101\n--\ntar\n-cf\n-\n-C\n/etc/traefik/conf.d\n."));
+
+    // 7. Recursive pull -r from QEMU
+    let qemu_pull_dest = dir.path().join("pulled-qemu");
+    let qemu_pull_args = dir.path().join("qemu_pull_rec.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_STDOUT_FILE", &tar_fixture)
+        .env("MOCK_SSH_CAPTURE_ARGS", &qemu_pull_args)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "pull",
+            "-r",
+            "k3s-node1:/etc/myapp/",
+            qemu_pull_dest.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read(qemu_pull_dest.join("config.yml")).unwrap(),
+        b"port: 8080\n"
+    );
+    let qemu_pull_cmd = fs::read_to_string(&qemu_pull_args).unwrap();
+    assert!(
+        qemu_pull_cmd.contains("k3s-node1")
+            && qemu_pull_cmd.contains("tar\n-cf\n-\n-C\n/etc/myapp\n.")
+    );
+
+    // 8. Recursive pull -r failure does not create local destination directory
+    let failed_rec_dest = dir.path().join("should-not-create-dir");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_EXIT", "4")
+        .env("MOCK_SSH_STDERR", "tar failed")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "pull",
+            "-r",
+            "caddy:/missing-dir",
+            failed_rec_dest.to_str().unwrap(),
+        ])
+        .assert()
+        .failure()
+        .code(4);
+    assert!(!failed_rec_dest.exists());
 }
 
 #[tokio::test]

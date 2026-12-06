@@ -36,8 +36,8 @@ complete -c pvectl -n "__fish_pvectl_needs_command" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_needs_command" -s V -l version -d 'Print version'
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "ls" -d 'List nodes, LXC containers, and QEMU VMs across configured nodes'
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "exec" -d 'Execute a command on a single guest or fan out in parallel'
-complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "push" -d 'Copy a local file into a guest (LXC via pct push, QEMU via SSH)'
-complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "pull" -d 'Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)'
+complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "push" -d 'Copy local file(s) or directories into a guest (LXC via pct push, QEMU via SSH)'
+complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "pull" -d 'Copy a file or directory from a guest to the local machine (LXC via pct pull, QEMU via SSH)'
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "ip" -d 'Resolve and print a guest\'s primary IP address'
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "resolve" -d 'Resolve a guest target (VMID or hostname) to its owning node and metadata'
 complete -c pvectl -n "__fish_pvectl_needs_command" -f -a "ct" -d 'Create and manage LXC containers'
@@ -97,6 +97,8 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand push" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand push" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand push" -l mkdir -d 'Create missing remote parent directories before copying'
+complete -c pvectl -n "__fish_pvectl_using_subcommand push" -s r -l recursive -d 'Copy directories recursively'
 complete -c pvectl -n "__fish_pvectl_using_subcommand push" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand push" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -106,6 +108,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -s r -l recursive -d 'Copy directories recursively'
 complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ip" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -724,8 +727,8 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand update" -s k -l insecure -
 complete -c pvectl -n "__fish_pvectl_using_subcommand update" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec push pull ip resolve ct vm node cluster snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "ls" -d 'List nodes, LXC containers, and QEMU VMs across configured nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec push pull ip resolve ct vm node cluster snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "exec" -d 'Execute a command on a single guest or fan out in parallel'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec push pull ip resolve ct vm node cluster snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "push" -d 'Copy a local file into a guest (LXC via pct push, QEMU via SSH)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec push pull ip resolve ct vm node cluster snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "pull" -d 'Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec push pull ip resolve ct vm node cluster snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "push" -d 'Copy local file(s) or directories into a guest (LXC via pct push, QEMU via SSH)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec push pull ip resolve ct vm node cluster snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "pull" -d 'Copy a file or directory from a guest to the local machine (LXC via pct pull, QEMU via SSH)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec push pull ip resolve ct vm node cluster snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "ip" -d 'Resolve and print a guest\'s primary IP address'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec push pull ip resolve ct vm node cluster snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "resolve" -d 'Resolve a guest target (VMID or hostname) to its owning node and metadata'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and not __fish_seen_subcommand_from ls exec push pull ip resolve ct vm node cluster snap logs tasks storage wake templates init auth doctor completions man update help" -f -a "ct" -d 'Create and manage LXC containers'

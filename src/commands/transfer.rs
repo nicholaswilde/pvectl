@@ -1,5 +1,6 @@
+use std::collections::BTreeSet;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
 
@@ -7,9 +8,9 @@ use crate::cli::{PullArgs, PushArgs};
 use crate::config::ResolvedConfig;
 use crate::error::{PvectlError, Result};
 use crate::output::write_output;
-use crate::pve::models::GuestKind;
+use crate::pve::models::{GuestInfo, GuestKind};
 use crate::pve::{resolve_target, MultiNodeCoordinator};
-use crate::ssh::{run_ssh_raw, run_ssh_with_input, shell_escape, SshOptions};
+use crate::ssh::{run_ssh, run_ssh_raw, run_ssh_with_input, shell_escape, SshOptions};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TransferResult {
@@ -21,6 +22,57 @@ pub struct TransferResult {
     pub remote: String,
     pub bytes: usize,
     pub mode: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedPushFile {
+    pub local: PathBuf,
+    pub remote_path: String,
+    pub mode: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushPlan {
+    pub files: Vec<PlannedPushFile>,
+    pub remote_dirs: Vec<String>,
+    pub is_batch: bool,
+}
+
+/// Strip trailing slashes from a POSIX path, preserving `"/"`.
+pub fn trim_trailing_slashes(path: &str) -> &str {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() && path.starts_with('/') {
+        "/"
+    } else {
+        trimmed
+    }
+}
+
+/// Join a POSIX remote directory and relative child path without double slashes.
+pub fn remote_join(dir: &str, child: &str) -> String {
+    let base = trim_trailing_slashes(dir);
+    let rel = child.trim_start_matches('/');
+    if rel.is_empty() {
+        base.to_string()
+    } else if base == "/" {
+        format!("/{rel}")
+    } else if base.is_empty() {
+        rel.to_string()
+    } else {
+        format!("{base}/{rel}")
+    }
+}
+
+/// Return the remote parent directory for a POSIX file path, or `None` for root/bare filenames.
+pub fn remote_parent_dir(remote_path: &str) -> Option<String> {
+    let trimmed = trim_trailing_slashes(remote_path);
+    let (parent, _) = trimmed.rsplit_once('/')?;
+    let parent = trim_trailing_slashes(parent);
+    if parent.is_empty() || parent == "/" {
+        None
+    } else {
+        Some(parent.to_string())
+    }
 }
 
 /// Split `<target>:<remote_path>` into `(target, remote_path)`.
@@ -91,14 +143,160 @@ pub fn resolve_pull_dest(local: &Path, remote_path: &str) -> Result<PathBuf> {
     }
 }
 
+fn collect_dir_entries(
+    dir: &Path,
+    dest_root: &str,
+    normalized_mode: Option<&str>,
+    files: &mut Vec<PlannedPushFile>,
+    dirs: &mut BTreeSet<String>,
+) -> Result<()> {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        let file_name = entry.file_name();
+        let remote_child = remote_join(dest_root, &file_name.to_string_lossy());
+        let ftype = entry.file_type()?;
+        if ftype.is_dir() {
+            dirs.insert(remote_child.clone());
+            collect_dir_entries(&path, &remote_child, normalized_mode, files, dirs)?;
+        } else if ftype.is_file() {
+            let mode = resolve_push_mode(&path, normalized_mode)?;
+            files.push(PlannedPushFile {
+                local: path,
+                remote_path: remote_child,
+                mode,
+            });
+        } else if ftype.is_symlink() {
+            let target_meta = std::fs::metadata(&path)?;
+            if target_meta.is_file() {
+                let mode = resolve_push_mode(&path, normalized_mode)?;
+                files.push(PlannedPushFile {
+                    local: path,
+                    remote_path: remote_child,
+                    mode,
+                });
+            } else if target_meta.is_dir() {
+                eprintln!("warning: skipping symlink directory '{}'", path.display());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Plan file uploads and remote directory creations for `pvectl push`.
+pub fn plan_push(
+    sources: &[String],
+    remote_path: &str,
+    explicit_mode: Option<&str>,
+    recursive: bool,
+    mkdir: bool,
+) -> Result<PushPlan> {
+    if sources.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "push requires at least one local source".to_string(),
+        ));
+    }
+    let normalized_mode = explicit_mode.map(normalize_mode).transpose()?;
+    let is_batch = sources.len() > 1 || recursive;
+    let mut files = Vec::new();
+    let mut dirs = BTreeSet::new();
+
+    for raw_src in sources {
+        let src = Path::new(raw_src);
+        let meta = std::fs::metadata(src).map_err(|e| {
+            PvectlError::InvalidInput(format!("cannot read local path '{raw_src}': {e}"))
+        })?;
+
+        if meta.is_file() {
+            let dest = if sources.len() == 1 && !remote_path.ends_with('/') {
+                remote_path.to_string()
+            } else {
+                let fname = src
+                    .file_name()
+                    .ok_or_else(|| {
+                        PvectlError::InvalidInput(format!(
+                            "cannot derive filename from local path '{raw_src}'"
+                        ))
+                    })?
+                    .to_string_lossy();
+                remote_join(remote_path, &fname)
+            };
+            let mode = resolve_push_mode(src, normalized_mode.as_deref())?;
+            files.push(PlannedPushFile {
+                local: src.to_path_buf(),
+                remote_path: dest,
+                mode,
+            });
+        } else if meta.is_dir() {
+            if !recursive {
+                return Err(PvectlError::InvalidInput(format!(
+                    "local path '{raw_src}' is a directory; pass -r/--recursive to copy directories"
+                )));
+            }
+            let src_trailing_slash = raw_src.ends_with('/') || raw_src.ends_with('\\');
+            let dest_root =
+                if (sources.len() > 1 || remote_path.ends_with('/')) && !src_trailing_slash {
+                    if let Some(dir_name) = src.file_name() {
+                        remote_join(remote_path, &dir_name.to_string_lossy())
+                    } else {
+                        trim_trailing_slashes(remote_path).to_string()
+                    }
+                } else {
+                    trim_trailing_slashes(remote_path).to_string()
+                };
+            if dest_root != "/" && !dest_root.is_empty() {
+                dirs.insert(dest_root.clone());
+            }
+            collect_dir_entries(
+                src,
+                &dest_root,
+                normalized_mode.as_deref(),
+                &mut files,
+                &mut dirs,
+            )?;
+        } else {
+            return Err(PvectlError::InvalidInput(format!(
+                "local path '{raw_src}' is not a regular file or directory"
+            )));
+        }
+    }
+
+    if is_batch && (mkdir || recursive) {
+        for file in &files {
+            if let Some(parent) = remote_parent_dir(&file.remote_path) {
+                dirs.insert(parent);
+            }
+        }
+    }
+
+    Ok(PushPlan {
+        files,
+        remote_dirs: dirs.into_iter().collect(),
+        is_batch,
+    })
+}
+
 /// Build the node-host shell command that streams stdin into `pct push <vmid>`.
-pub fn build_lxc_push_remote_cmd(vmid: u64, remote_path: &str, mode: Option<&str>) -> Vec<String> {
+pub fn build_lxc_push_remote_cmd(
+    vmid: u64,
+    remote_path: &str,
+    mode: Option<&str>,
+    mkdir: bool,
+) -> Vec<String> {
     let escaped_remote = shell_escape(remote_path);
     let perms_flag = mode
         .map(|m| format!(" --perms {}", shell_escape(m)))
         .unwrap_or_default();
+    let mkdir_prefix = if mkdir {
+        remote_parent_dir(remote_path)
+            .map(|p| format!("pct exec {vmid} -- mkdir -p {} && ", shell_escape(&p)))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
     let script = format!(
-        "tmp=$(mktemp /tmp/pvectl-push.XXXXXX) && trap 'rm -f \"$tmp\"' EXIT && cat > \"$tmp\" && pct push {vmid} \"$tmp\" {escaped_remote}{perms_flag}"
+        "{mkdir_prefix}tmp=$(mktemp /tmp/pvectl-push.XXXXXX) && trap 'rm -f \"$tmp\"' EXIT && cat > \"$tmp\" && pct push {vmid} \"$tmp\" {escaped_remote}{perms_flag}"
     );
     vec!["sh".to_string(), "-c".to_string(), script]
 }
@@ -113,12 +311,23 @@ pub fn build_lxc_pull_remote_cmd(vmid: u64, remote_path: &str) -> Vec<String> {
 }
 
 /// Build the guest shell command that writes stdin to `remote_path` and optionally applies `chmod`.
-pub fn build_qemu_push_remote_cmd(remote_path: &str, mode: Option<&str>) -> Vec<String> {
+pub fn build_qemu_push_remote_cmd(
+    remote_path: &str,
+    mode: Option<&str>,
+    mkdir: bool,
+) -> Vec<String> {
     let escaped_remote = shell_escape(remote_path);
+    let mkdir_prefix = if mkdir {
+        remote_parent_dir(remote_path)
+            .map(|p| format!("mkdir -p {} && ", shell_escape(&p)))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
     let chmod_part = mode
         .map(|m| format!(" && chmod {} {escaped_remote}", shell_escape(m)))
         .unwrap_or_default();
-    let script = format!("cat > {escaped_remote}{chmod_part}");
+    let script = format!("{mkdir_prefix}cat > {escaped_remote}{chmod_part}");
     vec!["sh".to_string(), "-c".to_string(), script]
 }
 
@@ -127,23 +336,154 @@ pub fn build_qemu_pull_remote_cmd(remote_path: &str) -> Vec<String> {
     vec!["cat".to_string(), remote_path.to_string()]
 }
 
-pub async fn run_push(args: PushArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let (target, remote_path) = parse_remote_spec(&args.remote)?;
-    let meta = std::fs::metadata(&args.local).map_err(|e| {
-        PvectlError::InvalidInput(format!(
-            "cannot read local file '{}': {e}",
-            args.local.display()
-        ))
-    })?;
-    if !meta.is_file() {
-        return Err(PvectlError::InvalidInput(format!(
-            "local path '{}' is not a regular file",
-            args.local.display()
-        )));
-    }
-    let mode = resolve_push_mode(&args.local, args.mode.as_deref())?;
-    let payload = std::fs::read(&args.local)?;
+/// Build the node-host command that creates directories inside an LXC container.
+pub fn build_lxc_mkdir_remote_cmd(vmid: u64, dirs: &[String]) -> Vec<String> {
+    let mut cmd = vec![
+        "pct".to_string(),
+        "exec".to_string(),
+        vmid.to_string(),
+        "--".to_string(),
+        "mkdir".to_string(),
+        "-p".to_string(),
+    ];
+    cmd.extend(dirs.iter().cloned());
+    cmd
+}
 
+/// Build the guest command that creates directories on a QEMU VM.
+pub fn build_qemu_mkdir_remote_cmd(dirs: &[String]) -> Vec<String> {
+    let mut cmd = vec!["mkdir".to_string(), "-p".to_string()];
+    cmd.extend(dirs.iter().cloned());
+    cmd
+}
+
+/// Build the node-host command that streams a tar archive of `remote_path` from an LXC container.
+pub fn build_lxc_pull_recursive_remote_cmd(vmid: u64, remote_path: &str) -> Vec<String> {
+    vec![
+        "pct".to_string(),
+        "exec".to_string(),
+        vmid.to_string(),
+        "--".to_string(),
+        "tar".to_string(),
+        "-cf".to_string(),
+        "-".to_string(),
+        "-C".to_string(),
+        trim_trailing_slashes(remote_path).to_string(),
+        ".".to_string(),
+    ]
+}
+
+/// Build the guest command that streams a tar archive of `remote_path` from a QEMU VM.
+pub fn build_qemu_pull_recursive_remote_cmd(remote_path: &str) -> Vec<String> {
+    vec![
+        "tar".to_string(),
+        "-cf".to_string(),
+        "-".to_string(),
+        "-C".to_string(),
+        trim_trailing_slashes(remote_path).to_string(),
+        ".".to_string(),
+    ]
+}
+
+fn apply_tar_file_mode(path: &Path, raw_mode: Option<u32>) -> Result<Option<String>> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Some(m) = raw_mode.map(|v| v & 0o0777).filter(|&v| v != 0) {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(m))?;
+            return Ok(Some(format!("{m:04o}")));
+        }
+        Ok(None)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, raw_mode);
+        Ok(None)
+    }
+}
+
+/// Extract a tar byte stream safely into `dest_dir`, rejecting path traversal entries.
+pub fn extract_tar_to_dir(
+    archive_bytes: &[u8],
+    dest_dir: &Path,
+    target: &str,
+    remote_root: &str,
+    node: &str,
+    vmid: u64,
+    name: &str,
+) -> Result<Vec<TransferResult>> {
+    use std::io::Read;
+
+    std::fs::create_dir_all(dest_dir)?;
+    let mut archive = tar::Archive::new(std::io::Cursor::new(archive_bytes));
+    let mut results = Vec::new();
+
+    for entry_res in archive.entries()? {
+        let mut entry = entry_res?;
+        let raw_path = entry.path()?.into_owned();
+        let mut rel = PathBuf::new();
+        let mut rel_parts = Vec::new();
+        for comp in raw_path.components() {
+            match comp {
+                Component::CurDir => {}
+                Component::Normal(seg) => {
+                    rel.push(seg);
+                    rel_parts.push(seg.to_string_lossy().into_owned());
+                }
+                Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                    return Err(PvectlError::InvalidInput(format!(
+                        "unsafe path '{}' in remote archive",
+                        raw_path.display()
+                    )));
+                }
+            }
+        }
+
+        if rel_parts.is_empty() {
+            continue;
+        }
+
+        let out_path = dest_dir.join(&rel);
+        match entry.header().entry_type() {
+            tar::EntryType::Directory => {
+                std::fs::create_dir_all(&out_path)?;
+            }
+            tar::EntryType::Regular | tar::EntryType::Continuous => {
+                if let Some(parent) = out_path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                let mut buf = Vec::new();
+                entry.read_to_end(&mut buf)?;
+                std::fs::write(&out_path, &buf)?;
+                let mode = apply_tar_file_mode(&out_path, entry.header().mode().ok())?;
+                let remote_rel = rel_parts.join("/");
+                results.push(TransferResult {
+                    direction: "pull".to_string(),
+                    node: node.to_string(),
+                    vmid,
+                    name: name.to_string(),
+                    local: out_path.display().to_string(),
+                    remote: format!("{target}:{}", remote_join(remote_root, &remote_rel)),
+                    bytes: buf.len(),
+                    mode,
+                });
+            }
+            _ => {
+                eprintln!(
+                    "warning: skipping non-regular archive entry '{}'",
+                    raw_path.display()
+                );
+            }
+        }
+    }
+
+    Ok(results)
+}
+
+async fn resolve_guest_and_node<'a>(
+    target: &str,
+    cfg: &'a ResolvedConfig,
+) -> Result<(GuestInfo, &'a crate::config::NodeConfig)> {
     let coord = MultiNodeCoordinator::from_config(cfg);
     let node_filter = cfg.default_node.as_deref();
     let (all_guests, warnings) = coord.list_guests(cfg, node_filter).await?;
@@ -158,77 +498,186 @@ pub async fn run_push(args: PushArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
         .ok_or_else(|| PvectlError::NotFound {
             target: guest.node.clone(),
         })?;
+    Ok((guest, node_cfg))
+}
 
+fn check_ssh_exit(
+    exit_code: i32,
+    stderr: &str,
+    action: &str,
+    node: &str,
+    name: &str,
+) -> Result<()> {
+    if exit_code == 0 {
+        return Ok(());
+    }
+    let msg = if stderr.trim().is_empty() {
+        format!("{action} {node}/{name} exited with {exit_code}")
+    } else {
+        stderr.trim().to_string()
+    };
+    Err(PvectlError::ExecFailed {
+        exit_code,
+        message: msg,
+    })
+}
+
+async fn push_single_file(
+    guest: &GuestInfo,
+    node_cfg: &crate::config::NodeConfig,
+    target: &str,
+    file: &PlannedPushFile,
+    mkdir: bool,
+    ssh_opts: &SshOptions,
+) -> Result<TransferResult> {
+    let payload = std::fs::read(&file.local)?;
+    let output = match guest.kind {
+        GuestKind::Lxc => {
+            let remote_cmd = build_lxc_push_remote_cmd(
+                guest.vmid,
+                &file.remote_path,
+                file.mode.as_deref(),
+                mkdir,
+            );
+            run_ssh_with_input(
+                node_cfg.effective_ssh_host(),
+                &remote_cmd,
+                &payload,
+                ssh_opts,
+            )
+            .await?
+        }
+        GuestKind::Qemu => {
+            let remote_cmd =
+                build_qemu_push_remote_cmd(&file.remote_path, file.mode.as_deref(), mkdir);
+            run_ssh_with_input(&guest.name, &remote_cmd, &payload, ssh_opts).await?
+        }
+    };
+
+    check_ssh_exit(
+        output.exit_code,
+        &output.stderr,
+        "push to",
+        &guest.node,
+        &guest.name,
+    )?;
+
+    Ok(TransferResult {
+        direction: "push".to_string(),
+        node: guest.node.clone(),
+        vmid: guest.vmid,
+        name: guest.name.clone(),
+        local: file.local.display().to_string(),
+        remote: format!("{target}:{}", file.remote_path),
+        bytes: payload.len(),
+        mode: file.mode.clone(),
+    })
+}
+
+pub async fn run_push(args: PushArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let (sources, remote_spec) = args.split_sources_and_remote()?;
+    let (target, remote_path) = parse_remote_spec(remote_spec)?;
+    let plan = plan_push(
+        sources,
+        remote_path,
+        args.mode.as_deref(),
+        args.recursive,
+        args.mkdir,
+    )?;
+
+    let (guest, node_cfg) = resolve_guest_and_node(target, cfg).await?;
     let ssh_opts = SshOptions {
         timeout_secs: cfg.timeout_secs,
         control_master: true,
         inherit_stdin: false,
     };
 
-    let output = match guest.kind {
-        GuestKind::Lxc => {
-            let remote_cmd = build_lxc_push_remote_cmd(guest.vmid, remote_path, mode.as_deref());
-            run_ssh_with_input(
-                node_cfg.effective_ssh_host(),
-                &remote_cmd,
-                &payload,
-                &ssh_opts,
-            )
-            .await?
-        }
-        GuestKind::Qemu => {
-            let remote_cmd = build_qemu_push_remote_cmd(remote_path, mode.as_deref());
-            run_ssh_with_input(&guest.name, &remote_cmd, &payload, &ssh_opts).await?
-        }
-    };
-
-    if output.exit_code != 0 {
-        let msg = if output.stderr.trim().is_empty() {
-            format!(
-                "push to {}/{} exited with {}",
-                guest.node, guest.name, output.exit_code
-            )
-        } else {
-            output.stderr.trim().to_string()
-        };
-        return Err(PvectlError::ExecFailed {
-            exit_code: output.exit_code,
-            message: msg,
-        });
+    if !plan.is_batch {
+        let result = push_single_file(
+            &guest,
+            node_cfg,
+            target,
+            &plan.files[0],
+            args.mkdir,
+            &ssh_opts,
+        )
+        .await?;
+        return render_transfer_result(&result, cfg.output, out);
     }
 
-    let result = TransferResult {
-        direction: "push".to_string(),
-        node: guest.node,
-        vmid: guest.vmid,
-        name: guest.name,
-        local: args.local.display().to_string(),
-        remote: args.remote,
-        bytes: payload.len(),
-        mode,
-    };
-    render_transfer_result(&result, cfg.output, out)
+    if !plan.remote_dirs.is_empty() {
+        for chunk in plan.remote_dirs.chunks(100) {
+            let (host, cmd) = match guest.kind {
+                GuestKind::Lxc => (
+                    node_cfg.effective_ssh_host(),
+                    build_lxc_mkdir_remote_cmd(guest.vmid, chunk),
+                ),
+                GuestKind::Qemu => (guest.name.as_str(), build_qemu_mkdir_remote_cmd(chunk)),
+            };
+            let mkdir_out = run_ssh(host, &cmd, &ssh_opts).await?;
+            check_ssh_exit(
+                mkdir_out.exit_code,
+                &mkdir_out.stderr,
+                "mkdir on",
+                &guest.node,
+                &guest.name,
+            )?;
+        }
+    }
+
+    let mut results = Vec::with_capacity(plan.files.len());
+    for file in &plan.files {
+        results.push(push_single_file(&guest, node_cfg, target, file, false, &ssh_opts).await?);
+    }
+    render_transfer_results(&results, cfg.output, out)
 }
 
 pub async fn run_pull(args: PullArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     let (target, remote_path) = parse_remote_spec(&args.remote)?;
-    let dest_path = resolve_pull_dest(&args.local, remote_path)?;
-
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let node_filter = cfg.default_node.as_deref();
-    let (all_guests, warnings) = coord.list_guests(cfg, node_filter).await?;
-    for warn in warnings {
-        eprintln!("warning: {warn}");
+    if args.recursive {
+        if args.local.exists() && !args.local.is_dir() {
+            return Err(PvectlError::InvalidInput(format!(
+                "local destination '{}' exists and is not a directory",
+                args.local.display()
+            )));
+        }
+        let (guest, node_cfg) = resolve_guest_and_node(target, cfg).await?;
+        let ssh_opts = SshOptions {
+            timeout_secs: cfg.timeout_secs,
+            control_master: true,
+            inherit_stdin: false,
+        };
+        let raw = match guest.kind {
+            GuestKind::Lxc => {
+                let remote_cmd = build_lxc_pull_recursive_remote_cmd(guest.vmid, remote_path);
+                run_ssh_raw(node_cfg.effective_ssh_host(), &remote_cmd, &ssh_opts).await?
+            }
+            GuestKind::Qemu => {
+                let remote_cmd = build_qemu_pull_recursive_remote_cmd(remote_path);
+                run_ssh_raw(&guest.name, &remote_cmd, &ssh_opts).await?
+            }
+        };
+        check_ssh_exit(
+            raw.exit_code,
+            &raw.stderr,
+            "pull from",
+            &guest.node,
+            &guest.name,
+        )?;
+        let results = extract_tar_to_dir(
+            &raw.stdout,
+            &args.local,
+            target,
+            trim_trailing_slashes(remote_path),
+            &guest.node,
+            guest.vmid,
+            &guest.name,
+        )?;
+        return render_transfer_results(&results, cfg.output, out);
     }
-    let guest = resolve_target(target, node_filter, &all_guests)?;
-    let node_cfg = cfg
-        .nodes
-        .iter()
-        .find(|n| n.name == guest.node)
-        .ok_or_else(|| PvectlError::NotFound {
-            target: guest.node.clone(),
-        })?;
 
+    let dest_path = resolve_pull_dest(&args.local, remote_path)?;
+    let (guest, node_cfg) = resolve_guest_and_node(target, cfg).await?;
     let ssh_opts = SshOptions {
         timeout_secs: cfg.timeout_secs,
         control_master: true,
@@ -246,20 +695,13 @@ pub async fn run_pull(args: PullArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
         }
     };
 
-    if raw.exit_code != 0 {
-        let msg = if raw.stderr.trim().is_empty() {
-            format!(
-                "pull from {}/{} exited with {}",
-                guest.node, guest.name, raw.exit_code
-            )
-        } else {
-            raw.stderr.trim().to_string()
-        };
-        return Err(PvectlError::ExecFailed {
-            exit_code: raw.exit_code,
-            message: msg,
-        });
-    }
+    check_ssh_exit(
+        raw.exit_code,
+        &raw.stderr,
+        "pull from",
+        &guest.node,
+        &guest.name,
+    )?;
 
     std::fs::write(&dest_path, &raw.stdout)?;
 
@@ -276,12 +718,19 @@ pub async fn run_pull(args: PullArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
     render_transfer_result(&result, cfg.output, out)
 }
 
-fn render_transfer_result(
-    result: &TransferResult,
-    format: crate::config::OutputFormat,
-    out: &mut dyn Write,
-) -> Result<()> {
-    let rows = vec![vec![
+const TRANSFER_HEADERS: &[&str] = &[
+    "DIRECTION",
+    "NODE",
+    "VMID",
+    "TARGET",
+    "BYTES",
+    "MODE",
+    "LOCAL",
+    "REMOTE",
+];
+
+fn transfer_result_row(result: &TransferResult) -> Vec<String> {
+    vec![
         result.direction.clone(),
         result.node.clone(),
         result.vmid.to_string(),
@@ -290,23 +739,30 @@ fn render_transfer_result(
         result.mode.clone().unwrap_or_else(|| "-".to_string()),
         result.local.clone(),
         result.remote.clone(),
-    ]];
+    ]
+}
+
+fn render_transfer_result(
+    result: &TransferResult,
+    format: crate::config::OutputFormat,
+    out: &mut dyn Write,
+) -> Result<()> {
     write_output(
         out,
         format,
-        &[
-            "DIRECTION",
-            "NODE",
-            "VMID",
-            "TARGET",
-            "BYTES",
-            "MODE",
-            "LOCAL",
-            "REMOTE",
-        ],
-        rows,
+        TRANSFER_HEADERS,
+        vec![transfer_result_row(result)],
         result,
     )
+}
+
+fn render_transfer_results(
+    results: &[TransferResult],
+    format: crate::config::OutputFormat,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let rows = results.iter().map(transfer_result_row).collect();
+    write_output(out, format, TRANSFER_HEADERS, rows, &results)
 }
 
 #[cfg(test)]
@@ -384,13 +840,50 @@ mod tests {
     }
 
     #[test]
+    fn test_posix_path_helpers() {
+        assert_eq!(trim_trailing_slashes("/etc/app/"), "/etc/app");
+        assert_eq!(trim_trailing_slashes("/etc/app///"), "/etc/app");
+        assert_eq!(trim_trailing_slashes("/"), "/");
+        assert_eq!(trim_trailing_slashes("///"), "/");
+
+        assert_eq!(remote_join("/", "a.txt"), "/a.txt");
+        assert_eq!(remote_join("/etc/app/", "a.yml"), "/etc/app/a.yml");
+        assert_eq!(remote_join("/etc/app", "sub/b.yml"), "/etc/app/sub/b.yml");
+        assert_eq!(remote_join("/etc/app/", ""), "/etc/app");
+
+        assert_eq!(remote_parent_dir("foo.txt"), None);
+        assert_eq!(remote_parent_dir("/foo.txt"), None);
+        assert_eq!(remote_parent_dir("/"), None);
+        assert_eq!(
+            remote_parent_dir("/etc/app/foo.txt").as_deref(),
+            Some("/etc/app")
+        );
+        assert_eq!(
+            remote_parent_dir("/etc/app//foo.txt").as_deref(),
+            Some("/etc/app")
+        );
+        assert_eq!(remote_parent_dir("sub/foo.txt").as_deref(), Some("sub"));
+    }
+
+    #[test]
     fn test_build_lxc_push_remote_cmd() {
-        let cmd = build_lxc_push_remote_cmd(101, "/usr/local/bin/update.sh", Some("0755"));
+        let cmd = build_lxc_push_remote_cmd(101, "/usr/local/bin/update.sh", Some("0755"), false);
         assert_eq!(cmd[0], "sh");
         assert_eq!(cmd[1], "-c");
         assert!(cmd[2].contains("pct push 101 \"$tmp\" /usr/local/bin/update.sh --perms 0755"));
+        assert!(!cmd[2].contains("mkdir -p"));
 
-        let quoted = build_lxc_push_remote_cmd(102, "/tmp/it's file.txt", None);
+        let with_mkdir =
+            build_lxc_push_remote_cmd(101, "/etc/my app/hooks.json", Some("0644"), true);
+        assert!(with_mkdir[2].starts_with("pct exec 101 -- mkdir -p '/etc/my app' && tmp="));
+        assert!(
+            with_mkdir[2].contains("pct push 101 \"$tmp\" '/etc/my app/hooks.json' --perms 0644")
+        );
+
+        let root_mkdir = build_lxc_push_remote_cmd(101, "/top.txt", None, true);
+        assert!(!root_mkdir[2].contains("mkdir -p"));
+
+        let quoted = build_lxc_push_remote_cmd(102, "/tmp/it's file.txt", None, false);
         assert!(quoted[2].contains("pct push 102 \"$tmp\" '"));
         assert!(!quoted[2].contains("--perms"));
     }
@@ -407,7 +900,7 @@ mod tests {
 
     #[test]
     fn test_build_qemu_push_and_pull_remote_cmd() {
-        let push_cmd = build_qemu_push_remote_cmd("/tmp/my file.sh", Some("0755"));
+        let push_cmd = build_qemu_push_remote_cmd("/tmp/my file.sh", Some("0755"), false);
         assert_eq!(push_cmd[0], "sh");
         assert_eq!(push_cmd[1], "-c");
         assert_eq!(
@@ -415,10 +908,325 @@ mod tests {
             "cat > '/tmp/my file.sh' && chmod 0755 '/tmp/my file.sh'"
         );
 
-        let push_no_mode = build_qemu_push_remote_cmd("/tmp/data.txt", None);
+        let push_mkdir = build_qemu_push_remote_cmd("/etc/app dir/app.conf", Some("0640"), true);
+        assert_eq!(
+            push_mkdir[2],
+            "mkdir -p '/etc/app dir' && cat > '/etc/app dir/app.conf' && chmod 0640 '/etc/app dir/app.conf'"
+        );
+
+        let push_root_mkdir = build_qemu_push_remote_cmd("/top.conf", None, true);
+        assert_eq!(push_root_mkdir[2], "cat > /top.conf");
+
+        let push_no_mode = build_qemu_push_remote_cmd("/tmp/data.txt", None, false);
         assert_eq!(push_no_mode[2], "cat > /tmp/data.txt");
 
         let pull_cmd = build_qemu_pull_remote_cmd("/etc/hosts");
         assert_eq!(pull_cmd, vec!["cat", "/etc/hosts"]);
+    }
+
+    #[test]
+    fn test_build_mkdir_and_recursive_pull_cmds() {
+        let dirs = vec!["/etc/app".to_string(), "/etc/app/sub".to_string()];
+        assert_eq!(
+            build_lxc_mkdir_remote_cmd(101, &dirs),
+            vec![
+                "pct",
+                "exec",
+                "101",
+                "--",
+                "mkdir",
+                "-p",
+                "/etc/app",
+                "/etc/app/sub"
+            ]
+        );
+        assert_eq!(
+            build_qemu_mkdir_remote_cmd(&dirs),
+            vec!["mkdir", "-p", "/etc/app", "/etc/app/sub"]
+        );
+        assert_eq!(
+            build_lxc_pull_recursive_remote_cmd(101, "/etc/traefik/conf.d/"),
+            vec![
+                "pct",
+                "exec",
+                "101",
+                "--",
+                "tar",
+                "-cf",
+                "-",
+                "-C",
+                "/etc/traefik/conf.d",
+                "."
+            ]
+        );
+        assert_eq!(
+            build_qemu_pull_recursive_remote_cmd("/etc/myapp/"),
+            vec!["tar", "-cf", "-", "-C", "/etc/myapp", "."]
+        );
+    }
+
+    #[test]
+    fn test_plan_push_single_multi_and_recursive() {
+        let dir = tempfile::tempdir().unwrap();
+        let file_a = dir.path().join("a.json");
+        let file_b = dir.path().join("b.sh");
+        let sub_dir = dir.path().join("conf.d");
+        let nested_dir = sub_dir.join("nested");
+        let empty_dir = sub_dir.join("empty");
+        std::fs::create_dir_all(&nested_dir).unwrap();
+        std::fs::create_dir_all(&empty_dir).unwrap();
+        std::fs::write(&file_a, "{}").unwrap();
+        std::fs::write(&file_b, "#!/bin/sh\n").unwrap();
+        let f1 = sub_dir.join("01.yml");
+        let f2 = nested_dir.join("02.yml");
+        std::fs::write(&f1, "a: 1\n").unwrap();
+        std::fs::write(&f2, "b: 2\n").unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file_a, std::fs::Permissions::from_mode(0o644)).unwrap();
+            std::fs::set_permissions(&file_b, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+
+        // Single file to explicit target
+        let single = plan_push(
+            &[file_a.to_string_lossy().into_owned()],
+            "/etc/webhook/a.json",
+            None,
+            false,
+            true,
+        )
+        .unwrap();
+        assert!(!single.is_batch);
+        assert_eq!(single.files.len(), 1);
+        assert_eq!(single.files[0].remote_path, "/etc/webhook/a.json");
+
+        // Single file into trailing-slash dir
+        let single_dir = plan_push(
+            &[file_a.to_string_lossy().into_owned()],
+            "/etc/webhook/",
+            None,
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(!single_dir.is_batch);
+        assert_eq!(single_dir.files[0].remote_path, "/etc/webhook/a.json");
+
+        // Multi-file without and with --mkdir
+        let multi_no_mkdir = plan_push(
+            &[
+                file_a.to_string_lossy().into_owned(),
+                file_b.to_string_lossy().into_owned(),
+            ],
+            "/etc/webhook/",
+            None,
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(multi_no_mkdir.is_batch);
+        assert!(multi_no_mkdir.remote_dirs.is_empty());
+        assert_eq!(multi_no_mkdir.files.len(), 2);
+        assert_eq!(multi_no_mkdir.files[0].remote_path, "/etc/webhook/a.json");
+        assert_eq!(multi_no_mkdir.files[1].remote_path, "/etc/webhook/b.sh");
+        #[cfg(unix)]
+        {
+            assert_eq!(multi_no_mkdir.files[0].mode.as_deref(), Some("0644"));
+            assert_eq!(multi_no_mkdir.files[1].mode.as_deref(), Some("0755"));
+        }
+
+        let multi_mkdir = plan_push(
+            &[
+                file_a.to_string_lossy().into_owned(),
+                file_b.to_string_lossy().into_owned(),
+            ],
+            "/etc/webhook",
+            Some("640"),
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(multi_mkdir.remote_dirs, vec!["/etc/webhook"]);
+        assert_eq!(multi_mkdir.files[0].mode.as_deref(), Some("0640"));
+        assert_eq!(multi_mkdir.files[1].mode.as_deref(), Some("0640"));
+
+        // Directory without -r fails
+        assert!(matches!(
+            plan_push(
+                &[sub_dir.to_string_lossy().into_owned()],
+                "/etc/traefik/",
+                None,
+                false,
+                false
+            ),
+            Err(PvectlError::InvalidInput(_))
+        ));
+
+        // Recursive dir without trailing slash on source + trailing slash on remote nests dir name
+        let rec_nested = plan_push(
+            &[sub_dir.to_string_lossy().into_owned()],
+            "/etc/traefik/",
+            Some("0644"),
+            true,
+            true,
+        )
+        .unwrap();
+        assert!(rec_nested.is_batch);
+        assert_eq!(
+            rec_nested.remote_dirs,
+            vec![
+                "/etc/traefik/conf.d",
+                "/etc/traefik/conf.d/empty",
+                "/etc/traefik/conf.d/nested",
+            ]
+        );
+        assert_eq!(
+            rec_nested
+                .files
+                .iter()
+                .map(|f| f.remote_path.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "/etc/traefik/conf.d/01.yml",
+                "/etc/traefik/conf.d/nested/02.yml",
+            ]
+        );
+        assert!(rec_nested
+            .files
+            .iter()
+            .all(|f| f.mode.as_deref() == Some("0644")));
+
+        // Recursive dir with trailing slash on source copies contents directly
+        let src_with_slash = format!("{}/", sub_dir.display());
+        let rec_contents =
+            plan_push(&[src_with_slash], "/etc/traefik/conf.d/", None, true, false).unwrap();
+        assert_eq!(
+            rec_contents
+                .files
+                .iter()
+                .map(|f| f.remote_path.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "/etc/traefik/conf.d/01.yml",
+                "/etc/traefik/conf.d/nested/02.yml",
+            ]
+        );
+
+        // Mixed file + dir
+        let mixed = plan_push(
+            &[
+                file_a.to_string_lossy().into_owned(),
+                sub_dir.to_string_lossy().into_owned(),
+            ],
+            "/etc/app/",
+            None,
+            true,
+            true,
+        )
+        .unwrap();
+        assert_eq!(mixed.files.len(), 3);
+        assert_eq!(mixed.files[0].remote_path, "/etc/app/a.json");
+        assert_eq!(mixed.files[1].remote_path, "/etc/app/conf.d/01.yml");
+        assert_eq!(mixed.files[2].remote_path, "/etc/app/conf.d/nested/02.yml");
+
+        // Invalid octal mode fails fast
+        assert!(matches!(
+            plan_push(
+                &[file_a.to_string_lossy().into_owned()],
+                "/tmp/a.json",
+                Some("999"),
+                false,
+                false
+            ),
+            Err(PvectlError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn test_extract_tar_to_dir_and_rejects_traversal() {
+        let mut tar_buf = Vec::new();
+        {
+            let mut builder = tar::Builder::new(&mut tar_buf);
+            let mut dir_hdr = tar::Header::new_gnu();
+            dir_hdr.set_entry_type(tar::EntryType::Directory);
+            dir_hdr.set_mode(0o755);
+            dir_hdr.set_size(0);
+            dir_hdr.set_cksum();
+            builder
+                .append_data(&mut dir_hdr, "./empty", std::io::empty())
+                .unwrap();
+
+            let data1 = b"http:\n  routers: {}\n";
+            let mut hdr1 = tar::Header::new_gnu();
+            hdr1.set_mode(0o4755);
+            hdr1.set_size(data1.len() as u64);
+            hdr1.set_cksum();
+            builder
+                .append_data(&mut hdr1, "./sub/routers.yml", &data1[..])
+                .unwrap();
+            builder.finish().unwrap();
+        }
+
+        let dest = tempfile::tempdir().unwrap();
+        let results = extract_tar_to_dir(
+            &tar_buf,
+            dest.path(),
+            "caddy",
+            "/etc/traefik/conf.d",
+            "pve04",
+            101,
+            "caddy",
+        )
+        .unwrap();
+        assert!(dest.path().join("empty").is_dir());
+        assert_eq!(
+            std::fs::read(dest.path().join("sub/routers.yml")).unwrap(),
+            b"http:\n  routers: {}\n"
+        );
+        assert_eq!(results.len(), 1);
+        assert_eq!(
+            results[0].remote,
+            "caddy:/etc/traefik/conf.d/sub/routers.yml"
+        );
+        assert_eq!(results[0].bytes, 20);
+        #[cfg(unix)]
+        assert_eq!(results[0].mode.as_deref(), Some("0755"));
+
+        // Reject path traversal
+        for bad_path in ["../escape.txt", "/etc/passwd"] {
+            let mut bad_tar = Vec::new();
+            {
+                let mut builder = tar::Builder::new(&mut bad_tar);
+                let mut hdr = tar::Header::new_gnu();
+                hdr.set_mode(0o644);
+                hdr.set_size(3);
+                hdr.set_cksum();
+                let bytes = hdr.as_mut_bytes();
+                let name_bytes = bad_path.as_bytes();
+                bytes[..name_bytes.len()].copy_from_slice(name_bytes);
+                bytes[name_bytes.len()] = 0;
+                hdr.set_cksum();
+                builder.append(&hdr, &b"bad"[..]).unwrap();
+                builder.finish().unwrap();
+            }
+            let err_dest = tempfile::tempdir().unwrap();
+            assert!(
+                matches!(
+                    extract_tar_to_dir(
+                        &bad_tar,
+                        err_dest.path(),
+                        "caddy",
+                        "/etc/app",
+                        "pve04",
+                        101,
+                        "caddy"
+                    ),
+                    Err(PvectlError::InvalidInput(_))
+                ),
+                "expected InvalidInput for {bad_path}"
+            );
+        }
     }
 }

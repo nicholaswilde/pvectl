@@ -100,12 +100,14 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--mkdir[Create missing remote parent directories before copying]' \
+'-r[Copy directories recursively]' \
+'--recursive[Copy directories recursively]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':local -- Local file path to upload:_files' \
-':remote -- Remote destination (<target>\:<remote_path>):_default' \
+'*::paths -- Local source path(s) followed by remote destination (<target>\:<remote_path>):_default' \
 && ret=0
 ;;
 (pull)
@@ -119,6 +121,8 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-r[Copy directories recursively]' \
+'--recursive[Copy directories recursively]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -1762,8 +1766,8 @@ _pvectl_commands() {
     local commands; commands=(
 'ls:List nodes, LXC containers, and QEMU VMs across configured nodes' \
 'exec:Execute a command on a single guest or fan out in parallel' \
-'push:Copy a local file into a guest (LXC via pct push, QEMU via SSH)' \
-'pull:Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)' \
+'push:Copy local file(s) or directories into a guest (LXC via pct push, QEMU via SSH)' \
+'pull:Copy a file or directory from a guest to the local machine (LXC via pct pull, QEMU via SSH)' \
 'ip:Resolve and print a guest'\''s primary IP address' \
 'resolve:Resolve a guest target (VMID or hostname) to its owning node and metadata' \
 'ct:Create and manage LXC containers' \
@@ -2043,8 +2047,8 @@ _pvectl__subcmd__help_commands() {
     local commands; commands=(
 'ls:List nodes, LXC containers, and QEMU VMs across configured nodes' \
 'exec:Execute a command on a single guest or fan out in parallel' \
-'push:Copy a local file into a guest (LXC via pct push, QEMU via SSH)' \
-'pull:Copy a file from a guest to the local machine (LXC via pct pull, QEMU via SSH)' \
+'push:Copy local file(s) or directories into a guest (LXC via pct push, QEMU via SSH)' \
+'pull:Copy a file or directory from a guest to the local machine (LXC via pct pull, QEMU via SSH)' \
 'ip:Resolve and print a guest'\''s primary IP address' \
 'resolve:Resolve a guest target (VMID or hostname) to its owning node and metadata' \
 'ct:Create and manage LXC containers' \

@@ -3146,7 +3146,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__pull)
-            opts="-C -n -o -t -k -h --config --node --output --concurrency --timeout --insecure --help"
+            opts="-r -C -n -o -t -k -h --recursive --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3196,7 +3196,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__push)
-            opts="-m -C -n -o -t -k -h --perms --mode --config --node --output --concurrency --timeout --insecure --help"
+            opts="-m -r -C -n -o -t -k -h --perms --mode --mkdir --recursive --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

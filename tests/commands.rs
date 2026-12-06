@@ -1699,29 +1699,75 @@ async fn test_run_ct_exec_and_wake() {
     fs::write(&sample_file, "hello\n").unwrap();
     for bad_push in [
         PushArgs {
-            local: sample_file.clone(),
-            remote: "no-colon".into(),
+            paths: vec![sample_file.to_string_lossy().into_owned()],
             mode: None,
+            mkdir: false,
+            recursive: false,
         },
         PushArgs {
-            local: sample_file.clone(),
-            remote: "caddy:".into(),
+            paths: vec![
+                sample_file.to_string_lossy().into_owned(),
+                "no-colon".into(),
+            ],
             mode: None,
+            mkdir: false,
+            recursive: false,
         },
         PushArgs {
-            local: dir.path().join("does-not-exist.txt"),
-            remote: "caddy:/tmp/x".into(),
+            paths: vec![sample_file.to_string_lossy().into_owned(), "caddy:".into()],
             mode: None,
+            mkdir: false,
+            recursive: false,
         },
         PushArgs {
-            local: dir.path().to_path_buf(),
-            remote: "caddy:/tmp/x".into(),
+            paths: vec![
+                dir.path()
+                    .join("does-not-exist.txt")
+                    .to_string_lossy()
+                    .into_owned(),
+                "caddy:/tmp/x".into(),
+            ],
             mode: None,
+            mkdir: false,
+            recursive: false,
         },
         PushArgs {
-            local: sample_file,
-            remote: "caddy:/tmp/x".into(),
+            paths: vec![
+                dir.path().to_string_lossy().into_owned(),
+                "caddy:/tmp/x".into(),
+            ],
+            mode: None,
+            mkdir: false,
+            recursive: false,
+        },
+        PushArgs {
+            paths: vec![
+                sample_file.to_string_lossy().into_owned(),
+                dir.path().to_string_lossy().into_owned(),
+                "caddy:/tmp/".into(),
+            ],
+            mode: None,
+            mkdir: false,
+            recursive: false,
+        },
+        PushArgs {
+            paths: vec![
+                sample_file.to_string_lossy().into_owned(),
+                "caddy:/tmp/x".into(),
+            ],
             mode: Some("999".into()),
+            mkdir: false,
+            recursive: false,
+        },
+        PushArgs {
+            paths: vec![
+                sample_file.to_string_lossy().into_owned(),
+                sample_file.to_string_lossy().into_owned(),
+                "caddy:/tmp/".into(),
+            ],
+            mode: Some("999".into()),
+            mkdir: true,
+            recursive: false,
         },
     ] {
         let mut out = Vec::new();
@@ -1740,10 +1786,17 @@ async fn test_run_ct_exec_and_wake() {
         PullArgs {
             remote: "missing-colon".into(),
             local: dir.path().join("out.txt"),
+            recursive: false,
         },
         PullArgs {
             remote: "caddy:/etc/dir/".into(),
             local: dir.path().join("out.txt"),
+            recursive: false,
+        },
+        PullArgs {
+            remote: "caddy:/etc/dir/".into(),
+            local: sample_file.clone(),
+            recursive: true,
         },
     ] {
         let mut out = Vec::new();
