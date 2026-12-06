@@ -138,12 +138,7 @@ impl ProxmoxClient {
         Ok(())
     }
 
-    async fn request<T: DeserializeOwned>(
-        &self,
-        method: Method,
-        path: &str,
-        body: Option<&Value>,
-    ) -> Result<T> {
+    async fn request_raw(&self, method: Method, path: &str, body: Option<&Value>) -> Result<Value> {
         let url = self
             .base_url
             .join(path.trim_start_matches('/'))
@@ -215,17 +210,26 @@ impl ProxmoxClient {
                 });
             }
 
-            let val: Value = resp.json().await.map_err(|e| PvectlError::Network {
+            return resp.json().await.map_err(|e| PvectlError::Network {
                 node: self.node_name.clone(),
                 source: e,
-            })?;
-            let inner = val.get("data").cloned().unwrap_or(val);
-            return serde_json::from_value(inner).map_err(PvectlError::Json);
+            });
         }
 
         Err(last_err.unwrap_or_else(|| {
             PvectlError::Other(format!("request to '{}' failed", self.node_name))
         }))
+    }
+
+    async fn request<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<T> {
+        let val = self.request_raw(method, path, body).await?;
+        let inner = val.get("data").cloned().unwrap_or(val);
+        serde_json::from_value(inner).map_err(PvectlError::Json)
     }
 
     pub async fn get_version(&self) -> Result<VersionInfo> {
@@ -234,6 +238,12 @@ impl ProxmoxClient {
 
     pub async fn get_nodes(&self) -> Result<Vec<NodeInfo>> {
         self.request(Method::GET, "nodes", None).await
+    }
+
+    /// Fetch node runtime status metadata from `/nodes/{node}/status` (kversion, cpuinfo, etc.).
+    pub async fn get_node_status(&self, node: &str) -> Result<Value> {
+        let path = format!("nodes/{node}/status");
+        self.request(Method::GET, &path, None).await
     }
 
     pub async fn get_lxc_list(&self, node: &str) -> Result<Vec<GuestSummary>> {
@@ -449,18 +459,52 @@ impl ProxmoxClient {
         self.request(Method::DELETE, &path, None).await
     }
 
+    async fn get_syslog_page(
+        &self,
+        node: &str,
+        start: Option<usize>,
+        limit: usize,
+        since: Option<&str>,
+    ) -> Result<(Vec<LogEntry>, Option<usize>)> {
+        let mut path = match start {
+            Some(offset) => format!("nodes/{node}/syslog?start={offset}&limit={limit}"),
+            None => format!("nodes/{node}/syslog?limit={limit}"),
+        };
+        if let Some(s) = since {
+            path.push_str("&since=");
+            path.push_str(&s.replace(' ', "%20"));
+        }
+        let val = self.request_raw(Method::GET, &path, None).await?;
+        let total = val
+            .get("total")
+            .and_then(|v| {
+                v.as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+            })
+            .and_then(|n| usize::try_from(n).ok());
+        let inner = val.get("data").cloned().unwrap_or(val);
+        let entries: Vec<LogEntry> = serde_json::from_value(inner).map_err(PvectlError::Json)?;
+        Ok((entries, total))
+    }
+
+    /// Fetch node syslog entries, preferring tail-first pagination when Proxmox reports `total > limit`.
     pub async fn get_syslog(
         &self,
         node: &str,
         limit: usize,
         since: Option<&str>,
     ) -> Result<Vec<LogEntry>> {
-        let mut path = format!("nodes/{node}/syslog?limit={limit}");
-        if let Some(s) = since {
-            path.push_str("&since=");
-            path.push_str(&s.replace(' ', "%20"));
+        let (entries, total) = self.get_syslog_page(node, None, limit, since).await?;
+        if let Some(total) = total {
+            if limit > 0 && total > limit {
+                let tail_start = total - limit;
+                let (tail, _) = self
+                    .get_syslog_page(node, Some(tail_start), limit, since)
+                    .await?;
+                return Ok(tail);
+            }
         }
-        self.request(Method::GET, &path, None).await
+        Ok(entries)
     }
 
     pub async fn get_storages(&self, node: &str) -> Result<Vec<StorageEntry>> {

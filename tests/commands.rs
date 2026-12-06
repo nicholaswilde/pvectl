@@ -26,7 +26,7 @@ use pvectl::wol::{
 };
 use serde_json::json;
 use tempfile::tempdir;
-use wiremock::matchers::{body_json, method, path, query_param};
+use wiremock::matchers::{body_json, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn fixture(name: &str) -> String {
@@ -77,6 +77,7 @@ fn resolved_for(uri: &str, token_env: &str, output: OutputFormat) -> ResolvedCon
         concurrency: 4,
         timeout_secs: 5,
         insecure: true,
+        logs_since: pvectl::config::DEFAULT_LOGS_SINCE.to_string(),
         default_node: None,
         lxc_defaults: ResolvedLxcDefaults::default(),
         nodes: vec![NodeConfig {
@@ -278,6 +279,7 @@ fn test_config_layers_validation_and_tokens() {
             concurrency: Some(2),
             timeout_secs: Some(15),
             insecure: Some(false),
+            logs_since: Some("24h".into()),
         },
         lxc_defaults: LxcDefaults {
             unprivileged: Some(true),
@@ -290,6 +292,7 @@ fn test_config_layers_validation_and_tokens() {
             memory: Some(512),
             cores: Some(1),
             rootfs_gb: Some(4),
+            ..Default::default()
         },
         nodes: vec![NodeConfig {
             name: "pve01".into(),
@@ -313,6 +316,7 @@ fn test_config_layers_validation_and_tokens() {
         vec![],
     )
     .unwrap();
+    assert_eq!(merged.logs_since, "24h");
     assert_eq!(merged.lxc_defaults.storage, "zfs");
     assert_eq!(merged.lxc_defaults.memory, 512);
     assert!(merged.nodes[0].is_insecure(merged.insecure));
@@ -791,28 +795,44 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
     let fixed_now =
         chrono::TimeZone::with_ymd_and_hms(&chrono::Local, 2026, 12, 5, 22, 30, 0).unwrap();
     assert_eq!(
-        pvectl::commands::logs::resolve_since("30s", fixed_now).unwrap(),
-        "2026-12-05 22:29:30"
+        pvectl::commands::logs::resolve_since("all", fixed_now).unwrap(),
+        None
     );
     assert_eq!(
-        pvectl::commands::logs::resolve_since("15m", fixed_now).unwrap(),
-        "2026-12-05 22:15:00"
+        pvectl::commands::logs::resolve_since("30s", fixed_now)
+            .unwrap()
+            .as_deref(),
+        Some("2026-12-05 22:29:30")
     );
     assert_eq!(
-        pvectl::commands::logs::resolve_since("2h", fixed_now).unwrap(),
-        "2026-12-05 20:30:00"
+        pvectl::commands::logs::resolve_since("15m", fixed_now)
+            .unwrap()
+            .as_deref(),
+        Some("2026-12-05 22:15:00")
     );
     assert_eq!(
-        pvectl::commands::logs::resolve_since("1d", fixed_now).unwrap(),
-        "2026-12-04 22:30:00"
+        pvectl::commands::logs::resolve_since("2h", fixed_now)
+            .unwrap()
+            .as_deref(),
+        Some("2026-12-05 20:30:00")
     );
     assert_eq!(
-        pvectl::commands::logs::resolve_since("2026-12-05", fixed_now).unwrap(),
-        "2026-12-05"
+        pvectl::commands::logs::resolve_since("1d", fixed_now)
+            .unwrap()
+            .as_deref(),
+        Some("2026-12-04 22:30:00")
     );
     assert_eq!(
-        pvectl::commands::logs::resolve_since("2026-12-05 22:00:00", fixed_now).unwrap(),
-        "2026-12-05 22:00:00"
+        pvectl::commands::logs::resolve_since("2026-12-05", fixed_now)
+            .unwrap()
+            .as_deref(),
+        Some("2026-12-05")
+    );
+    assert_eq!(
+        pvectl::commands::logs::resolve_since("2026-12-05 22:00:00", fixed_now)
+            .unwrap()
+            .as_deref(),
+        Some("2026-12-05 22:00:00")
     );
     for bad in ["", "0h", "abc", "2026-99-99"] {
         assert!(matches!(
@@ -997,15 +1017,8 @@ async fn test_run_ct_exec_and_wake() {
     // ct create validation + dry-run (Json & Table, with & without vmid/bootstrap)
     let base_create = CtCreateArgs {
         hostname: "app01".into(),
-        vmid: None,
-        template: None,
-        storage: None,
-        memory: None,
-        cores: None,
-        rootfs_gb: None,
-        bridge: None,
         dry_run: true,
-        bootstrap: false,
+        ..Default::default()
     };
     let mut out = Vec::new();
     assert!(matches!(
@@ -1062,6 +1075,53 @@ async fn test_run_ct_exec_and_wake() {
     .unwrap();
     assert!(String::from_utf8(out).unwrap().contains("<next-vmid>"));
 
+    // Invalid network flags fail before touching API/SSH
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Create(CtCreateArgs {
+                        pin_dhcp: true,
+                        ip: Some("192.168.1.50/24".into()),
+                        ..base_create.clone()
+                    }),
+                }),
+                cfg_path.clone(),
+                None,
+                Some("pve04"),
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::InvalidInput(_)
+    ));
+
+    // Missing --ssh-public-keys file fails upfront on non-dry-run
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Create(CtCreateArgs {
+                        dry_run: false,
+                        ssh_public_keys: Some("/nonexistent/pvectl-key.pub".into()),
+                        ..base_create.clone()
+                    }),
+                }),
+                cfg_path.clone(),
+                None,
+                Some("pve04"),
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::InvalidInput(_)
+    ));
+
+    // Non-dry-run without --vmid queries /cluster/nextid (404 on bare mock -> Api error)
     let mut out = Vec::new();
     assert!(matches!(
         pvectl::run(
@@ -1080,8 +1140,80 @@ async fn test_run_ct_exec_and_wake() {
         )
         .await
         .unwrap_err(),
-        PvectlError::InvalidInput(_)
+        PvectlError::Api { .. }
     ));
+
+    // Dry-run against API auto-allocates nextid + newest arch-matched template
+    let ct_srv = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/nextid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": 115})))
+        .mount(&ct_srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {"kversion": "Linux 6.8.12-8-pve #1 SMP aarch64 GNU/Linux"}
+        })))
+        .mount(&ct_srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("storages.json")))
+        .mount(&ct_srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage/local/content"))
+        .and(query_param("content", "vztmpl"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {"volid": "local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst", "size": 100},
+                {"volid": "local:vztmpl/debian-13-standard_13.1-2_arm64.tar.zst", "size": 100},
+                {"volid": "local:vztmpl/debian-13-standard_13.10-1_arm64.tar.zst", "size": 100}
+            ]
+        })))
+        .mount(&ct_srv)
+        .await;
+    let ct_cfg_dir = tempdir().unwrap();
+    let ct_cfg_path = write_cfg(
+        ct_cfg_dir.path(),
+        &ct_srv.uri(),
+        "PVECTL_CMD_TEST_CT_TOK",
+        "json",
+        true,
+    );
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Create(CtCreateArgs {
+                    hostname: "app02".into(),
+                    dry_run: true,
+                    pin_dhcp: true,
+                    nameserver: Some("192.168.1.88 192.168.1.250".into()),
+                    password_cmd: Some("printf secret".into()),
+                    ..Default::default()
+                }),
+            }),
+            ct_cfg_path,
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let dry_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(dry_json["vmid"], "115");
+    assert_eq!(
+        dry_json["template"],
+        "local:vztmpl/debian-13-standard_13.10-1_arm64.tar.zst"
+    );
+    assert_eq!(dry_json["pin_dhcp"], true);
+    assert!(dry_json["pct_create"]
+        .as_str()
+        .unwrap()
+        .contains("<redacted>"));
 
     // ct start/stop/shutdown/restart/status + error on QEMU VM
     for cmd in [
@@ -2801,4 +2933,173 @@ async fn test_run_guest_clone_and_rm() {
     assert_eq!(vm_rm_json["action"], "destroy");
     assert_eq!(vm_rm_json["purge"], false);
     assert_eq!(vm_rm_json["task_status"], "OK");
+}
+
+#[tokio::test]
+async fn test_logs_default_since_and_tail_first_run() {
+    let server = MockServer::start().await;
+
+    // First page returns total=50 > limit=5 -> triggers tail request with start=45
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "5"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 50,
+            "data": [{"n": 1, "t": "old head line"}]
+        })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("start", "45"))
+        .and(query_param("limit", "5"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 50,
+            "data": [
+                {"n": 46, "t": "recent tail line 46"},
+                {"n": 50, "t": "recent tail line 50"}
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    std::env::set_var("PVECTL_CMD_TEST_LOGS_TOK", "root@pam!pvectl=sec");
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(
+        dir.path(),
+        &server.uri(),
+        "PVECTL_CMD_TEST_LOGS_TOK",
+        "plain",
+        false,
+    );
+
+    // 1. Bare `logs --limit 5` sends default `since` (~1h ago) and returns tail lines
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Logs(LogsArgs {
+                level: None,
+                service: None,
+                limit: 5,
+                since: None,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("recent tail line 50"));
+    assert!(!text.contains("old head line"));
+
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(reqs.len(), 2);
+    for req in &reqs {
+        let q = req.url.query().unwrap_or_default();
+        assert!(q.contains("since="), "expected default since in query: {q}");
+    }
+
+    // 2. `--since all` omits `since` query param completely
+    let server_all = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "5"))
+        .and(query_param_is_missing("since"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 2,
+            "data": [{"n": 1, "t": "full history entry"}]
+        })))
+        .expect(1)
+        .mount(&server_all)
+        .await;
+
+    let cfg_all = write_cfg(
+        dir.path(),
+        &server_all.uri(),
+        "PVECTL_CMD_TEST_LOGS_TOK",
+        "plain",
+        false,
+    );
+    let mut out_all = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Logs(LogsArgs {
+                level: None,
+                service: None,
+                limit: 5,
+                since: Some("all".into()),
+            }),
+            cfg_all,
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out_all,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out_all)
+        .unwrap()
+        .contains("full history entry"));
+
+    // 3. Config `[defaults].logs_since = "all"` omits `since` when `--since` is omitted
+    let server_cfg_all = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "5"))
+        .and(query_param_is_missing("since"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 1,
+            "data": [{"n": 1, "t": "config all history"}]
+        })))
+        .expect(1)
+        .mount(&server_cfg_all)
+        .await;
+
+    let cfg_custom_path = dir.path().join("pvectl-logs-all.toml");
+    fs::write(
+        &cfg_custom_path,
+        format!(
+            r#"
+[defaults]
+output = "plain"
+timeout_secs = 5
+insecure = true
+logs_since = "all"
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+token_env = "PVECTL_CMD_TEST_LOGS_TOK"
+insecure = true
+"#,
+            server_cfg_all.uri()
+        ),
+    )
+    .unwrap();
+
+    let mut out_cfg_all = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Logs(LogsArgs {
+                level: None,
+                service: None,
+                limit: 5,
+                since: None,
+            }),
+            cfg_custom_path,
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out_cfg_all,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out_cfg_all)
+        .unwrap()
+        .contains("config all history"));
 }

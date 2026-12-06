@@ -365,16 +365,16 @@ pub struct GuestRmArgs {
     pub wait: bool,
 }
 
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct CtCreateArgs {
     /// Container hostname
     pub hostname: String,
 
-    /// Explicit container VMID
+    /// Explicit container VMID (auto-allocated via cluster/nextid if omitted)
     #[arg(long)]
     pub vmid: Option<u64>,
 
-    /// Template volid or partial match (defaults to lxc_defaults.template_match)
+    /// Template volid or partial match (auto-resolves newest matching volid; defaults to lxc_defaults.template_match)
     #[arg(long)]
     pub template: Option<String>,
 
@@ -398,6 +398,34 @@ pub struct CtCreateArgs {
     #[arg(long)]
     pub bridge: Option<String>,
 
+    /// DNS nameserver(s) (passed to `pct create --nameserver`)
+    #[arg(long, visible_alias = "dns", value_name = "DNS")]
+    pub nameserver: Option<String>,
+
+    /// Static IPv4/IPv6 CIDR (e.g. `192.168.1.50/24`) or `dhcp`
+    #[arg(long, value_name = "CIDR")]
+    pub ip: Option<String>,
+
+    /// Default gateway IP address (used with static `--ip` or `--pin-dhcp`)
+    #[arg(long, value_name = "IP")]
+    pub gw: Option<String>,
+
+    /// Acquire a DHCP lease on start and pin it as a static IP via `pct set --net0`
+    #[arg(long)]
+    pub pin_dhcp: bool,
+
+    /// Command run locally whose first stdout line sets the container root password
+    #[arg(long, value_name = "CMD")]
+    pub password_cmd: Option<String>,
+
+    /// Local SSH public keys file uploaded for container root access
+    #[arg(long, value_name = "PATH")]
+    pub ssh_public_keys: Option<PathBuf>,
+
+    /// Packages to install during bootstrap (space- or comma-separated; implies `--bootstrap`)
+    #[arg(long, value_name = "LIST")]
+    pub packages: Option<String>,
+
     /// Print generated pct create / bootstrap commands without executing
     #[arg(long)]
     pub dry_run: bool,
@@ -405,6 +433,10 @@ pub struct CtCreateArgs {
     /// Run idempotent post-create bootstrap (openssh-server, syncthing, purge cloud-init)
     #[arg(long)]
     pub bootstrap: bool,
+
+    /// Keep the partial container instead of stopping and purging it on create/bootstrap failure
+    #[arg(long)]
+    pub no_rollback: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -480,7 +512,7 @@ pub struct LogsArgs {
     #[arg(long, default_value_t = 50)]
     pub limit: usize,
 
-    /// Start time filter: relative duration (e.g. '30m', '1h', '2d') or 'YYYY-MM-DD[ HH:MM:SS]'
+    /// Start time filter: relative duration (e.g. '30m', '1h', '2d'), 'YYYY-MM-DD[ HH:MM:SS]', or 'all' (defaults to config '[defaults].logs_since' or '1h')
     #[arg(long)]
     pub since: Option<String>,
 }
@@ -1241,6 +1273,60 @@ mod tests {
                 }
                 _ => panic!("expected vm rm"),
             }
+        }
+
+        let ct_full = Cli::try_parse_from([
+            "pvectl",
+            "ct",
+            "create",
+            "web01",
+            "--nameserver",
+            "192.168.1.88 192.168.1.250",
+            "--ip",
+            "192.168.1.50/24",
+            "--gw",
+            "192.168.1.1",
+            "--pin-dhcp",
+            "--password-cmd",
+            "pass show proxmox/lxc-default-password",
+            "--ssh-public-keys",
+            "/tmp/id_ed25519.pub",
+            "--packages",
+            "openssh-server micro python3",
+            "--no-rollback",
+        ])
+        .unwrap();
+        match ct_full.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Create(a),
+            }) => {
+                assert_eq!(a.hostname, "web01");
+                assert_eq!(a.vmid, None);
+                assert_eq!(a.nameserver.as_deref(), Some("192.168.1.88 192.168.1.250"));
+                assert_eq!(a.ip.as_deref(), Some("192.168.1.50/24"));
+                assert_eq!(a.gw.as_deref(), Some("192.168.1.1"));
+                assert!(a.pin_dhcp);
+                assert_eq!(
+                    a.password_cmd.as_deref(),
+                    Some("pass show proxmox/lxc-default-password")
+                );
+                assert_eq!(
+                    a.ssh_public_keys.as_deref(),
+                    Some(std::path::Path::new("/tmp/id_ed25519.pub"))
+                );
+                assert_eq!(a.packages.as_deref(), Some("openssh-server micro python3"));
+                assert!(a.no_rollback);
+            }
+            _ => panic!("expected ct create"),
+        }
+
+        let ct_dns_alias =
+            Cli::try_parse_from(["pvectl", "ct", "create", "web02", "--dns", "1.1.1.1"]).unwrap();
+        match ct_dns_alias.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Create(a),
+            }) => assert_eq!(a.nameserver.as_deref(), Some("1.1.1.1")),
+            _ => panic!("expected ct create with --dns"),
         }
     }
 }

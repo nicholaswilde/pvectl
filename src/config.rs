@@ -27,6 +27,9 @@ pub struct ConfigFile {
     pub nodes: Vec<NodeConfig>,
 }
 
+/// Built-in default `--since` window for `pvectl logs` when omitted.
+pub const DEFAULT_LOGS_SINCE: &str = "1h";
+
 /// Global defaults section (`[defaults]`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct DefaultsConfig {
@@ -34,6 +37,7 @@ pub struct DefaultsConfig {
     pub concurrency: Option<usize>,
     pub timeout_secs: Option<u64>,
     pub insecure: Option<bool>,
+    pub logs_since: Option<String>,
 }
 
 /// LXC creation defaults (`[lxc_defaults]`).
@@ -49,6 +53,10 @@ pub struct LxcDefaults {
     pub memory: Option<u64>,
     pub cores: Option<u32>,
     pub rootfs_gb: Option<u32>,
+    pub nameserver: Option<String>,
+    pub packages: Option<Vec<String>>,
+    pub password_cmd: Option<String>,
+    pub ssh_public_keys: Option<String>,
 }
 
 /// Resolved LXC defaults with built-in fallbacks applied.
@@ -64,6 +72,10 @@ pub struct ResolvedLxcDefaults {
     pub memory: u64,
     pub cores: u32,
     pub rootfs_gb: u32,
+    pub nameserver: Option<String>,
+    pub packages: Vec<String>,
+    pub password_cmd: Option<String>,
+    pub ssh_public_keys: Option<String>,
 }
 
 impl Default for ResolvedLxcDefaults {
@@ -79,6 +91,10 @@ impl Default for ResolvedLxcDefaults {
             memory: 1024,
             cores: 2,
             rootfs_gb: 8,
+            nameserver: None,
+            packages: vec!["openssh-server".to_string(), "syncthing".to_string()],
+            password_cmd: None,
+            ssh_public_keys: None,
         }
     }
 }
@@ -132,6 +148,7 @@ pub struct ResolvedConfig {
     pub concurrency: usize,
     pub timeout_secs: u64,
     pub insecure: bool,
+    pub logs_since: String,
     pub default_node: Option<String>,
     pub lxc_defaults: ResolvedLxcDefaults,
     pub nodes: Vec<NodeConfig>,
@@ -147,6 +164,7 @@ output = "table"
 concurrency = 8
 timeout_secs = 30
 insecure = true
+logs_since = "1h"
 
 [lxc_defaults]
 unprivileged = false
@@ -255,6 +273,7 @@ pub fn resolve_config_layers(
     let mut concurrency = 8usize;
     let mut timeout_secs = 30u64;
     let mut insecure = false;
+    let mut logs_since = DEFAULT_LOGS_SINCE.to_string();
     let mut lxc = ResolvedLxcDefaults::default();
     let mut nodes: Vec<NodeConfig> = Vec::new();
 
@@ -270,6 +289,9 @@ pub fn resolve_config_layers(
         }
         if let Some(i) = layer.defaults.insecure {
             insecure = i;
+        }
+        if let Some(ref s) = layer.defaults.logs_since {
+            logs_since = s.clone();
         }
         merge_lxc_defaults(&mut lxc, &layer.lxc_defaults);
         for node in &layer.nodes {
@@ -305,6 +327,7 @@ pub fn resolve_config_layers(
         concurrency,
         timeout_secs,
         insecure,
+        logs_since,
         default_node: overrides.node.clone(),
         lxc_defaults: lxc,
         nodes,
@@ -342,6 +365,18 @@ fn merge_lxc_defaults(target: &mut ResolvedLxcDefaults, layer: &LxcDefaults) {
     }
     if let Some(v) = layer.rootfs_gb {
         target.rootfs_gb = v;
+    }
+    if let Some(ref v) = layer.nameserver {
+        target.nameserver = Some(v.clone());
+    }
+    if let Some(ref v) = layer.packages {
+        target.packages = v.clone();
+    }
+    if let Some(ref v) = layer.password_cmd {
+        target.password_cmd = Some(v.clone());
+    }
+    if let Some(ref v) = layer.ssh_public_keys {
+        target.ssh_public_keys = Some(v.clone());
     }
 }
 
@@ -462,6 +497,7 @@ mod tests {
                 concurrency: Some(4),
                 timeout_secs: Some(15),
                 insecure: Some(false),
+                logs_since: Some("24h".to_string()),
             },
             lxc_defaults: LxcDefaults {
                 bridge: Some("vmbr1".to_string()),
@@ -476,6 +512,7 @@ mod tests {
                 concurrency: Some(12),
                 timeout_secs: None,
                 insecure: Some(true),
+                logs_since: Some("6h".to_string()),
             },
             lxc_defaults: LxcDefaults {
                 bridge: Some("vmbr0".to_string()),
@@ -502,10 +539,15 @@ mod tests {
         assert_eq!(resolved.concurrency, 12);
         assert_eq!(resolved.timeout_secs, 45);
         assert!(resolved.insecure);
+        assert_eq!(resolved.logs_since, "6h");
         assert_eq!(resolved.default_node.as_deref(), Some("pve04"));
         assert_eq!(resolved.lxc_defaults.bridge, "vmbr0");
         assert!(!resolved.lxc_defaults.nesting);
         assert_eq!(resolved.nodes.len(), 2);
+
+        // Built-in default applies when no layer specifies logs_since
+        let bare = resolve_config_layers(None, None, &CliOverrides::default(), vec![]).unwrap();
+        assert_eq!(bare.logs_since, DEFAULT_LOGS_SINCE);
     }
 
     #[test]
@@ -560,5 +602,53 @@ mod tests {
         let parsed: ConfigFile = toml::from_str(STARTER_CONFIG).expect("starter config parses");
         assert_eq!(parsed.nodes.len(), 2);
         assert_eq!(parsed.defaults.output, Some(OutputFormat::Table));
+        assert_eq!(parsed.defaults.logs_since.as_deref(), Some("1h"));
+    }
+
+    #[test]
+    fn test_lxc_defaults_new_fields_layered_merge() {
+        let user_cfg = ConfigFile {
+            lxc_defaults: LxcDefaults {
+                nameserver: Some("1.1.1.1".to_string()),
+                packages: Some(vec!["openssh-server".to_string(), "micro".to_string()]),
+                password_cmd: Some("pass show user/lxc".to_string()),
+                ssh_public_keys: Some("/home/user/.ssh/id_ed25519.pub".to_string()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let local_cfg = ConfigFile {
+            lxc_defaults: LxcDefaults {
+                nameserver: Some("192.168.1.88 192.168.1.250".to_string()),
+                packages: Some(vec!["openssh-server".to_string(), "python3".to_string()]),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let resolved = resolve_config_layers(
+            Some(&user_cfg),
+            Some(&local_cfg),
+            &CliOverrides::default(),
+            vec![],
+        )
+        .unwrap();
+
+        assert_eq!(
+            resolved.lxc_defaults.nameserver.as_deref(),
+            Some("192.168.1.88 192.168.1.250")
+        );
+        assert_eq!(
+            resolved.lxc_defaults.packages,
+            vec!["openssh-server".to_string(), "python3".to_string()]
+        );
+        assert_eq!(
+            resolved.lxc_defaults.password_cmd.as_deref(),
+            Some("pass show user/lxc")
+        );
+        assert_eq!(
+            resolved.lxc_defaults.ssh_public_keys.as_deref(),
+            Some("/home/user/.ssh/id_ed25519.pub")
+        );
     }
 }

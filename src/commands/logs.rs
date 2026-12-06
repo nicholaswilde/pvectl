@@ -21,11 +21,7 @@ pub struct NodeLogLine {
 }
 
 pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let since = args
-        .since
-        .as_deref()
-        .map(|s| resolve_since(s, Local::now()))
-        .transpose()?;
+    let since = resolve_effective_since(args.since.as_deref(), &cfg.logs_since, Local::now())?;
     let coord = MultiNodeCoordinator::from_config(cfg);
     let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
     let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
@@ -85,13 +81,17 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
     )
 }
 
-/// Resolve `--since` (`30s`, `15m`, `1h`, `2d`, `YYYY-MM-DD`, or `YYYY-MM-DD HH:MM:SS`) into a Proxmox API timestamp.
-pub fn resolve_since(raw: &str, now: DateTime<Local>) -> Result<String> {
+/// Resolve `--since` (`30s`, `15m`, `1h`, `2d`, `YYYY-MM-DD`, `YYYY-MM-DD HH:MM:SS`, or `all`) into an optional Proxmox API timestamp.
+pub fn resolve_since(raw: &str, now: DateTime<Local>) -> Result<Option<String>> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(PvectlError::InvalidInput(
-            "invalid --since value '': expected relative duration (e.g. 30m, 1h, 2d) or 'YYYY-MM-DD[ HH:MM:SS]'".to_string(),
+            "invalid --since value '': expected 'all', relative duration (e.g. 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'".to_string(),
         ));
+    }
+
+    if trimmed.eq_ignore_ascii_case("all") {
+        return Ok(None);
     }
 
     if let Some((num_str, unit)) = trimmed.len().checked_sub(1).map(|i| trimmed.split_at(i)) {
@@ -105,22 +105,31 @@ pub fn resolve_since(raw: &str, now: DateTime<Local>) -> Result<String> {
                     _ => None,
                 };
                 if let Some(d) = delta {
-                    return Ok((now - d).format("%Y-%m-%d %H:%M:%S").to_string());
+                    return Ok(Some((now - d).format("%Y-%m-%d %H:%M:%S").to_string()));
                 }
             }
         }
     }
 
     if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
-        return Ok(date.format("%Y-%m-%d").to_string());
+        return Ok(Some(date.format("%Y-%m-%d").to_string()));
     }
     if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S") {
-        return Ok(dt.format("%Y-%m-%d %H:%M:%S").to_string());
+        return Ok(Some(dt.format("%Y-%m-%d %H:%M:%S").to_string()));
     }
 
     Err(PvectlError::InvalidInput(format!(
-        "invalid --since value '{raw}': expected relative duration (e.g. 30m, 1h, 2d) or 'YYYY-MM-DD[ HH:MM:SS]'"
+        "invalid --since value '{raw}': expected 'all', relative duration (e.g. 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
     )))
+}
+
+/// Resolve the effective `--since` timestamp from CLI flag override and configured `[defaults].logs_since`.
+pub fn resolve_effective_since(
+    cli_since: Option<&str>,
+    default_since: &str,
+    now: DateTime<Local>,
+) -> Result<Option<String>> {
+    resolve_since(cli_since.unwrap_or(default_since), now)
 }
 
 /// Filter syslog entries by severity level (`err`, `warn`, `info`) and optional service/tag substring.
@@ -202,5 +211,89 @@ mod tests {
         assert_eq!(pve_warns.len(), 2);
         assert_eq!(pve_warns[0].n, 2);
         assert_eq!(pve_warns[1].n, 3);
+    }
+
+    #[test]
+    fn test_resolve_since_and_effective_defaults() {
+        use chrono::TimeZone;
+        let now = Local.with_ymd_and_hms(2026, 12, 5, 22, 30, 0).unwrap();
+
+        assert_eq!(resolve_since("all", now).unwrap(), None);
+        assert_eq!(resolve_since("ALL", now).unwrap(), None);
+        assert_eq!(resolve_since(" all ", now).unwrap(), None);
+
+        assert_eq!(
+            resolve_since("30s", now).unwrap().as_deref(),
+            Some("2026-12-05 22:29:30")
+        );
+        assert_eq!(
+            resolve_since("15m", now).unwrap().as_deref(),
+            Some("2026-12-05 22:15:00")
+        );
+        assert_eq!(
+            resolve_since("1h", now).unwrap().as_deref(),
+            Some("2026-12-05 21:30:00")
+        );
+        assert_eq!(
+            resolve_since("2d", now).unwrap().as_deref(),
+            Some("2026-12-03 22:30:00")
+        );
+        assert_eq!(
+            resolve_since("2026-12-05", now).unwrap().as_deref(),
+            Some("2026-12-05")
+        );
+        assert_eq!(
+            resolve_since("2026-12-05 22:00:00", now)
+                .unwrap()
+                .as_deref(),
+            Some("2026-12-05 22:00:00")
+        );
+
+        for bad in ["", "0h", "5x", "2026-99-99"] {
+            assert!(matches!(
+                resolve_since(bad, now).unwrap_err(),
+                PvectlError::InvalidInput(_)
+            ));
+        }
+
+        // Default fallback when CLI --since is omitted
+        assert_eq!(
+            resolve_effective_since(None, "1h", now).unwrap().as_deref(),
+            Some("2026-12-05 21:30:00")
+        );
+        assert_eq!(
+            resolve_effective_since(None, "24h", now)
+                .unwrap()
+                .as_deref(),
+            Some("2026-12-04 22:30:00")
+        );
+        assert_eq!(resolve_effective_since(None, "all", now).unwrap(), None);
+
+        // CLI overrides config default
+        assert_eq!(
+            resolve_effective_since(Some("all"), "1h", now).unwrap(),
+            None
+        );
+        assert_eq!(
+            resolve_effective_since(Some("5m"), "24h", now)
+                .unwrap()
+                .as_deref(),
+            Some("2026-12-05 22:25:00")
+        );
+        assert_eq!(
+            resolve_effective_since(Some("2026-12-01"), "1h", now)
+                .unwrap()
+                .as_deref(),
+            Some("2026-12-01")
+        );
+
+        assert!(matches!(
+            resolve_effective_since(Some(""), "1h", now).unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
+        assert!(matches!(
+            resolve_effective_since(None, "invalid", now).unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
     }
 }

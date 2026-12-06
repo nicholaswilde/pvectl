@@ -414,6 +414,7 @@ mod tests {
             concurrency: 4,
             timeout_secs: 10,
             insecure: true,
+            logs_since: crate::config::DEFAULT_LOGS_SINCE.to_string(),
             default_node: None,
             lxc_defaults: ResolvedLxcDefaults::default(),
             nodes,

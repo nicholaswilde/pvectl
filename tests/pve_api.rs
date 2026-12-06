@@ -6,7 +6,7 @@ use pvectl::error::PvectlError;
 use pvectl::pve::client::{CloneOptions, ProxmoxClient};
 use pvectl::pve::models::GuestKind;
 use serde_json::json;
-use wiremock::matchers::{body_json, header, method, path, query_param};
+use wiremock::matchers::{body_json, header, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn fixture(name: &str) -> String {
@@ -643,4 +643,159 @@ async fn test_clone_nextid_and_destroy_guest() {
         "unexpected query on LXC DELETE without purge: {:?}",
         lxc_del_req.url.query()
     );
+}
+
+#[tokio::test]
+async fn test_syslog_tail_first_pagination() {
+    // 1. Numeric `total` > `limit` with `since` fetches tail page `start = total - limit`.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "5"))
+        .and(query_param("since", "2026-12-05 22:00:00"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 100,
+            "data": [
+                {"n": 1, "t": "head entry 1"},
+                {"n": 2, "t": "head entry 2"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("start", "95"))
+        .and(query_param("limit", "5"))
+        .and(query_param("since", "2026-12-05 22:00:00"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 100,
+            "data": [
+                {"n": 96, "t": "tail entry 96"},
+                {"n": 100, "t": "tail entry 100"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    let tail = client
+        .get_syslog("pve04", 5, Some("2026-12-05 22:00:00"))
+        .await
+        .unwrap();
+    assert_eq!(tail.len(), 2);
+    assert_eq!(tail[0].n, 96);
+    assert_eq!(tail[1].t, "tail entry 100");
+
+    // 2. Stringified `total` ("20") > `limit` (5) also triggers tail page `start = 15`.
+    let server_str = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "5"))
+        .and(query_param_is_missing("start"))
+        .and(query_param_is_missing("since"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": "20",
+            "data": [{"n": 1, "t": "head"}]
+        })))
+        .expect(1)
+        .mount(&server_str)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("start", "15"))
+        .and(query_param("limit", "5"))
+        .and(query_param_is_missing("since"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": "20",
+            "data": [{"n": 20, "t": "latest string total"}]
+        })))
+        .expect(1)
+        .mount(&server_str)
+        .await;
+
+    let client_str = ProxmoxClient::new("pve04", &server_str.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let tail_str = client_str.get_syslog("pve04", 5, None).await.unwrap();
+    assert_eq!(tail_str.len(), 1);
+    assert_eq!(tail_str[0].n, 20);
+    assert_eq!(tail_str[0].t, "latest string total");
+
+    // 3. `total` <= `limit` performs only 1 request.
+    let server_small = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "50"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 3,
+            "data": [
+                {"n": 1, "t": "only 1"},
+                {"n": 2, "t": "only 2"},
+                {"n": 3, "t": "only 3"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server_small)
+        .await;
+
+    let client_small = ProxmoxClient::new("pve04", &server_small.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let small = client_small.get_syslog("pve04", 50, None).await.unwrap();
+    assert_eq!(small.len(), 3);
+
+    // 4. `limit == 0` performs only 1 request even when `total > 0`.
+    let server_zero = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "0"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 100,
+            "data": [{"n": 1, "t": "all line"}]
+        })))
+        .expect(1)
+        .mount(&server_zero)
+        .await;
+
+    let client_zero = ProxmoxClient::new("pve04", &server_zero.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let zero_limit = client_zero.get_syslog("pve04", 0, None).await.unwrap();
+    assert_eq!(zero_limit.len(), 1);
+}
+
+#[tokio::test]
+async fn test_get_node_status() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "kversion": "Linux 6.8.12-8-pve #1 SMP PREEMPT_DYNAMIC aarch64 GNU/Linux",
+                "cpuinfo": {
+                    "model": "ARMv8 Processor rev 1 (v8l)",
+                    "cpus": 4
+                }
+            }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let status = client.get_node_status("pve04").await.unwrap();
+    assert!(status["kversion"].as_str().unwrap().contains("aarch64"));
+    assert_eq!(status["cpuinfo"]["cpus"], 4);
 }

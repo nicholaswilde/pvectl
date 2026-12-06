@@ -1,24 +1,66 @@
+use std::cmp::Ordering;
+use std::future::Future;
 use std::io::Write;
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
 
 use serde::Serialize;
+use serde_json::Value;
+use tokio::process::Command;
 
 use crate::cli::{CtArgs, CtCommands, CtCreateArgs, GuestCloneArgs, GuestRmArgs};
 use crate::config::{OutputFormat, ResolvedConfig, ResolvedLxcDefaults};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
-use crate::pve::client::CloneOptions;
-use crate::pve::models::GuestKind;
+use crate::pve::client::{CloneOptions, ProxmoxClient};
+use crate::pve::models::{GuestKind, TemplateInfo};
 use crate::pve::MultiNodeCoordinator;
-use crate::ssh::{run_pct_exec, run_ssh, SshOptions};
+use crate::ssh::{run_ssh, run_ssh_with_input, shell_escape, SshOptions, SshOutput};
+
+const DHCP_POLL_ATTEMPTS: usize = 15;
+const DHCP_POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Serialize)]
 struct CtPlan {
     node: String,
     vmid: String,
     hostname: String,
+    template: String,
     pct_create: String,
+    pin_dhcp: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ip: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bootstrap: Option<String>,
+}
+
+trait RemoteRunner {
+    fn exec<'a>(
+        &'a self,
+        host: &'a str,
+        remote_cmd: &'a [String],
+        input: Option<&'a [u8]>,
+        opts: &'a SshOptions,
+    ) -> impl Future<Output = Result<SshOutput>> + 'a;
+}
+
+struct SshRunner;
+
+impl RemoteRunner for SshRunner {
+    async fn exec<'a>(
+        &'a self,
+        host: &'a str,
+        remote_cmd: &'a [String],
+        input: Option<&'a [u8]>,
+        opts: &'a SshOptions,
+    ) -> Result<SshOutput> {
+        match input {
+            Some(bytes) => run_ssh_with_input(host, remote_cmd, bytes, opts).await,
+            None => run_ssh(host, remote_cmd, opts).await,
+        }
+    }
 }
 
 pub async fn run(args: CtArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
@@ -59,47 +101,21 @@ async fn run_create(args: CtCreateArgs, cfg: &ResolvedConfig, out: &mut dyn Writ
             target: format!("node '{target_node}' in config"),
         })?;
 
-    let vmid_str = args
-        .vmid
-        .map(|v| v.to_string())
-        .unwrap_or_else(|| "<next-vmid>".to_string());
-    let template = args
+    validate_create_network(&args, &cfg.lxc_defaults)?;
+
+    let packages = resolve_effective_packages(&args, &cfg.lxc_defaults)?;
+    let bootstrap_cmd = packages
+        .as_deref()
+        .map(render_bootstrap_script_with_packages);
+
+    let template_raw = args
         .template
         .as_deref()
-        .unwrap_or(&cfg.lxc_defaults.template_match);
+        .unwrap_or(&cfg.lxc_defaults.template_match)
+        .to_string();
 
-    let pct_args = build_pct_create_args(&vmid_str, template, &args, &cfg.lxc_defaults);
-    let pct_cmd_str = format!("pct {}", pct_args.join(" "));
-    let bootstrap_cmd = if args.bootstrap {
-        Some(render_bootstrap_script())
-    } else {
-        None
-    };
-
-    if args.dry_run {
-        let plan = CtPlan {
-            node: target_node.to_string(),
-            vmid: vmid_str,
-            hostname: args.hostname,
-            pct_create: pct_cmd_str.clone(),
-            bootstrap: bootstrap_cmd.clone(),
-        };
-        if cfg.output == OutputFormat::Json {
-            serde_json::to_writer_pretty(&mut *out, &plan)?;
-            writeln!(out)?;
-        } else {
-            writeln!(out, "[dry-run node={}] {}", plan.node, plan.pct_create)?;
-            if let Some(ref boot) = plan.bootstrap {
-                writeln!(out, "[dry-run bootstrap] {boot}")?;
-            }
-        }
-        return Ok(());
-    }
-
-    let vmid = args.vmid.ok_or_else(|| {
-        PvectlError::InvalidInput("--vmid <ID> is required when creating a container".to_string())
-    })?;
-    let opts = SshOptions {
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let ssh_opts = SshOptions {
         timeout_secs: if cfg.timeout_secs == 0 {
             0
         } else {
@@ -109,70 +125,959 @@ async fn run_create(args: CtCreateArgs, cfg: &ResolvedConfig, out: &mut dyn Writ
         inherit_stdin: false,
     };
 
-    let mut full_pct = vec!["pct".to_string()];
-    full_pct.extend(build_pct_create_args(
-        &vmid.to_string(),
-        template,
-        &args,
-        &cfg.lxc_defaults,
-    ));
-    let create_out = run_ssh(node_cfg.effective_ssh_host(), &full_pct, &opts).await?;
-    if create_out.exit_code != 0 {
-        return Err(PvectlError::ExecFailed {
-            exit_code: create_out.exit_code,
-            message: create_out.stderr.trim().to_string(),
-        });
+    if args.dry_run {
+        // Bound best-effort API lookup in --dry-run so offline/sleeping nodes fall back quickly.
+        let dry_client = crate::config::resolve_node_token(&node_cfg)
+            .ok()
+            .and_then(|tok| {
+                let dry_timeout = if cfg.timeout_secs == 0 {
+                    2
+                } else {
+                    cfg.timeout_secs.min(2)
+                };
+                ProxmoxClient::new(
+                    &node_cfg.name,
+                    &node_cfg.api_url,
+                    node_cfg.is_insecure(cfg.insecure),
+                    dry_timeout,
+                )
+                .ok()
+                .map(|c| c.with_api_token(tok))
+            });
+
+        let (vmid_str, template_resolved) = match dry_client {
+            Some(ref client) => {
+                let vmid_fut = async {
+                    match args.vmid {
+                        Some(id) => id.to_string(),
+                        None => client
+                            .get_next_vmid()
+                            .await
+                            .map(|id| id.to_string())
+                            .unwrap_or_else(|_| "<next-vmid>".to_string()),
+                    }
+                };
+                let tpl_fut = async {
+                    if is_explicit_template_ref(&template_raw) {
+                        template_raw.clone()
+                    } else {
+                        resolve_template_volid::<SshRunner>(
+                            client,
+                            target_node,
+                            &template_raw,
+                            None,
+                        )
+                        .await
+                        .unwrap_or_else(|_| template_raw.clone())
+                    }
+                };
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    tokio::join!(vmid_fut, tpl_fut)
+                })
+                .await
+                .unwrap_or_else(|_| {
+                    (
+                        args.vmid
+                            .map(|id| id.to_string())
+                            .unwrap_or_else(|| "<next-vmid>".to_string()),
+                        template_raw.clone(),
+                    )
+                })
+            }
+            None => (
+                args.vmid
+                    .map(|id| id.to_string())
+                    .unwrap_or_else(|| "<next-vmid>".to_string()),
+                template_raw.clone(),
+            ),
+        };
+
+        let display_args =
+            build_pct_create_args(&vmid_str, &template_resolved, &args, &cfg.lxc_defaults);
+        let pct_cmd_str = format_pct_display(&display_args);
+
+        let plan = CtPlan {
+            node: target_node.to_string(),
+            vmid: vmid_str,
+            hostname: args.hostname,
+            template: template_resolved,
+            pct_create: pct_cmd_str,
+            pin_dhcp: args.pin_dhcp,
+            ip: None,
+            bootstrap: bootstrap_cmd,
+        };
+        if cfg.output == OutputFormat::Json {
+            serde_json::to_writer_pretty(&mut *out, &plan)?;
+            writeln!(out)?;
+        } else {
+            writeln!(out, "[dry-run node={}] {}", plan.node, plan.pct_create)?;
+            if plan.pin_dhcp {
+                writeln!(
+                    out,
+                    "[dry-run pin-dhcp] poll eth0 IPv4 -> pct set {} --net0 name=eth0,bridge={},ip=<dhcp-cidr>{},ip6={}",
+                    plan.vmid,
+                    args.bridge.as_deref().unwrap_or(&cfg.lxc_defaults.bridge),
+                    args.gw
+                        .as_deref()
+                        .map(|g| format!(",gw={g}"))
+                        .unwrap_or_else(|| "[,gw=<gw>]".to_string()),
+                    cfg.lxc_defaults.ip6,
+                )?;
+            }
+            if let Some(ref boot) = plan.bootstrap {
+                writeln!(out, "[dry-run bootstrap] {boot}")?;
+            }
+        }
+        return Ok(());
     }
 
-    let start_out = run_ssh(
-        node_cfg.effective_ssh_host(),
-        &["pct".into(), "start".into(), vmid.to_string()],
-        &opts,
+    let pubkey_path = effective_ssh_public_keys_path(&args, &cfg.lxc_defaults);
+    let pubkey_bytes = match pubkey_path {
+        Some(ref p) => {
+            let expanded = expand_tilde_path(p);
+            let bytes = std::fs::read(&expanded).map_err(|e| {
+                PvectlError::InvalidInput(format!(
+                    "failed reading --ssh-public-keys '{}': {e}",
+                    expanded.display()
+                ))
+            })?;
+            if bytes.iter().all(|b| b.is_ascii_whitespace()) {
+                return Err(PvectlError::InvalidInput(format!(
+                    "SSH public keys file '{}' is empty",
+                    expanded.display()
+                )));
+            }
+            Some(bytes)
+        }
+        None => None,
+    };
+
+    let needs_api = args.vmid.is_none() || !is_explicit_template_ref(&template_raw);
+    let client = if needs_api {
+        Some(coord.client_for_node(&node_cfg)?)
+    } else {
+        None
+    };
+
+    let vmid = match args.vmid {
+        Some(id) => id,
+        None => client.as_ref().unwrap().get_next_vmid().await?,
+    };
+
+    let runner = SshRunner;
+    let ssh_host = node_cfg.effective_ssh_host();
+
+    let template_volid = if is_explicit_template_ref(&template_raw) {
+        template_raw
+    } else {
+        resolve_template_volid(
+            client.as_ref().unwrap(),
+            target_node,
+            &template_raw,
+            Some((&runner, ssh_host, &ssh_opts)),
+        )
+        .await?
+    };
+
+    let password_cmd = args
+        .password_cmd
+        .as_deref()
+        .or(cfg.lxc_defaults.password_cmd.as_deref());
+    let password = match password_cmd {
+        Some(cmd) => Some(resolve_password_cmd(cmd).await?),
+        None => None,
+    };
+
+    let vmid_str = vmid.to_string();
+    let exec_pct_args = build_pct_create_args_with_auth(
+        &vmid_str,
+        &template_volid,
+        &args,
+        &cfg.lxc_defaults,
+        password.as_deref(),
+        None,
+    );
+    let display_pct_args =
+        build_pct_create_args(&vmid_str, &template_volid, &args, &cfg.lxc_defaults);
+    let pct_cmd_str = format_pct_display(&display_pct_args);
+
+    let pinned_ip = execute_create_lifecycle(
+        &runner,
+        ssh_host,
+        &ssh_opts,
+        vmid,
+        &exec_pct_args,
+        pubkey_bytes.as_deref(),
+        &args,
+        &cfg.lxc_defaults,
+        bootstrap_cmd.as_deref(),
+        DHCP_POLL_ATTEMPTS,
+        DHCP_POLL_INTERVAL,
     )
     .await?;
+
+    let plan = CtPlan {
+        node: target_node.to_string(),
+        vmid: vmid_str,
+        hostname: args.hostname,
+        template: template_volid,
+        pct_create: pct_cmd_str,
+        pin_dhcp: args.pin_dhcp,
+        ip: pinned_ip.clone(),
+        bootstrap: bootstrap_cmd,
+    };
+
+    if let Some(ip_val) = pinned_ip {
+        let rows = vec![vec![
+            plan.node.clone(),
+            plan.vmid.clone(),
+            plan.hostname.clone(),
+            ip_val,
+            "created".to_string(),
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "HOSTNAME", "IP", "STATUS"],
+            rows,
+            &plan,
+        )
+    } else {
+        let rows = vec![vec![
+            plan.node.clone(),
+            plan.vmid.clone(),
+            plan.hostname.clone(),
+            "created".to_string(),
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "HOSTNAME", "STATUS"],
+            rows,
+            &plan,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_create_lifecycle<R: RemoteRunner>(
+    runner: &R,
+    ssh_host: &str,
+    opts: &SshOptions,
+    vmid: u64,
+    pct_args: &[String],
+    pubkey_bytes: Option<&[u8]>,
+    args: &CtCreateArgs,
+    defaults: &ResolvedLxcDefaults,
+    bootstrap_script: Option<&str>,
+    dhcp_poll_attempts: usize,
+    dhcp_poll_interval: Duration,
+) -> Result<Option<String>> {
+    let create_res = run_pct_create(runner, ssh_host, opts, pct_args, pubkey_bytes).await;
+    if let Err(err) = create_res {
+        if !args.no_rollback {
+            rollback_ct(runner, ssh_host, opts, vmid).await;
+        }
+        return Err(err);
+    }
+
+    let post_res = execute_post_create(
+        runner,
+        ssh_host,
+        opts,
+        vmid,
+        args,
+        defaults,
+        bootstrap_script,
+        dhcp_poll_attempts,
+        dhcp_poll_interval,
+    )
+    .await;
+
+    match post_res {
+        Ok(pinned_ip) => Ok(pinned_ip),
+        Err(err) => {
+            if !args.no_rollback {
+                rollback_ct(runner, ssh_host, opts, vmid).await;
+            }
+            Err(err)
+        }
+    }
+}
+
+async fn run_pct_create<R: RemoteRunner>(
+    runner: &R,
+    ssh_host: &str,
+    opts: &SshOptions,
+    pct_args: &[String],
+    pubkey_bytes: Option<&[u8]>,
+) -> Result<()> {
+    let out = if let Some(bytes) = pubkey_bytes {
+        let mut remote_cmd = vec![
+            "sh".to_string(),
+            "-c".to_string(),
+            "tmp=$(mktemp /tmp/pvectl-sshkeys.XXXXXX) || exit 1; trap 'rm -f \"$tmp\"' EXIT; chmod 600 \"$tmp\" && cat > \"$tmp\" && \"$@\" --ssh-public-keys \"$tmp\"".to_string(),
+            "_".to_string(),
+            "pct".to_string(),
+        ];
+        remote_cmd.extend(pct_args.iter().cloned());
+        runner
+            .exec(ssh_host, &remote_cmd, Some(bytes), opts)
+            .await?
+    } else {
+        let mut remote_cmd = vec!["pct".to_string()];
+        remote_cmd.extend(pct_args.iter().cloned());
+        runner.exec(ssh_host, &remote_cmd, None, opts).await?
+    };
+
+    if out.exit_code != 0 {
+        return Err(PvectlError::ExecFailed {
+            exit_code: out.exit_code,
+            message: non_empty_ssh_err(&out, "pct create"),
+        });
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_post_create<R: RemoteRunner>(
+    runner: &R,
+    ssh_host: &str,
+    opts: &SshOptions,
+    vmid: u64,
+    args: &CtCreateArgs,
+    defaults: &ResolvedLxcDefaults,
+    bootstrap_script: Option<&str>,
+    dhcp_poll_attempts: usize,
+    dhcp_poll_interval: Duration,
+) -> Result<Option<String>> {
+    let vmid_str = vmid.to_string();
+    let start_cmd = vec!["pct".to_string(), "start".to_string(), vmid_str.clone()];
+    let start_out = runner.exec(ssh_host, &start_cmd, None, opts).await?;
     if start_out.exit_code != 0 {
         return Err(PvectlError::ExecFailed {
             exit_code: start_out.exit_code,
-            message: start_out.stderr.trim().to_string(),
+            message: non_empty_ssh_err(&start_out, "pct start"),
         });
     }
 
-    if let Some(ref script) = bootstrap_cmd {
-        let boot_out = run_pct_exec(
-            node_cfg.effective_ssh_host(),
+    let pinned_ip = if args.pin_dhcp {
+        let ip_cidr = poll_dhcp_ipv4(
+            runner,
+            ssh_host,
+            opts,
             vmid,
-            &["sh".into(), "-c".into(), script.clone()],
-            &opts,
+            dhcp_poll_attempts,
+            dhcp_poll_interval,
         )
         .await?;
+
+        let gw = match args.gw.as_deref() {
+            Some(g) => Some(g.to_string()),
+            None => {
+                let gw_cmd = pct_exec_vec(vmid, &["ip", "-4", "route", "show", "default"]);
+                let gw_out = runner.exec(ssh_host, &gw_cmd, None, opts).await?;
+                if gw_out.exit_code == 0 {
+                    parse_default_gw_from_ip_route(&gw_out.stdout)
+                } else {
+                    None
+                }
+            }
+        };
+
+        let bridge = args.bridge.as_deref().unwrap_or(&defaults.bridge);
+        let net0 = build_net0_value(bridge, &ip_cidr, gw.as_deref(), &defaults.ip6);
+        let set_cmd = vec![
+            "pct".to_string(),
+            "set".to_string(),
+            vmid_str,
+            "--net0".to_string(),
+            net0,
+        ];
+        let set_out = runner.exec(ssh_host, &set_cmd, None, opts).await?;
+        if set_out.exit_code != 0 {
+            return Err(PvectlError::ExecFailed {
+                exit_code: set_out.exit_code,
+                message: non_empty_ssh_err(&set_out, "pct set --net0"),
+            });
+        }
+        Some(ip_cidr)
+    } else {
+        None
+    };
+
+    if let Some(script) = bootstrap_script {
+        let boot_cmd = pct_exec_vec(vmid, &["sh", "-c", script]);
+        let boot_out = runner.exec(ssh_host, &boot_cmd, None, opts).await?;
         if boot_out.exit_code != 0 {
             return Err(PvectlError::ExecFailed {
                 exit_code: boot_out.exit_code,
-                message: boot_out.stderr.trim().to_string(),
+                message: non_empty_ssh_err(&boot_out, "bootstrap"),
             });
         }
     }
 
-    let plan = CtPlan {
-        node: target_node.to_string(),
-        vmid: vmid.to_string(),
-        hostname: args.hostname,
-        pct_create: pct_cmd_str,
-        bootstrap: bootstrap_cmd,
+    Ok(pinned_ip)
+}
+
+async fn poll_dhcp_ipv4<R: RemoteRunner>(
+    runner: &R,
+    ssh_host: &str,
+    opts: &SshOptions,
+    vmid: u64,
+    attempts: usize,
+    interval: Duration,
+) -> Result<String> {
+    let cmd = pct_exec_vec(
+        vmid,
+        &[
+            "ip", "-4", "-o", "addr", "show", "dev", "eth0", "scope", "global",
+        ],
+    );
+    let max_attempts = attempts.max(1);
+    for attempt in 0..max_attempts {
+        if let Ok(out) = runner.exec(ssh_host, &cmd, None, opts).await {
+            if out.exit_code == 0 {
+                if let Some(cidr) = parse_ipv4_cidr_from_ip_addr(&out.stdout) {
+                    return Ok(cidr);
+                }
+            }
+        }
+        if attempt + 1 < max_attempts && !interval.is_zero() {
+            tokio::time::sleep(interval).await;
+        }
+    }
+    Err(PvectlError::Other(format!(
+        "failed acquiring DHCP IPv4 address on eth0 for container {vmid} after {max_attempts} attempts"
+    )))
+}
+
+async fn rollback_ct<R: RemoteRunner>(runner: &R, ssh_host: &str, opts: &SshOptions, vmid: u64) {
+    let vmid_str = vmid.to_string();
+    let status_cmd = vec!["pct".to_string(), "status".to_string(), vmid_str.clone()];
+    let status_out = match runner.exec(ssh_host, &status_cmd, None, opts).await {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("warning: rollback check for CT {vmid} failed: {e}");
+            return;
+        }
     };
-    let rows = vec![vec![
-        plan.node.clone(),
-        plan.vmid.clone(),
-        plan.hostname.clone(),
-        "created".to_string(),
-    ]];
-    write_output(
-        out,
-        cfg.output,
-        &["NODE", "VMID", "HOSTNAME", "STATUS"],
-        rows,
-        &plan,
-    )
+    if status_out.exit_code != 0 {
+        return;
+    }
+
+    eprintln!("warning: rolling back partial container {vmid} on '{ssh_host}'...");
+    let stop_cmd = vec!["pct".to_string(), "stop".to_string(), vmid_str.clone()];
+    let _ = runner.exec(ssh_host, &stop_cmd, None, opts).await;
+
+    let destroy_cmd = vec![
+        "pct".to_string(),
+        "destroy".to_string(),
+        vmid_str,
+        "--purge".to_string(),
+    ];
+    match runner.exec(ssh_host, &destroy_cmd, None, opts).await {
+        Ok(o) if o.exit_code == 0 => {}
+        Ok(o) => {
+            eprintln!(
+                "warning: rollback destroy failed for CT {vmid}: {}",
+                non_empty_ssh_err(&o, "pct destroy")
+            );
+        }
+        Err(e) => {
+            eprintln!("warning: rollback destroy failed for CT {vmid}: {e}");
+        }
+    }
+}
+
+fn pct_exec_vec(vmid: u64, guest_cmd: &[&str]) -> Vec<String> {
+    let mut cmd = vec![
+        "pct".to_string(),
+        "exec".to_string(),
+        vmid.to_string(),
+        "--".to_string(),
+    ];
+    cmd.extend(guest_cmd.iter().map(|s| (*s).to_string()));
+    cmd
+}
+
+fn non_empty_ssh_err(out: &SshOutput, context: &str) -> String {
+    let err = out.stderr.trim();
+    if !err.is_empty() {
+        return err.to_string();
+    }
+    let stdout = out.stdout.trim();
+    if !stdout.is_empty() {
+        return stdout.to_string();
+    }
+    format!("{context} exited with status {}", out.exit_code)
+}
+
+fn format_pct_display(pct_args: &[String]) -> String {
+    let mut parts = Vec::with_capacity(pct_args.len() + 1);
+    parts.push("pct".to_string());
+    for arg in pct_args {
+        parts.push(shell_escape(arg));
+    }
+    parts.join(" ")
+}
+
+async fn resolve_template_volid<R: RemoteRunner>(
+    client: &ProxmoxClient,
+    node: &str,
+    pattern: &str,
+    ssh_fallback: Option<(&R, &str, &SshOptions)>,
+) -> Result<String> {
+    let storages: Vec<String> = client
+        .get_storages(node)
+        .await?
+        .into_iter()
+        .filter(|s| {
+            s.content
+                .as_deref()
+                .map(|c| c.split(',').any(|p| p.trim() == "vztmpl"))
+                .unwrap_or(true)
+        })
+        .map(|s| s.storage)
+        .collect();
+
+    let mut templates = Vec::new();
+    let mut last_err = None;
+    for st in storages {
+        match client.get_templates(node, &st).await {
+            Ok(mut items) => templates.append(&mut items),
+            Err(e) => last_err = Some(e),
+        }
+    }
+    if templates.is_empty() {
+        if let Some(err) = last_err {
+            return Err(err);
+        }
+    }
+
+    let mut node_arch = match client.get_node_status(node).await {
+        Ok(status) => detect_arch_from_node_status(&status),
+        Err(_) => None,
+    };
+
+    if node_arch.is_none() && has_multiple_candidate_arches(&templates, pattern) {
+        if let Some((runner, ssh_host, ssh_opts)) = ssh_fallback {
+            let uname_cmd = vec!["uname".to_string(), "-m".to_string()];
+            if let Ok(out) = runner.exec(ssh_host, &uname_cmd, None, ssh_opts).await {
+                if out.exit_code == 0 {
+                    node_arch = normalize_arch(&out.stdout);
+                }
+            }
+        }
+    }
+
+    select_newest_template(&templates, pattern, node_arch)
+}
+
+fn has_multiple_candidate_arches(templates: &[TemplateInfo], pattern: &str) -> bool {
+    let pat_lower = pattern.trim().to_ascii_lowercase();
+    let mut arches = Vec::new();
+    for tpl in templates {
+        let filename = template_filename(&tpl.volid);
+        if filename.to_ascii_lowercase().contains(&pat_lower) {
+            if let Some(arch) = extract_template_arch(filename) {
+                if !arches.contains(&arch) {
+                    arches.push(arch);
+                }
+            }
+        }
+    }
+    arches.len() > 1
+}
+
+/// Execute `--password-cmd` locally and return the first stdout line without trailing CR/LF.
+pub async fn resolve_password_cmd(cmd: &str) -> Result<String> {
+    let trimmed = cmd.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "--password-cmd must not be empty".to_string(),
+        ));
+    }
+
+    #[cfg(unix)]
+    let mut proc_cmd = {
+        let mut c = Command::new("sh");
+        c.arg("-c").arg(trimmed);
+        c
+    };
+    #[cfg(windows)]
+    let mut proc_cmd = {
+        let mut c = Command::new("cmd");
+        c.arg("/C").arg(trimmed);
+        c
+    };
+
+    let output = proc_cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .await
+        .map_err(|e| PvectlError::Other(format!("failed executing --password-cmd: {e}")))?;
+
+    if !output.status.success() {
+        let code = output.status.code().unwrap_or(1);
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(PvectlError::Other(if stderr.is_empty() {
+            format!("--password-cmd failed with exit code {code}")
+        } else {
+            format!("--password-cmd failed with exit code {code}: {stderr}")
+        }));
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let first_line = stdout
+        .lines()
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('\r')
+        .to_string();
+    if first_line.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "--password-cmd produced empty output".to_string(),
+        ));
+    }
+    Ok(first_line)
+}
+
+fn effective_ssh_public_keys_path(
+    args: &CtCreateArgs,
+    defaults: &ResolvedLxcDefaults,
+) -> Option<PathBuf> {
+    args.ssh_public_keys
+        .clone()
+        .or_else(|| defaults.ssh_public_keys.as_deref().map(PathBuf::from))
+}
+
+fn expand_tilde_path(path: &Path) -> PathBuf {
+    let s = path.to_string_lossy();
+    if let Some(rest) = s.strip_prefix("~/") {
+        if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+            return PathBuf::from(home).join(rest);
+        }
+    }
+    path.to_path_buf()
+}
+
+fn resolve_effective_packages(
+    args: &CtCreateArgs,
+    defaults: &ResolvedLxcDefaults,
+) -> Result<Option<Vec<String>>> {
+    if let Some(ref raw) = args.packages {
+        return parse_packages_list(raw).map(Some);
+    }
+    if args.bootstrap {
+        if defaults.packages.is_empty() {
+            return Err(PvectlError::Config(
+                "lxc_defaults.packages must not be empty when --bootstrap is used".to_string(),
+            ));
+        }
+        for pkg in &defaults.packages {
+            validate_package_name(pkg)?;
+        }
+        return Ok(Some(defaults.packages.clone()));
+    }
+    Ok(None)
+}
+
+/// Normalize CPU architecture strings (`x86_64`/`amd64`/`x64`, `aarch64`/`arm64`, `armhf`/`armv7*`).
+pub fn normalize_arch(raw: &str) -> Option<&'static str> {
+    let lower = raw.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "x86_64" | "amd64" | "x64" => Some("amd64"),
+        "aarch64" | "arm64" => Some("arm64"),
+        "armhf" | "armv7" | "armv7l" => Some("armhf"),
+        _ => None,
+    }
+}
+
+/// Infer Proxmox node architecture (`"amd64"`, `"arm64"`, or `"armhf"`) from `/nodes/{node}/status`.
+pub fn detect_arch_from_node_status(status: &Value) -> Option<&'static str> {
+    if let Some(kver) = status.get("kversion").and_then(|v| v.as_str()) {
+        for token in kver.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+            if let Some(arch) = normalize_arch(token) {
+                return Some(arch);
+            }
+        }
+    }
+    if let Some(model) = status
+        .get("cpuinfo")
+        .and_then(|c| c.get("model"))
+        .and_then(|v| v.as_str())
+    {
+        let lower = model.to_ascii_lowercase();
+        if ["aarch64", "arm", "cortex", "neoverse", "apple"]
+            .iter()
+            .any(|k| lower.contains(k))
+        {
+            return Some("arm64");
+        }
+        if [
+            "intel", "amd", "xeon", "ryzen", "epyc", "pentium", "celeron", "x86",
+        ]
+        .iter()
+        .any(|k| lower.contains(k))
+        {
+            return Some("amd64");
+        }
+    }
+    None
+}
+
+/// Return true if `template` is already an explicit volid (`storage:vztmpl/...`) or absolute path.
+pub fn is_explicit_template_ref(template: &str) -> bool {
+    template.contains(':') || template.starts_with('/')
+}
+
+fn template_filename(volid: &str) -> &str {
+    volid
+        .rsplit('/')
+        .next()
+        .unwrap_or(volid)
+        .rsplit(':')
+        .next()
+        .unwrap_or(volid)
+}
+
+fn extract_template_arch(filename: &str) -> Option<&'static str> {
+    for tok in filename.split(['_', '-', '.']) {
+        if let Some(arch) = normalize_arch(tok) {
+            return Some(arch);
+        }
+    }
+    None
+}
+
+fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let (ab, bb) = (a.as_bytes(), b.as_bytes());
+    let (mut i, mut j) = (0usize, 0usize);
+
+    while i < ab.len() && j < bb.len() {
+        if ab[i].is_ascii_digit() && bb[j].is_ascii_digit() {
+            let i_start = i;
+            while i < ab.len() && ab[i].is_ascii_digit() {
+                i += 1;
+            }
+            let j_start = j;
+            while j < bb.len() && bb[j].is_ascii_digit() {
+                j += 1;
+            }
+            let a_num = a[i_start..i].parse::<u64>();
+            let b_num = b[j_start..j].parse::<u64>();
+            let ord = match (a_num, b_num) {
+                (Ok(an), Ok(bn)) => an.cmp(&bn),
+                _ => a[i_start..i].cmp(&b[j_start..j]),
+            };
+            if ord != Ordering::Equal {
+                return ord;
+            }
+            let len_ord = (i - i_start).cmp(&(j - j_start));
+            if len_ord != Ordering::Equal {
+                return len_ord;
+            }
+        } else {
+            let ord = ab[i].cmp(&bb[j]);
+            if ord != Ordering::Equal {
+                return ord;
+            }
+            i += 1;
+            j += 1;
+        }
+    }
+    ab.len().cmp(&bb.len())
+}
+
+/// Select the newest matching LXC template volid from available templates, filtering by node architecture.
+pub fn select_newest_template(
+    templates: &[TemplateInfo],
+    pattern: &str,
+    node_arch: Option<&str>,
+) -> Result<String> {
+    let trimmed = pattern.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "template pattern must not be empty".to_string(),
+        ));
+    }
+    let pat_lower = trimmed.to_ascii_lowercase();
+
+    let mut matches: Vec<(&TemplateInfo, &str, Option<&'static str>)> = templates
+        .iter()
+        .filter_map(|t| {
+            let filename = template_filename(&t.volid);
+            if filename.to_ascii_lowercase().contains(&pat_lower)
+                || t.volid.to_ascii_lowercase().contains(&pat_lower)
+            {
+                Some((t, filename, extract_template_arch(filename)))
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    if matches.is_empty() {
+        return Err(PvectlError::NotFound {
+            target: format!("LXC template matching '{trimmed}'"),
+        });
+    }
+
+    let pattern_has_arch = extract_template_arch(trimmed).is_some();
+    if let Some(expected) = node_arch.and_then(normalize_arch) {
+        if !pattern_has_arch {
+            let any_have_arch = matches.iter().any(|(_, _, arch)| arch.is_some());
+            if any_have_arch {
+                matches.retain(|(_, _, arch)| *arch == Some(expected));
+                if matches.is_empty() {
+                    return Err(PvectlError::NotFound {
+                        target: format!("LXC template matching '{trimmed}' for arch '{expected}'"),
+                    });
+                }
+            }
+        }
+    }
+
+    matches.sort_by(|(ta, fa, _), (tb, fb, _)| {
+        natural_cmp(fa, fb).then_with(|| natural_cmp(&ta.volid, &tb.volid))
+    });
+
+    Ok(matches.last().unwrap().0.volid.clone())
+}
+
+fn validate_package_name(pkg: &str) -> Result<()> {
+    if pkg.is_empty()
+        || !pkg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".+=:_-".contains(&b))
+    {
+        return Err(PvectlError::InvalidInput(format!(
+            "invalid Debian package name '{pkg}'"
+        )));
+    }
+    Ok(())
+}
+
+/// Parse a space- or comma-separated package list and validate package tokens.
+pub fn parse_packages_list(raw: &str) -> Result<Vec<String>> {
+    let mut pkgs = Vec::new();
+    for part in raw.split(|c: char| c.is_ascii_whitespace() || c == ',') {
+        if part.is_empty() {
+            continue;
+        }
+        validate_package_name(part)?;
+        pkgs.push(part.to_string());
+    }
+    if pkgs.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "--packages must specify at least one package".to_string(),
+        ));
+    }
+    Ok(pkgs)
+}
+
+fn validate_cidr(cidr: &str) -> Result<()> {
+    let (addr_str, prefix_str) = cidr.split_once('/').ok_or_else(|| {
+        PvectlError::InvalidInput(format!(
+            "invalid --ip '{cidr}': expected 'dhcp', 'manual', or <IP>/<prefix>"
+        ))
+    })?;
+    let addr: IpAddr = addr_str
+        .parse()
+        .map_err(|_| PvectlError::InvalidInput(format!("invalid IP address in --ip '{cidr}'")))?;
+    let prefix: u8 = prefix_str
+        .parse()
+        .map_err(|_| PvectlError::InvalidInput(format!("invalid CIDR prefix in --ip '{cidr}'")))?;
+    let max_prefix = match addr {
+        IpAddr::V4(_) => 32,
+        IpAddr::V6(_) => 128,
+    };
+    if prefix > max_prefix {
+        return Err(PvectlError::InvalidInput(format!(
+            "invalid CIDR prefix '/{prefix}' in --ip '{cidr}'"
+        )));
+    }
+    Ok(())
+}
+
+/// Validate `--ip`, `--gw`, and `--pin-dhcp` network options for `ct create`.
+pub fn validate_create_network(args: &CtCreateArgs, defaults: &ResolvedLxcDefaults) -> Result<()> {
+    if let Some(ref ip) = args.ip {
+        if args.pin_dhcp && !ip.eq_ignore_ascii_case("dhcp") {
+            return Err(PvectlError::InvalidInput(
+                "--pin-dhcp cannot be combined with a static --ip".to_string(),
+            ));
+        }
+        if !ip.eq_ignore_ascii_case("dhcp") && !ip.eq_ignore_ascii_case("manual") {
+            validate_cidr(ip)?;
+        }
+    }
+
+    let effective_ip = args.ip.as_deref().unwrap_or(&defaults.ip);
+    if let Some(ref gw) = args.gw {
+        gw.parse::<IpAddr>()
+            .map_err(|_| PvectlError::InvalidInput(format!("invalid gateway IP '{gw}'")))?;
+        if effective_ip.eq_ignore_ascii_case("dhcp") && !args.pin_dhcp {
+            return Err(PvectlError::InvalidInput(
+                "--gw requires a static --ip or --pin-dhcp".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Format Proxmox `--net0` configuration string.
+pub fn build_net0_value(bridge: &str, ip: &str, gw: Option<&str>, ip6: &str) -> String {
+    let mut parts = vec![
+        "name=eth0".to_string(),
+        format!("bridge={bridge}"),
+        format!("ip={ip}"),
+    ];
+    if let Some(g) = gw {
+        if !g.is_empty() {
+            parts.push(format!("gw={g}"));
+        }
+    }
+    if !ip6.is_empty() {
+        parts.push(format!("ip6={ip6}"));
+    }
+    parts.join(",")
+}
+
+/// Extract the first non-loopback/non-link-local IPv4 CIDR from `ip -4 -o addr show` output.
+pub fn parse_ipv4_cidr_from_ip_addr(stdout: &str) -> Option<String> {
+    for line in stdout.lines() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        for pair in tokens.windows(2) {
+            if pair[0] == "inet" {
+                let cidr = pair[1];
+                if let Some((ip, _)) = cidr.split_once('/') {
+                    if !ip.starts_with("127.") && !ip.starts_with("169.254.") {
+                        return Some(cidr.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Extract the default gateway IPv4 address from `ip -4 route show default` output.
+pub fn parse_default_gw_from_ip_route(stdout: &str) -> Option<String> {
+    for line in stdout.lines() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        if tokens.first() == Some(&"default") {
+            for pair in tokens.windows(2) {
+                if pair[0] == "via" && pair[1].parse::<IpAddr>().is_ok() {
+                    return Some(pair[1].to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 fn ensure_guest_kind(name: &str, actual: GuestKind, expected: GuestKind) -> Result<()> {
@@ -518,17 +1423,61 @@ pub(crate) async fn run_guest_rm(
 }
 
 /// Render `pct create` arguments from CLI overrides and `lxc_defaults`.
+///
+/// Secrets from `--password-cmd` are rendered as `<redacted>` for safe display/dry-run output.
 pub fn build_pct_create_args(
     vmid: &str,
     template: &str,
     args: &CtCreateArgs,
     defaults: &ResolvedLxcDefaults,
 ) -> Vec<String> {
+    let has_password_cmd = args
+        .password_cmd
+        .as_deref()
+        .or(defaults.password_cmd.as_deref())
+        .is_some();
+    let redacted = if has_password_cmd {
+        Some("<redacted>")
+    } else {
+        None
+    };
+    let pubkey_path = effective_ssh_public_keys_path(args, defaults);
+    let pubkey_str = pubkey_path
+        .as_ref()
+        .map(|p| p.to_string_lossy().into_owned());
+    build_pct_create_args_with_auth(
+        vmid,
+        template,
+        args,
+        defaults,
+        redacted,
+        pubkey_str.as_deref(),
+    )
+}
+
+fn build_pct_create_args_with_auth(
+    vmid: &str,
+    template: &str,
+    args: &CtCreateArgs,
+    defaults: &ResolvedLxcDefaults,
+    password: Option<&str>,
+    ssh_public_keys_path: Option<&str>,
+) -> Vec<String> {
     let storage = args.storage.as_deref().unwrap_or(&defaults.storage);
     let memory = args.memory.unwrap_or(defaults.memory);
     let cores = args.cores.unwrap_or(defaults.cores);
     let rootfs_gb = args.rootfs_gb.unwrap_or(defaults.rootfs_gb);
     let bridge = args.bridge.as_deref().unwrap_or(&defaults.bridge);
+
+    let (net_ip, net_gw) = if args.pin_dhcp {
+        ("dhcp", None)
+    } else {
+        (
+            args.ip.as_deref().unwrap_or(&defaults.ip),
+            args.gw.as_deref(),
+        )
+    };
+    let net0 = build_net0_value(bridge, net_ip, net_gw, &defaults.ip6);
 
     let mut out = vec![
         "create".to_string(),
@@ -545,13 +1494,31 @@ pub fn build_pct_create_args(
         "--cores".to_string(),
         cores.to_string(),
         "--net0".to_string(),
-        format!(
-            "name=eth0,bridge={bridge},ip={},ip6={}",
-            defaults.ip, defaults.ip6
-        ),
+        net0,
         "--unprivileged".to_string(),
         if defaults.unprivileged { "1" } else { "0" }.to_string(),
     ];
+
+    if let Some(ns) = args
+        .nameserver
+        .as_deref()
+        .or(defaults.nameserver.as_deref())
+    {
+        if !ns.trim().is_empty() {
+            out.push("--nameserver".to_string());
+            out.push(ns.trim().to_string());
+        }
+    }
+
+    if let Some(pw) = password {
+        out.push("--password".to_string());
+        out.push(pw.to_string());
+    }
+
+    if let Some(keys) = ssh_public_keys_path {
+        out.push("--ssh-public-keys".to_string());
+        out.push(keys.to_string());
+    }
 
     if defaults.nesting {
         out.push("--features".to_string());
@@ -560,19 +1527,91 @@ pub fn build_pct_create_args(
     out
 }
 
-/// Idempotent post-create container bootstrap script.
+/// Idempotent post-create container bootstrap script using default packages.
 pub fn render_bootstrap_script() -> String {
-    "apt-get update -y && \
-     DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server syncthing && \
-     (dpkg -s cloud-init >/dev/null 2>&1 && apt-get purge -y cloud-init || true) && \
-     grep -q '^PermitRootLogin yes' /etc/ssh/sshd_config || echo 'PermitRootLogin yes' >> /etc/ssh/sshd_config && \
-     systemctl enable --now ssh"
-        .to_string()
+    let defaults = ResolvedLxcDefaults::default();
+    render_bootstrap_script_with_packages(&defaults.packages)
+}
+
+/// Idempotent post-create container bootstrap script installing `packages`.
+pub fn render_bootstrap_script_with_packages(packages: &[String]) -> String {
+    let pkg_list = packages.join(" ");
+    format!(
+        "apt-get update -y && \
+         DEBIAN_FRONTEND=noninteractive apt-get install -y {pkg_list} && \
+         (dpkg -s cloud-init >/dev/null 2>&1 && apt-get purge -y cloud-init || true) && \
+         if [ -f /etc/ssh/sshd_config ]; then \
+           sed -i 's/^#\\?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \
+           (grep -q '^PermitRootLogin yes' /etc/ssh/sshd_config || echo 'PermitRootLogin yes' >> /etc/ssh/sshd_config) && \
+           sed -i 's/^#\\?PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config && \
+           (grep -q '^PubkeyAuthentication yes' /etc/ssh/sshd_config || echo 'PubkeyAuthentication yes' >> /etc/ssh/sshd_config) && \
+           systemctl enable --now ssh && systemctl restart ssh; \
+         fi"
+    )
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use serde_json::json;
+
     use super::*;
+
+    #[derive(Clone, Debug)]
+    struct RecordedCall {
+        cmd: Vec<String>,
+        input: Option<Vec<u8>>,
+    }
+
+    type MockResponder = Arc<dyn Fn(&[String], Option<&[u8]>) -> Result<SshOutput> + Send + Sync>;
+
+    #[derive(Clone)]
+    struct MockRunner {
+        calls: Arc<Mutex<Vec<RecordedCall>>>,
+        responder: MockResponder,
+    }
+
+    impl MockRunner {
+        fn new(
+            responder: impl Fn(&[String], Option<&[u8]>) -> Result<SshOutput> + Send + Sync + 'static,
+        ) -> Self {
+            Self {
+                calls: Arc::new(Mutex::new(Vec::new())),
+                responder: Arc::new(responder),
+            }
+        }
+
+        fn recorded(&self) -> Vec<RecordedCall> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
+
+    impl RemoteRunner for MockRunner {
+        async fn exec<'a>(
+            &'a self,
+            _host: &'a str,
+            remote_cmd: &'a [String],
+            input: Option<&'a [u8]>,
+            _opts: &'a SshOptions,
+        ) -> Result<SshOutput> {
+            self.calls.lock().unwrap().push(RecordedCall {
+                cmd: remote_cmd.to_vec(),
+                input: input.map(|b| b.to_vec()),
+            });
+            (self.responder)(remote_cmd, input)
+        }
+    }
+
+    fn tpl(volid: &str) -> TemplateInfo {
+        TemplateInfo {
+            node: "pve04".to_string(),
+            storage: "local".to_string(),
+            volid: volid.to_string(),
+            format: Some("tzst".to_string()),
+            size: Some(100),
+        }
+    }
 
     #[test]
     fn test_render_pct_create_and_bootstrap() {
@@ -580,18 +1619,25 @@ mod tests {
             hostname: "app01".to_string(),
             vmid: Some(210),
             template: Some("local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst".to_string()),
-            storage: None,
             memory: Some(2048),
             cores: Some(4),
             rootfs_gb: Some(16),
-            bridge: None,
+            nameserver: Some("192.168.1.88 192.168.1.250".to_string()),
+            ip: Some("192.168.1.50/24".to_string()),
+            gw: Some("192.168.1.1".to_string()),
+            password_cmd: Some("pass show proxmox/lxc-default-password".to_string()),
+            ssh_public_keys: Some(PathBuf::from("/tmp/id_ed25519.pub")),
             dry_run: true,
             bootstrap: true,
+            ..Default::default()
         };
         let defaults = ResolvedLxcDefaults::default();
-        let rendered =
-            build_pct_create_args("210", args.template.as_deref().unwrap(), &args, &defaults)
-                .join(" ");
+        let rendered = format_pct_display(&build_pct_create_args(
+            "210",
+            args.template.as_deref().unwrap(),
+            &args,
+            &defaults,
+        ));
         assert!(
             rendered.contains("create 210 local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst")
         );
@@ -599,7 +1645,12 @@ mod tests {
         assert!(rendered.contains("--rootfs local-lvm:16"));
         assert!(rendered.contains("--memory 2048"));
         assert!(rendered.contains("--cores 4"));
-        assert!(rendered.contains("name=eth0,bridge=vmbr0,ip=dhcp,ip6=slaac"));
+        assert!(
+            rendered.contains("name=eth0,bridge=vmbr0,ip=192.168.1.50/24,gw=192.168.1.1,ip6=slaac")
+        );
+        assert!(rendered.contains("--nameserver '192.168.1.88 192.168.1.250'"));
+        assert!(rendered.contains("--password '<redacted>'"));
+        assert!(rendered.contains("--ssh-public-keys /tmp/id_ed25519.pub"));
         assert!(rendered.contains("--features nesting=1"));
 
         let boot = render_bootstrap_script();
@@ -607,5 +1658,417 @@ mod tests {
         assert!(boot.contains("syncthing"));
         assert!(boot.contains("cloud-init"));
         assert!(boot.contains("PermitRootLogin yes"));
+        assert!(boot.contains("PubkeyAuthentication yes"));
+
+        let custom_boot =
+            render_bootstrap_script_with_packages(&["openssh-server".into(), "micro".into()]);
+        assert!(custom_boot.contains("apt-get install -y openssh-server micro"));
+        assert!(!custom_boot.contains("syncthing"));
+    }
+
+    #[test]
+    fn test_pin_dhcp_build_pct_create_args_forces_initial_dhcp() {
+        let args = CtCreateArgs {
+            hostname: "web01".to_string(),
+            pin_dhcp: true,
+            gw: Some("192.168.1.1".to_string()),
+            ..Default::default()
+        };
+        let defaults = ResolvedLxcDefaults::default();
+        let rendered =
+            build_pct_create_args("107", "local:vztmpl/deb.tar.zst", &args, &defaults).join(" ");
+        assert!(rendered.contains("name=eth0,bridge=vmbr0,ip=dhcp,ip6=slaac"));
+        assert!(!rendered.contains("gw=192.168.1.1"));
+    }
+
+    #[test]
+    fn test_select_newest_template_version_and_arch() {
+        let templates = vec![
+            tpl("local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst"),
+            tpl("local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst"),
+            tpl("local:vztmpl/debian-13-standard_13.10-1_amd64.tar.zst"),
+            tpl("local:vztmpl/debian-13-standard_13.1-2_arm64.tar.zst"),
+            tpl("local:vztmpl/debian-13-standard_13.4-1_arm64.tar.zst"),
+            tpl("local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst"),
+        ];
+
+        assert_eq!(
+            select_newest_template(&templates, "debian-13-standard", Some("amd64")).unwrap(),
+            "local:vztmpl/debian-13-standard_13.10-1_amd64.tar.zst"
+        );
+        assert_eq!(
+            select_newest_template(&templates, "debian-13-standard", Some("arm64")).unwrap(),
+            "local:vztmpl/debian-13-standard_13.4-1_arm64.tar.zst"
+        );
+        // Explicit arch in pattern overrides node_arch filter.
+        assert_eq!(
+            select_newest_template(&templates, "13.4-1_amd64", Some("arm64")).unwrap(),
+            "local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst"
+        );
+        // Missing match errors cleanly.
+        assert!(matches!(
+            select_newest_template(&templates, "alpine", Some("amd64")).unwrap_err(),
+            PvectlError::NotFound { .. }
+        ));
+        // Wrong arch when only amd64 exists fails.
+        let amd_only = vec![tpl(
+            "local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst",
+        )];
+        assert!(matches!(
+            select_newest_template(&amd_only, "ubuntu", Some("arm64")).unwrap_err(),
+            PvectlError::NotFound { .. }
+        ));
+        // Arch-less template fallback succeeds when no candidate carries an arch token.
+        let archless = vec![
+            tpl("local:vztmpl/custom-rootfs-v1.tar.zst"),
+            tpl("local:vztmpl/custom-rootfs-v2.tar.zst"),
+        ];
+        assert_eq!(
+            select_newest_template(&archless, "custom-rootfs", Some("arm64")).unwrap(),
+            "local:vztmpl/custom-rootfs-v2.tar.zst"
+        );
+    }
+
+    #[test]
+    fn test_normalize_and_detect_arch_from_node_status() {
+        assert_eq!(normalize_arch("x86_64"), Some("amd64"));
+        assert_eq!(normalize_arch("AMD64"), Some("amd64"));
+        assert_eq!(normalize_arch("aarch64"), Some("arm64"));
+        assert_eq!(normalize_arch("arm64"), Some("arm64"));
+        assert_eq!(normalize_arch("armv7l"), Some("armhf"));
+        assert_eq!(normalize_arch("sparc"), None);
+
+        assert_eq!(
+            detect_arch_from_node_status(&json!({
+                "kversion": "Linux 6.8.12-8-pve #1 SMP PREEMPT_DYNAMIC aarch64 GNU/Linux"
+            })),
+            Some("arm64")
+        );
+        assert_eq!(
+            detect_arch_from_node_status(&json!({
+                "kversion": "Linux 6.8.12-8-pve #1 SMP x86_64 GNU/Linux"
+            })),
+            Some("amd64")
+        );
+        assert_eq!(
+            detect_arch_from_node_status(&json!({
+                "cpuinfo": {"model": "Intel(R) N100"}
+            })),
+            Some("amd64")
+        );
+        assert_eq!(
+            detect_arch_from_node_status(&json!({
+                "cpuinfo": {"model": "ARM Cortex-A72"}
+            })),
+            Some("arm64")
+        );
+    }
+
+    #[test]
+    fn test_validate_create_network_and_net0() {
+        let defaults = ResolvedLxcDefaults::default();
+        assert!(validate_create_network(&CtCreateArgs::default(), &defaults).is_ok());
+
+        let static_ok = CtCreateArgs {
+            ip: Some("192.168.1.50/24".into()),
+            gw: Some("192.168.1.1".into()),
+            ..Default::default()
+        };
+        assert!(validate_create_network(&static_ok, &defaults).is_ok());
+
+        let pin_ok = CtCreateArgs {
+            pin_dhcp: true,
+            gw: Some("192.168.1.1".into()),
+            ..Default::default()
+        };
+        assert!(validate_create_network(&pin_ok, &defaults).is_ok());
+
+        let pin_with_static = CtCreateArgs {
+            pin_dhcp: true,
+            ip: Some("192.168.1.50/24".into()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            validate_create_network(&pin_with_static, &defaults).unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
+
+        let gw_with_dhcp = CtCreateArgs {
+            gw: Some("192.168.1.1".into()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            validate_create_network(&gw_with_dhcp, &defaults).unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
+
+        let bad_ip = CtCreateArgs {
+            ip: Some("192.168.1.50".into()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            validate_create_network(&bad_ip, &defaults).unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
+
+        assert_eq!(
+            build_net0_value("vmbr0", "192.168.1.50/24", Some("192.168.1.1"), "slaac"),
+            "name=eth0,bridge=vmbr0,ip=192.168.1.50/24,gw=192.168.1.1,ip6=slaac"
+        );
+    }
+
+    #[test]
+    fn test_parse_packages_and_ip_parsers() {
+        assert_eq!(
+            parse_packages_list("openssh-server, micro python3").unwrap(),
+            vec!["openssh-server", "micro", "python3"]
+        );
+        assert!(parse_packages_list("   ").is_err());
+        assert!(parse_packages_list("curl; rm -rf /").is_err());
+
+        let ip_out = "2: eth0    inet 127.0.0.1/8 scope host lo\\n2: eth0    inet 169.254.1.2/16 scope link eth0\n2: eth0    inet 192.168.1.77/24 brd 192.168.1.255 scope global dynamic eth0\\n";
+        assert_eq!(
+            parse_ipv4_cidr_from_ip_addr(ip_out).as_deref(),
+            Some("192.168.1.77/24")
+        );
+
+        let route_out = "default via 192.168.1.1 dev eth0 proto dhcp src 192.168.1.77 metric 100\n";
+        assert_eq!(
+            parse_default_gw_from_ip_route(route_out).as_deref(),
+            Some("192.168.1.1")
+        );
+    }
+
+    #[tokio::test]
+    async fn test_resolve_password_cmd() {
+        let pw = resolve_password_cmd("printf 'topsecret\\nsecondline\\n'")
+            .await
+            .unwrap();
+        assert_eq!(pw, "topsecret");
+
+        assert!(resolve_password_cmd("   ").await.is_err());
+        assert!(resolve_password_cmd("printf ''").await.is_err());
+        assert!(resolve_password_cmd("exit 2").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn test_execute_create_lifecycle_happy_path_and_rollback() {
+        let defaults = ResolvedLxcDefaults::default();
+        let args = CtCreateArgs {
+            hostname: "web01".to_string(),
+            pin_dhcp: true,
+            bootstrap: true,
+            ..Default::default()
+        };
+        let pct_args = build_pct_create_args_with_auth(
+            "107",
+            "local:vztmpl/deb.tar.zst",
+            &args,
+            &defaults,
+            Some("pw"),
+            None,
+        );
+
+        // 1. Happy path with ssh-public-keys stdin + pin-dhcp + bootstrap.
+        let runner = MockRunner::new(|cmd, _input| {
+            let joined = cmd.join(" ");
+            if joined.contains("ip -4 -o addr") {
+                return Ok(SshOutput {
+                    exit_code: 0,
+                    stdout: "2: eth0    inet 192.168.1.77/24 brd 192.168.1.255 scope global dynamic eth0\n".into(),
+                    stderr: String::new(),
+                });
+            }
+            if joined.contains("ip -4 route show default") {
+                return Ok(SshOutput {
+                    exit_code: 0,
+                    stdout: "default via 192.168.1.1 dev eth0\n".into(),
+                    stderr: String::new(),
+                });
+            }
+            Ok(SshOutput {
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+
+        let pinned = execute_create_lifecycle(
+            &runner,
+            "pve04",
+            &SshOptions::default(),
+            107,
+            &pct_args,
+            Some(b"ssh-ed25519 AAAA test@host\n"),
+            &args,
+            &defaults,
+            Some("apt-get update"),
+            3,
+            Duration::from_millis(0),
+        )
+        .await
+        .unwrap();
+        assert_eq!(pinned.as_deref(), Some("192.168.1.77/24"));
+
+        let calls = runner.recorded();
+        assert_eq!(
+            calls[0].input.as_deref(),
+            Some(&b"ssh-ed25519 AAAA test@host\n"[..])
+        );
+        assert!(calls[0]
+            .cmd
+            .join(" ")
+            .contains("--ssh-public-keys \"$tmp\""));
+        assert_eq!(calls[1].cmd, vec!["pct", "start", "107"]);
+        assert!(calls.iter().any(|c| c.cmd
+            == vec![
+                "pct",
+                "set",
+                "107",
+                "--net0",
+                "name=eth0,bridge=vmbr0,ip=192.168.1.77/24,gw=192.168.1.1,ip6=slaac"
+            ]));
+        assert!(calls
+            .iter()
+            .any(|c| c.cmd == vec!["pct", "exec", "107", "--", "sh", "-c", "apt-get update"]));
+
+        // 2. Bootstrap failure triggers rollback (status -> stop -> destroy --purge) and preserves original error.
+        let rb_runner = MockRunner::new(|cmd, _| {
+            let joined = cmd.join(" ");
+            if joined.contains("apt-get update") {
+                return Ok(SshOutput {
+                    exit_code: 42,
+                    stdout: String::new(),
+                    stderr: "apt failed".into(),
+                });
+            }
+            if joined == "pct destroy 107 --purge" {
+                // Even if rollback destroy fails, original bootstrap error must surface.
+                return Ok(SshOutput {
+                    exit_code: 1,
+                    stdout: String::new(),
+                    stderr: "destroy warning".into(),
+                });
+            }
+            Ok(SshOutput {
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+        let no_dhcp_args = CtCreateArgs {
+            hostname: "web01".to_string(),
+            bootstrap: true,
+            ..Default::default()
+        };
+        let err = execute_create_lifecycle(
+            &rb_runner,
+            "pve04",
+            &SshOptions::default(),
+            107,
+            &pct_args,
+            None,
+            &no_dhcp_args,
+            &defaults,
+            Some("apt-get update"),
+            1,
+            Duration::from_millis(0),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::ExecFailed { exit_code: 42, .. }));
+        let rb_cmds: Vec<Vec<String>> = rb_runner.recorded().into_iter().map(|c| c.cmd).collect();
+        assert!(rb_cmds.contains(&vec!["pct".into(), "status".into(), "107".into()]));
+        assert!(rb_cmds.contains(&vec!["pct".into(), "stop".into(), "107".into()]));
+        assert!(rb_cmds.contains(&vec![
+            "pct".into(),
+            "destroy".into(),
+            "107".into(),
+            "--purge".into()
+        ]));
+
+        // 3. --no-rollback skips cleanup.
+        let no_rb_runner = MockRunner::new(|cmd, _| {
+            if cmd.join(" ").contains("apt-get update") {
+                return Ok(SshOutput {
+                    exit_code: 7,
+                    stdout: String::new(),
+                    stderr: "boom".into(),
+                });
+            }
+            Ok(SshOutput {
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+        let no_rb_args = CtCreateArgs {
+            hostname: "web01".to_string(),
+            bootstrap: true,
+            no_rollback: true,
+            ..Default::default()
+        };
+        let err = execute_create_lifecycle(
+            &no_rb_runner,
+            "pve04",
+            &SshOptions::default(),
+            107,
+            &pct_args,
+            None,
+            &no_rb_args,
+            &defaults,
+            Some("apt-get update"),
+            1,
+            Duration::from_millis(0),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::ExecFailed { exit_code: 7, .. }));
+        let no_rb_cmds: Vec<Vec<String>> =
+            no_rb_runner.recorded().into_iter().map(|c| c.cmd).collect();
+        assert!(!no_rb_cmds
+            .iter()
+            .any(|c| c.contains(&"destroy".to_string())));
+
+        // 4. Rollback skips stop/destroy if pct status returns non-zero (CT was never created).
+        let create_fail_runner = MockRunner::new(|cmd, _| {
+            if cmd.starts_with(&["pct".into(), "create".into()]) || cmd == ["pct", "status", "107"]
+            {
+                return Ok(SshOutput {
+                    exit_code: 1,
+                    stdout: String::new(),
+                    stderr: "create failed".into(),
+                });
+            }
+            Ok(SshOutput {
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+        let err = execute_create_lifecycle(
+            &create_fail_runner,
+            "pve04",
+            &SshOptions::default(),
+            107,
+            &pct_args,
+            None,
+            &no_dhcp_args,
+            &defaults,
+            None,
+            1,
+            Duration::from_millis(0),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::ExecFailed { exit_code: 1, .. }));
+        let cf_cmds: Vec<Vec<String>> = create_fail_runner
+            .recorded()
+            .into_iter()
+            .map(|c| c.cmd)
+            .collect();
+        assert!(cf_cmds.contains(&vec!["pct".into(), "status".into(), "107".into()]));
+        assert!(!cf_cmds.iter().any(|c| c.contains(&"stop".to_string())));
+        assert!(!cf_cmds.iter().any(|c| c.contains(&"destroy".to_string())));
     }
 }

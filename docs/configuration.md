@@ -10,7 +10,7 @@ Settings merge in order from highest to lowest priority:
 2. **Environment variables** (`PVECTL_OUTPUT`, `PVECTL_NODE`, `PVECTL_CONCURRENCY`, `PVECTL_TIMEOUT`, `PVECTL_INSECURE`, `PVECTL_CONFIG`)
 3. **Project-local file** (`.pvectl.toml` in the current directory)
 4. **User global file** (`~/.config/pvectl/config.toml`)
-5. **Built-in defaults** (`output = "table"`, `concurrency = 8`, `timeout_secs = 30`, `insecure = false`)
+5. **Built-in defaults** (`output = "table"`, `concurrency = 8`, `timeout_secs = 30`, `insecure = false`, `logs_since = "1h"`)
 
 ## :page_facing_up: Example `.pvectl.toml`
 
@@ -20,6 +20,7 @@ output = "table"
 concurrency = 8
 timeout_secs = 30
 insecure = true
+logs_since = "1h"
 
 [lxc_defaults]
 unprivileged = false
@@ -28,6 +29,10 @@ bridge = "vmbr0"
 ip = "dhcp"
 ip6 = "slaac"
 template_match = "debian-13-standard"
+# nameserver = "192.168.1.88 192.168.1.250"
+# packages = ["openssh-server", "syncthing"]
+# password_cmd = "pass show proxmox/lxc-default-password"
+# ssh_public_keys = "~/.ssh/id_ed25519.pub"
 
 [[nodes]]
 name = "pve04"

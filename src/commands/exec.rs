@@ -192,6 +192,7 @@ fn single_node_client(
         concurrency: 1,
         timeout_secs,
         insecure: global_insecure,
+        logs_since: crate::config::DEFAULT_LOGS_SINCE.to_string(),
         default_node: None,
         lxc_defaults: Default::default(),
         nodes: vec![node_cfg.clone()],

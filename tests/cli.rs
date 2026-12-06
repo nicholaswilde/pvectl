@@ -4,8 +4,9 @@ use std::process::Command as StdCommand;
 
 use assert_cmd::Command;
 use predicates::prelude::*;
+use serde_json::json;
 use tempfile::tempdir;
-use wiremock::matchers::{body_json, method, path, query_param};
+use wiremock::matchers::{body_json, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn fixture(name: &str) -> String {
@@ -329,6 +330,24 @@ async fn cli_mock_ssh_exec_ct_doctor_wake() {
     Mock::given(method("GET"))
         .and(path("/api2/json/nodes/pve04/qemu"))
         .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {"kversion": "Linux 6.8.12-8-pve #1 SMP x86_64 GNU/Linux"}
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("storages.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage/local/content"))
+        .and(query_param("content", "vztmpl"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("templates.json")))
         .mount(&server)
         .await;
     // Force QEMU agent/exec to fail so exec falls back to SSH
@@ -1865,4 +1884,299 @@ async fn cli_exec_stdin_push_and_pull() {
         .failure()
         .code(2);
     assert!(!failed_dest.exists());
+}
+
+#[tokio::test]
+async fn cli_logs_default_since_and_tail_first() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "5"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 25,
+            "data": [{"n": 1, "t": "old head line"}]
+        })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("start", "20"))
+        .and(query_param("limit", "5"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 25,
+            "data": [{"n": 25, "t": "latest tail line"}]
+        })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = write_mock_config(dir.path(), &server.uri());
+
+    // Bare `pvectl logs --limit 5` sends default `since` and returns tail entries
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(["--config", cfg.to_str().unwrap(), "logs", "--limit", "5"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("latest tail line"))
+        .stdout(predicate::str::contains("old head line").not());
+
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(reqs.len(), 2);
+    for req in &reqs {
+        let q = req.url.query().unwrap_or_default();
+        assert!(q.contains("since="), "expected default since in query: {q}");
+    }
+
+    // `pvectl logs --since all --limit 5` omits `since`
+    let server_all = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "5"))
+        .and(query_param_is_missing("start"))
+        .and(query_param_is_missing("since"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 25,
+            "data": [{"n": 1, "t": "old head line"}]
+        })))
+        .mount(&server_all)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("start", "20"))
+        .and(query_param("limit", "5"))
+        .and(query_param_is_missing("since"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 25,
+            "data": [{"n": 25, "t": "tail from all"}]
+        })))
+        .mount(&server_all)
+        .await;
+
+    let cfg_all = write_mock_config(dir.path(), &server_all.uri());
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg_all.to_str().unwrap(),
+            "logs",
+            "--since",
+            "all",
+            "--limit",
+            "5",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("tail from all"));
+}
+
+fn install_stateful_ct_mock_ssh(dir: &Path) -> std::ffi::OsString {
+    use std::os::unix::fs::PermissionsExt;
+
+    let bin_dir = dir.join("ct-mock-bin");
+    fs::create_dir_all(&bin_dir).unwrap();
+    let ssh_path = bin_dir.join("ssh");
+    let script = r#"#!/bin/sh
+if [ -n "${MOCK_CT_SSH_LOG:-}" ]; then
+  printf '%s\n' "$*" >> "$MOCK_CT_SSH_LOG"
+fi
+if [ -n "${MOCK_CT_SSH_STDIN:-}" ]; then
+  case "$*" in
+    *"mktemp /tmp/pvectl-sshkeys"*)
+      cat > "$MOCK_CT_SSH_STDIN"
+      ;;
+  esac
+fi
+if [ -n "${MOCK_CT_FAIL_SUBSTR:-}" ]; then
+  case "$*" in
+    *"$MOCK_CT_FAIL_SUBSTR"*)
+      printf '%s\n' "simulated failure for: $MOCK_CT_FAIL_SUBSTR" >&2
+      exit 42
+      ;;
+  esac
+fi
+case "$*" in
+  *"ip -4 -o addr show dev eth0 scope global"*)
+    printf '2: eth0    inet 192.168.1.77/24 brd 192.168.1.255 scope global dynamic eth0\n'
+    ;;
+  *"ip -4 route show default"*)
+    printf 'default via 192.168.1.1 dev eth0\n'
+    ;;
+esac
+exit 0
+"#;
+    fs::write(&ssh_path, script).unwrap();
+    let mut perms = fs::metadata(&ssh_path).unwrap().permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&ssh_path, perms).unwrap();
+
+    let existing_path = std::env::var_os("PATH").unwrap_or_default();
+    let mut joined = vec![bin_dir];
+    joined.extend(std::env::split_paths(&existing_path));
+    std::env::join_paths(joined).unwrap()
+}
+
+#[tokio::test]
+async fn cli_ct_create_parity() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/nextid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": 107})))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "kversion": "Linux 6.8.12-8-pve #1 SMP PREEMPT_DYNAMIC aarch64 GNU/Linux"
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("storages.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage/local/content"))
+        .and(query_param("content", "vztmpl"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {"volid": "local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst", "size": 100},
+                {"volid": "local:vztmpl/debian-13-standard_13.1-2_arm64.tar.zst", "size": 100},
+                {"volid": "local:vztmpl/debian-13-standard_13.4-1_arm64.tar.zst", "size": 100},
+                {"volid": "local:vztmpl/debian-13-standard_13.10-1_arm64.tar.zst", "size": 100}
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = write_mock_config(dir.path(), &server.uri());
+    let pubkey_file = dir.path().join("id_ed25519.pub");
+    fs::write(
+        &pubkey_file,
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest user@host\n",
+    )
+    .unwrap();
+    let mock_path = install_stateful_ct_mock_ssh(dir.path());
+
+    // 1. Full end-to-end ct create (auto-nextid, arm64 newest template, nameserver, pin-dhcp, password-cmd, pubkey, packages)
+    let log_ok = dir.path().join("ssh_ok.log");
+    let stdin_ok = dir.path().join("ssh_ok.stdin");
+    let assert_ok = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_CT_SSH_LOG", &log_ok)
+        .env("MOCK_CT_SSH_STDIN", &stdin_ok)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "--node",
+            "pve04",
+            "ct",
+            "create",
+            "web01",
+            "--pin-dhcp",
+            "--nameserver",
+            "192.168.1.88 192.168.1.250",
+            "--password-cmd",
+            "printf 's3cr3t-pw\\nignored-second-line\\n'",
+            "--ssh-public-keys",
+            pubkey_file.to_str().unwrap(),
+            "--packages",
+            "openssh-server micro",
+        ])
+        .assert()
+        .success();
+
+    let out_ok = String::from_utf8_lossy(&assert_ok.get_output().stdout);
+    let err_ok = String::from_utf8_lossy(&assert_ok.get_output().stderr);
+    assert!(!out_ok.contains("s3cr3t-pw"), "password leaked to stdout");
+    assert!(!err_ok.contains("s3cr3t-pw"), "password leaked to stderr");
+    let parsed_ok: serde_json::Value = serde_json::from_str(&out_ok).unwrap();
+    assert_eq!(parsed_ok["vmid"], "107");
+    assert_eq!(
+        parsed_ok["template"],
+        "local:vztmpl/debian-13-standard_13.10-1_arm64.tar.zst"
+    );
+    assert_eq!(parsed_ok["ip"], "192.168.1.77/24");
+    assert!(parsed_ok["pct_create"]
+        .as_str()
+        .unwrap()
+        .contains("<redacted>"));
+
+    let ssh_log = fs::read_to_string(&log_ok).unwrap();
+    assert!(ssh_log.contains("local:vztmpl/debian-13-standard_13.10-1_arm64.tar.zst"));
+    assert!(ssh_log.contains("--nameserver"));
+    assert!(ssh_log.contains("pct start 107"));
+    assert!(ssh_log.contains(
+        "pct set 107 --net0 name=eth0,bridge=vmbr0,ip=192.168.1.77/24,gw=192.168.1.1,ip6=slaac"
+    ));
+    assert!(ssh_log.contains("apt-get install -y openssh-server micro"));
+    assert_eq!(
+        fs::read_to_string(&stdin_ok).unwrap(),
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAItest user@host\n"
+    );
+
+    // 2. Bootstrap failure triggers rollback (pct status -> pct stop -> pct destroy --purge)
+    let log_rb = dir.path().join("ssh_rb.log");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_CT_SSH_LOG", &log_rb)
+        .env("MOCK_CT_FAIL_SUBSTR", "apt-get install")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "--node",
+            "pve04",
+            "ct",
+            "create",
+            "web02",
+            "--bootstrap",
+        ])
+        .assert()
+        .failure()
+        .code(42);
+    let rb_log = fs::read_to_string(&log_rb).unwrap();
+    assert!(rb_log.contains("pct status 107"));
+    assert!(rb_log.contains("pct stop 107"));
+    assert!(rb_log.contains("pct destroy 107 --purge"));
+
+    // 3. --no-rollback preserves partial container on bootstrap failure
+    let log_no_rb = dir.path().join("ssh_no_rb.log");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_CT_SSH_LOG", &log_no_rb)
+        .env("MOCK_CT_FAIL_SUBSTR", "apt-get install")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "--node",
+            "pve04",
+            "ct",
+            "create",
+            "web03",
+            "--bootstrap",
+            "--no-rollback",
+        ])
+        .assert()
+        .failure()
+        .code(42);
+    let no_rb_log = fs::read_to_string(&log_no_rb).unwrap();
+    assert!(!no_rb_log.contains("pct destroy"));
 }
