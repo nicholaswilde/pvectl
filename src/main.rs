@@ -10,6 +10,9 @@ async fn main() {
     let mut stdout = io::stdout().lock();
 
     if let Err(err) = pvectl::run(cli, &mut stdout).await {
+        if err.is_broken_pipe() {
+            return;
+        }
         eprintln!("error: {err}");
         process::exit(err.exit_code());
     }

@@ -8,7 +8,9 @@ use crate::error::Result;
 
 pub fn generate_completions(shell: Shell, out: &mut dyn Write) -> Result<()> {
     let mut cmd = Cli::command();
-    clap_complete::generate(shell, &mut cmd, "pvectl", out);
+    let mut buf = Vec::new();
+    clap_complete::generate(shell, &mut cmd, "pvectl", &mut buf);
+    out.write_all(&buf)?;
     Ok(())
 }
 

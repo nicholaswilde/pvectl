@@ -4013,3 +4013,85 @@ async fn test_exec_ip_running_fuzzy_and_cluster_status() {
         }
     }
 }
+
+struct BrokenPipeWriter {
+    remaining: usize,
+}
+
+impl BrokenPipeWriter {
+    fn new(limit: usize) -> Self {
+        Self { remaining: limit }
+    }
+}
+
+impl std::io::Write for BrokenPipeWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.remaining == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "broken pipe",
+            ));
+        }
+        let n = buf.len().min(self.remaining);
+        self.remaining -= n;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn test_broken_pipe_error_handling() {
+    let bp_io = PvectlError::Io(std::io::Error::new(
+        std::io::ErrorKind::BrokenPipe,
+        "broken pipe",
+    ));
+    assert!(bp_io.is_broken_pipe());
+    assert_eq!(bp_io.exit_code(), 0);
+
+    let other_io = PvectlError::Io(std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        "denied",
+    ));
+    assert!(!other_io.is_broken_pipe());
+    assert_eq!(other_io.exit_code(), 1);
+
+    let payload = json!([{"vmid": 101, "name": "caddy", "status": "running"}]);
+    let json_bp_err = serde_json::to_writer_pretty(&mut BrokenPipeWriter::new(4), &payload)
+        .expect_err("expected broken pipe from serde_json");
+    let bp_json = PvectlError::Json(json_bp_err);
+    assert!(bp_json.is_broken_pipe());
+    assert_eq!(bp_json.exit_code(), 0);
+
+    let parse_err = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
+    let non_bp_json = PvectlError::Json(parse_err);
+    assert!(!non_bp_json.is_broken_pipe());
+    assert_eq!(non_bp_json.exit_code(), 1);
+
+    let not_found = PvectlError::NotFound { target: "x".into() };
+    assert!(!not_found.is_broken_pipe());
+    assert_eq!(not_found.exit_code(), 1);
+
+    for fmt in [OutputFormat::Json, OutputFormat::Plain, OutputFormat::Table] {
+        let mut writer = BrokenPipeWriter::new(4);
+        let err = write_output(
+            &mut writer,
+            fmt,
+            &["VMID", "NAME"],
+            vec![vec!["101".into(), "caddy".into()]],
+            &payload,
+        )
+        .expect_err("expected broken pipe from write_output");
+        assert!(err.is_broken_pipe(), "format {fmt:?} was not broken pipe");
+        assert_eq!(err.exit_code(), 0);
+    }
+
+    let mut comp_writer = BrokenPipeWriter::new(16);
+    let comp_err =
+        pvectl::commands::completions::generate_completions(Shell::Bash, &mut comp_writer)
+            .expect_err("expected broken pipe from generate_completions");
+    assert!(comp_err.is_broken_pipe());
+    assert_eq!(comp_err.exit_code(), 0);
+}

@@ -1,6 +1,7 @@
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Command as StdCommand;
+use std::process::{Command as StdCommand, Stdio};
 
 use assert_cmd::Command;
 use predicates::prelude::*;
@@ -3066,4 +3067,127 @@ insecure = true
         .assert()
         .success()
         .stdout(predicate::str::contains("fuzzy-homeassistant-ok"));
+}
+
+fn spawn_pvectl_bare_piped(xdg_dir: &Path, args: &[&str]) -> std::process::Child {
+    let mut cmd = StdCommand::new(env!("CARGO_BIN_EXE_pvectl"));
+    for var in [
+        "PVECTL_CONFIG",
+        "PVECTL_NODE",
+        "PVECTL_OUTPUT",
+        "PVECTL_CONCURRENCY",
+        "PVECTL_TIMEOUT",
+        "PVECTL_INSECURE",
+    ] {
+        cmd.env_remove(var);
+    }
+    cmd.env("XDG_CONFIG_HOME", xdg_dir)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed spawning pvectl")
+}
+
+fn assert_clean_broken_pipe(xdg_dir: &Path, args: &[&str], lines_to_read: usize) {
+    let mut child = spawn_pvectl_bare_piped(xdg_dir, args);
+    let stdout = child.stdout.take().expect("stdout piped");
+    let mut reader = BufReader::new(stdout);
+    let mut read_lines = Vec::with_capacity(lines_to_read);
+    for _ in 0..lines_to_read {
+        let mut line = String::new();
+        let n = reader.read_line(&mut line).expect("read stdout line");
+        assert!(
+            n > 0,
+            "expected {lines_to_read} lines, got {}",
+            read_lines.len()
+        );
+        assert!(!line.trim().is_empty());
+        read_lines.push(line);
+    }
+    drop(reader);
+
+    let output = child.wait_with_output().expect("wait pvectl");
+    assert!(
+        output.status.success(),
+        "expected exit code 0 on BrokenPipe for {args:?}, got {:?}; stderr={}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "expected empty stderr on BrokenPipe for {args:?}, got: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[tokio::test]
+async fn cli_broken_pipe_exits_cleanly() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    let lxc_items: Vec<_> = (100..2100)
+        .map(|vmid| {
+            json!({
+                "vmid": vmid,
+                "name": format!("ct-{vmid:04}"),
+                "status": "running",
+                "cpus": 2,
+                "mem": 268435456_u64,
+                "maxmem": 1073741824_u64,
+                "uptime": 86400_u64,
+            })
+        })
+        .collect();
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("nodes.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": lxc_items })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg,
+        format!(
+            r#"[defaults]
+output = "table"
+concurrency = 4
+timeout_secs = 10
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+ssh_host = "pve04"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+"#,
+            server.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_str = cfg.to_str().unwrap();
+
+    assert_clean_broken_pipe(
+        dir.path(),
+        &["--config", cfg_str, "ls", "--type", "lxc", "-o", "json"],
+        5,
+    );
+    assert_clean_broken_pipe(dir.path(), &["--config", cfg_str, "ls", "-o", "plain"], 1);
+    assert_clean_broken_pipe(dir.path(), &["--config", cfg_str, "ls"], 5);
 }

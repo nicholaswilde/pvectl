@@ -76,9 +76,22 @@ pub enum PvectlError {
 pub type Result<T> = std::result::Result<T, PvectlError>;
 
 impl PvectlError {
-    /// Exit code contract: `1` for config/API/runtime errors; propagate non-zero
-    /// exit codes for command execution failures.
+    /// Return `true` when the error represents a closed output pipe (`EPIPE`),
+    /// including `io::ErrorKind::BrokenPipe` wrapped inside `serde_json::Error`.
+    pub fn is_broken_pipe(&self) -> bool {
+        match self {
+            Self::Io(err) => err.kind() == std::io::ErrorKind::BrokenPipe,
+            Self::Json(err) => err.io_error_kind() == Some(std::io::ErrorKind::BrokenPipe),
+            _ => false,
+        }
+    }
+
+    /// Exit code contract: `0` for broken stdout pipe, `1` for config/API/runtime
+    /// errors; propagate non-zero exit codes for command execution failures.
     pub fn exit_code(&self) -> i32 {
+        if self.is_broken_pipe() {
+            return 0;
+        }
         match self {
             Self::ExecFailed { exit_code, .. } => {
                 if *exit_code == 0 {
