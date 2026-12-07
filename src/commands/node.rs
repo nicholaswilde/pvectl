@@ -141,11 +141,7 @@ async fn run_exec(
     if args.stream {
         let node_cfg = &targets[0];
         let ssh_host = node_cfg.effective_ssh_host();
-        let ssh_opts = SshOptions {
-            timeout_secs,
-            control_master: true,
-            inherit_stdin: args.stdin,
-        };
+        let ssh_opts = SshOptions::from_config(cfg, timeout_secs, args.stdin);
         let exit_code = run_ssh_stream(ssh_host, &args.cmd, &ssh_opts).await?;
         if exit_code != 0 {
             return Err(PvectlError::ExecFailed {
@@ -159,15 +155,12 @@ async fn run_exec(
     let is_fanout = args.all;
     let cmd = args.cmd;
     let inherit_stdin = args.stdin;
+    let base_ssh_opts = SshOptions::from_config(cfg, timeout_secs, inherit_stdin);
     let results = fanout_node_exec(targets, cfg.concurrency, |node_cfg| {
         let cmd = cmd.clone();
+        let ssh_opts = base_ssh_opts.clone();
         async move {
             let ssh_host = node_cfg.effective_ssh_host().to_string();
-            let ssh_opts = SshOptions {
-                timeout_secs,
-                control_master: true,
-                inherit_stdin,
-            };
             let output = run_ssh(&ssh_host, &cmd, &ssh_opts).await?;
             Ok(NodeExecResult {
                 node: node_cfg.name,
@@ -300,11 +293,7 @@ async fn run_push(args: NodePushArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
     }
     let prepared = Arc::new(prepared);
     let remote_dirs = Arc::new(plan.remote_dirs);
-    let ssh_opts = SshOptions {
-        timeout_secs: cfg.timeout_secs,
-        control_master: true,
-        inherit_stdin: false,
-    };
+    let ssh_opts = SshOptions::from_config(cfg, cfg.timeout_secs, false);
 
     let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
     let futures = targets.into_iter().map(|node_cfg| {
@@ -349,11 +338,7 @@ async fn run_push(args: NodePushArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
 
 async fn run_pull(args: NodePullArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     let (node_name, remote_path) = parse_remote_spec(&args.remote)?;
-    let ssh_opts = SshOptions {
-        timeout_secs: cfg.timeout_secs,
-        control_master: true,
-        inherit_stdin: false,
-    };
+    let ssh_opts = SshOptions::from_config(cfg, cfg.timeout_secs, false);
 
     if args.recursive {
         if args.local.exists() && !args.local.is_dir() {

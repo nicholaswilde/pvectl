@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::Serialize;
 
 use crate::cli::{PullArgs, PushArgs};
-use crate::config::ResolvedConfig;
+use crate::config::{resolve_alias, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::write_output;
 use crate::pve::models::{GuestInfo, GuestKind};
@@ -486,11 +486,12 @@ async fn resolve_guest_and_node<'a>(
 ) -> Result<(GuestInfo, &'a crate::config::NodeConfig)> {
     let coord = MultiNodeCoordinator::from_config(cfg);
     let node_filter = cfg.default_node.as_deref();
-    let (all_guests, warnings) = coord.list_guests(cfg, node_filter).await?;
+    let (effective_node, effective_target) = resolve_alias(&cfg.aliases, target, node_filter)?;
+    let (all_guests, warnings) = coord.list_guests(cfg, effective_node).await?;
     for warn in warnings {
         eprintln!("warning: {warn}");
     }
-    let guest = resolve_target(target, node_filter, &all_guests)?;
+    let guest = resolve_target(effective_target, effective_node, &all_guests)?;
     let node_cfg = cfg
         .nodes
         .iter()
@@ -586,11 +587,7 @@ pub async fn run_push(args: PushArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
     )?;
 
     let (guest, node_cfg) = resolve_guest_and_node(target, cfg).await?;
-    let ssh_opts = SshOptions {
-        timeout_secs: cfg.timeout_secs,
-        control_master: true,
-        inherit_stdin: false,
-    };
+    let ssh_opts = SshOptions::from_config(cfg, cfg.timeout_secs, false);
 
     if !plan.is_batch {
         let result = push_single_file(
@@ -642,11 +639,7 @@ pub async fn run_pull(args: PullArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
             )));
         }
         let (guest, node_cfg) = resolve_guest_and_node(target, cfg).await?;
-        let ssh_opts = SshOptions {
-            timeout_secs: cfg.timeout_secs,
-            control_master: true,
-            inherit_stdin: false,
-        };
+        let ssh_opts = SshOptions::from_config(cfg, cfg.timeout_secs, false);
         let raw = match guest.kind {
             GuestKind::Lxc => {
                 let remote_cmd = build_lxc_pull_recursive_remote_cmd(guest.vmid, remote_path);
@@ -678,11 +671,7 @@ pub async fn run_pull(args: PullArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
 
     let dest_path = resolve_pull_dest(&args.local, remote_path)?;
     let (guest, node_cfg) = resolve_guest_and_node(target, cfg).await?;
-    let ssh_opts = SshOptions {
-        timeout_secs: cfg.timeout_secs,
-        control_master: true,
-        inherit_stdin: false,
-    };
+    let ssh_opts = SshOptions::from_config(cfg, cfg.timeout_secs, false);
 
     let raw = match guest.kind {
         GuestKind::Lxc => {

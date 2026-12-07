@@ -25,7 +25,7 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | `pull` | Copy a file or directory (`-r`/`--recursive`) from a guest to the local machine | `pvectl pull -r caddy:/etc/traefik/conf.d ./conf.d` |
 | `ip` | Resolve primary IPv4/IPv6 address (`--running`, `--fuzzy`) | `pvectl ip caddy --ipv6` |
 | `resolve` | Resolve a guest target (VMID or hostname) to its owning node and metadata (`--type lxc\|vm`, `--running`, `--fuzzy`, `--with-ip`) | `pvectl resolve --type lxc --running --fuzzy --with-ip home_assistant -o json` |
-| `ct` | Create, clone, export, destroy, configure, and manage LXC containers (`create`, `clone`, `export`, `rm`, `config`, `set`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`; `ct create` supports auto-VMID, arch-aware template resolution, `--nameserver`/`--ip`/`--gw`/`--pin-dhcp`, `--password-cmd`/`--ssh-public-keys`, `--packages`, `--bootstrap`, `--no-rollback`; `ct export` checks active `vzdump` tasks and exports via `vzdump --mode stop`) | `pvectl -n pve04 ct create web01 --pin-dhcp --bootstrap` |
+| `ct` | Create, clone, export, backup, restore, convert, destroy, configure, and manage LXC containers (`create`, `clone`, `export`, `backup`, `restore`, `convert`, `rm`, `config`, `set`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`; `ct create` supports auto-VMID, arch-aware template resolution, `--nameserver`/`--ip`/`--gw`/`--pin-dhcp`, `--password-cmd`/`--ssh-public-keys`, `--packages`, `--bootstrap`, `--no-rollback`; `ct export`/`backup`/`restore` check active `vzdump`/VMID tasks; `ct convert --privileged\|--unprivileged` supports `--dry-run` and preserves temp backup archive on restore failure) | `pvectl -n pve04 ct create web01 --pin-dhcp --bootstrap` |
 | `vm` | Clone, destroy, configure, and manage QEMU virtual machines (`clone`, `rm`, `config`, `set`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`) | `pvectl vm shutdown k3s-node1 --wait` |
 | `node` | Manage Proxmox host nodes (`exec` with `--all`/`--stream`/`--stdin`, `push` with `--all`/`--mkdir`/`-r`/`-m`, `pull` with `-r`, and API-backed `usb`) | `pvectl node usb -o json` |
 | `cluster` | Inspect Proxmox cluster quorum state and member votes (`status`) | `pvectl cluster status -o json` |
@@ -34,9 +34,23 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | `tasks` | List recent, running, or failed node tasks | `pvectl tasks --errors --limit 25` |
 | `storage` | Inspect node storage pools and capacity | `pvectl storage --active --content images` |
 | `wake` | Wake an offline node via WoL (`--wait` also checks cluster quorum) | `pvectl wake pve03 --via pve04 --wait` |
-| `templates` | List (`ls`) or rebuild/sanitize (`refresh`) LXC OS templates with active `vzdump` lock check and guaranteed builder cleanup | `pvectl templates refresh --node pve04` |
+| `templates` | List (`ls`), upload (`upload` to `-n` or `--all`), prune (`prune --keep <N> [--match <pattern>] [--dry-run]`), or rebuild/sanitize (`refresh`) LXC OS templates with active `vzdump` lock check, guaranteed builder cleanup, and structured JSON metadata | `pvectl templates refresh --node pve04` |
 | `init` | Write starter `.pvectl.toml` | `pvectl init` |
 | `auth` | Manage OS keyring API tokens (`set`, `rm`, `status`) | `pvectl auth status` |
 | `doctor` | Verify API tokens, TLS, and SSH | `pvectl doctor` |
 | `completions` | Generate shell completions | `pvectl completions zsh` |
 | `update` | Self-update from GitHub Releases | `pvectl update` |
+
+## :mag: Batch Probing & `relwatch` Integration
+
+Single-target `pvectl exec` provides a uniform probe contract for both LXC containers (`pct exec`) and QEMU VMs (`qemu-guest-agent` with SSH fallback), suitable as a `relwatch` `pve_exec = "pvectl"` backend:
+
+```bash
+pvectl -n pve04 -t 10 exec <target> -- <cmd...>
+# Or with [aliases] configured in config.toml:
+pvectl -t 10 exec homepage -- <cmd...>
+```
+
+- **Raw stdout on exit 0**: Single-target execution (`table` or `plain`) writes guest `stdout` verbatim with zero table/tag framing and forwards guest `stderr` to `stderr`.
+- **Exit code propagation**: Non-zero guest exit codes (and signaled QEMU guest-agent processes as `128 + signal`) propagate directly as `pvectl`'s process exit code after flushing output.
+- **Connection reuse**: SSH `ControlMaster` multiplexing (`ssh_control_master = true`, `ssh_control_persist = 60`) reuses master sockets across concurrent/bursty probe batches on Unix hosts.

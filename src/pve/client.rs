@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use reqwest::{Client, Method, StatusCode};
+use reqwest::{multipart, Body, Client, Method, RequestBuilder, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -34,6 +35,25 @@ pub struct CloneOptions<'a> {
     pub target: Option<&'a str>,
     pub storage: Option<&'a str>,
     pub full: bool,
+}
+
+/// Parameters for `POST /nodes/{node}/vzdump`.
+#[derive(Debug, Clone)]
+pub struct VzdumpOptions<'a> {
+    pub vmid: u64,
+    pub storage: Option<&'a str>,
+    pub compress: &'a str,
+    pub mode: &'a str,
+}
+
+/// Parameters for `POST /nodes/{node}/lxc` with `restore=1`.
+#[derive(Debug, Clone)]
+pub struct RestoreLxcOptions<'a> {
+    pub vmid: u64,
+    pub archive: &'a str,
+    pub storage: Option<&'a str>,
+    pub unprivileged: Option<bool>,
+    pub force: bool,
 }
 
 /// Async Proxmox VE `/api2/json` REST API client.
@@ -139,6 +159,20 @@ impl ProxmoxClient {
         Ok(())
     }
 
+    fn apply_auth(&self, mut req: RequestBuilder) -> RequestBuilder {
+        if let Some(token) = &self.api_token {
+            req = req.header("Authorization", token);
+        } else {
+            if let Some(csrf) = &self.csrf_token {
+                req = req.header("CSRFPreventionToken", csrf);
+            }
+            if let Some(ticket) = &self.ticket {
+                req = req.header("Cookie", format!("PVEAuthCookie={ticket}"));
+            }
+        }
+        req
+    }
+
     async fn request_raw(&self, method: Method, path: &str, body: Option<&Value>) -> Result<Value> {
         let url = self
             .base_url
@@ -153,17 +187,7 @@ impl ProxmoxClient {
         let mut last_err: Option<PvectlError> = None;
 
         for attempt in 1..=max_attempts {
-            let mut req = self.client.request(method.clone(), url.clone());
-            if let Some(token) = &self.api_token {
-                req = req.header("Authorization", token);
-            } else {
-                if let Some(csrf) = &self.csrf_token {
-                    req = req.header("CSRFPreventionToken", csrf);
-                }
-                if let Some(ticket) = &self.ticket {
-                    req = req.header("Cookie", format!("PVEAuthCookie={ticket}"));
-                }
-            }
+            let mut req = self.apply_auth(self.client.request(method.clone(), url.clone()));
             if let Some(payload) = body {
                 req = req.json(payload);
             }
@@ -571,6 +595,118 @@ impl ProxmoxClient {
             }
         }
         Ok(items)
+    }
+
+    /// Upload a local LXC template archive via multipart `POST /nodes/{node}/storage/{storage}/upload`.
+    pub async fn upload_template(
+        &self,
+        node: &str,
+        storage: &str,
+        file_path: &Path,
+        filename: &str,
+        timeout_secs: u64,
+    ) -> Result<Value> {
+        let path = format!(
+            "nodes/{}/storage/{}/upload",
+            encode_path_segment(node),
+            encode_path_segment(storage)
+        );
+        let url = self
+            .base_url
+            .join(&path)
+            .map_err(|e| PvectlError::InvalidUrl {
+                url: path,
+                reason: e.to_string(),
+            })?;
+
+        let file = tokio::fs::File::open(file_path).await?;
+        let len = file.metadata().await?.len();
+        let part = multipart::Part::stream_with_length(Body::from(file), len)
+            .file_name(filename.to_string())
+            .mime_str("application/octet-stream")
+            .map_err(|e| PvectlError::Other(format!("failed building multipart part: {e}")))?;
+        let form = multipart::Form::new()
+            .text("content", "vztmpl")
+            .part("filename", part);
+
+        let mut req = self.apply_auth(self.client.post(url)).multipart(form);
+        if timeout_secs > 0 {
+            req = req.timeout(Duration::from_secs(timeout_secs));
+        }
+
+        let resp = req.send().await.map_err(|e| PvectlError::Network {
+            node: self.node_name.clone(),
+            source: e,
+        })?;
+
+        let status = resp.status();
+        if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+            let text = resp.text().await.unwrap_or_default();
+            return Err(PvectlError::Auth {
+                node: self.node_name.clone(),
+                message: format!("HTTP {}: {}", status.as_u16(), text),
+            });
+        }
+        if !status.is_success() {
+            let text = resp.text().await.unwrap_or_default();
+            return Err(PvectlError::Api {
+                node: self.node_name.clone(),
+                status: status.as_u16(),
+                message: text,
+            });
+        }
+
+        let val: Value = resp.json().await.map_err(|e| PvectlError::Network {
+            node: self.node_name.clone(),
+            source: e,
+        })?;
+        Ok(val.get("data").cloned().unwrap_or(val))
+    }
+
+    /// Delete a volume from Proxmox storage via `DELETE /nodes/{node}/storage/{storage}/content/{volid}`.
+    pub async fn delete_storage_content(
+        &self,
+        node: &str,
+        storage: &str,
+        volid: &str,
+    ) -> Result<Value> {
+        let encoded = encode_path_segment(volid);
+        let path = format!("nodes/{node}/storage/{storage}/content/{encoded}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// Create a vzdump backup via `POST /nodes/{node}/vzdump` (returns UPID).
+    pub async fn backup_guest(&self, node: &str, opts: &VzdumpOptions<'_>) -> Result<Value> {
+        let path = format!("nodes/{node}/vzdump");
+        let mut payload = json!({
+            "vmid": opts.vmid,
+            "compress": opts.compress,
+            "mode": opts.mode,
+        });
+        if let Some(storage) = opts.storage {
+            payload["storage"] = json!(storage);
+        }
+        self.request(Method::POST, &path, Some(&payload)).await
+    }
+
+    /// Restore an LXC container from a backup archive via `POST /nodes/{node}/lxc` (`restore=1`).
+    pub async fn restore_lxc(&self, node: &str, opts: &RestoreLxcOptions<'_>) -> Result<Value> {
+        let path = format!("nodes/{node}/lxc");
+        let mut payload = json!({
+            "vmid": opts.vmid,
+            "ostemplate": opts.archive,
+            "restore": 1,
+        });
+        if let Some(storage) = opts.storage {
+            payload["storage"] = json!(storage);
+        }
+        if let Some(unprivileged) = opts.unprivileged {
+            payload["unprivileged"] = json!(if unprivileged { 1 } else { 0 });
+        }
+        if opts.force {
+            payload["force"] = json!(1);
+        }
+        self.request(Method::POST, &path, Some(&payload)).await
     }
 
     pub async fn agent_exec(

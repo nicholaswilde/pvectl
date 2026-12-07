@@ -5,6 +5,7 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
+use crate::config::{ResolvedConfig, DEFAULT_SSH_CONTROL_MASTER, DEFAULT_SSH_CONTROL_PERSIST_SECS};
 use crate::error::{PvectlError, Result};
 
 /// Options controlling SSH subprocess invocations.
@@ -12,6 +13,7 @@ use crate::error::{PvectlError, Result};
 pub struct SshOptions {
     pub timeout_secs: u64,
     pub control_master: bool,
+    pub control_persist_secs: u64,
     pub inherit_stdin: bool,
 }
 
@@ -19,8 +21,21 @@ impl Default for SshOptions {
     fn default() -> Self {
         Self {
             timeout_secs: 30,
-            control_master: true,
+            control_master: DEFAULT_SSH_CONTROL_MASTER,
+            control_persist_secs: DEFAULT_SSH_CONTROL_PERSIST_SECS,
             inherit_stdin: false,
+        }
+    }
+}
+
+impl SshOptions {
+    /// Build SSH options inheriting multiplexing settings from resolved configuration.
+    pub fn from_config(cfg: &ResolvedConfig, timeout_secs: u64, inherit_stdin: bool) -> Self {
+        Self {
+            timeout_secs,
+            control_master: cfg.ssh_control_master,
+            control_persist_secs: cfg.ssh_control_persist,
+            inherit_stdin,
         }
     }
 }
@@ -53,6 +68,48 @@ pub fn shell_escape(arg: &str) -> String {
     format!("'{}'", arg.replace('\'', "'\"'\"'"))
 }
 
+/// Return a short, per-user Unix directory path for SSH `ControlMaster` sockets.
+#[cfg(unix)]
+pub fn control_socket_dir() -> std::path::PathBuf {
+    const MAX_DIR_LEN: usize = 55;
+    if let Some(dirs) = directories::ProjectDirs::from("", "", "pvectl") {
+        if let Some(runtime) = dirs.runtime_dir() {
+            let candidate = runtime.join("ssh");
+            if candidate.as_os_str().len() <= MAX_DIR_LEN {
+                return candidate;
+            }
+        }
+    }
+
+    let user: String = std::env::var("USER")
+        .ok()
+        .map(|u| {
+            u.chars()
+                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+                .take(24)
+                .collect::<String>()
+        })
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| "user".to_string());
+
+    let candidate = std::env::temp_dir().join(format!("pvectl-ssh-{user}"));
+    if candidate.as_os_str().len() <= MAX_DIR_LEN {
+        candidate
+    } else {
+        std::path::PathBuf::from(format!("/tmp/pvectl-ssh-{user}"))
+    }
+}
+
+#[cfg(unix)]
+fn ensure_control_socket_dir() -> Option<String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = control_socket_dir();
+    std::fs::create_dir_all(&dir).ok()?;
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    Some(dir.join("%C").to_string_lossy().into_owned())
+}
+
 fn build_ssh_command(host: &str, remote_cmd: &[String], opts: &SshOptions) -> Command {
     // OpenSSH rejects ConnectTimeout=0, so unbounded execution keeps a 15s connect timeout.
     let connect_timeout = if opts.timeout_secs == 0 {
@@ -67,13 +124,21 @@ fn build_ssh_command(host: &str, remote_cmd: &[String], opts: &SshOptions) -> Co
         .arg("-o")
         .arg(format!("ConnectTimeout={connect_timeout}"));
 
+    #[cfg(unix)]
     if opts.control_master {
-        cmd.arg("-o")
-            .arg("ControlMaster=auto")
-            .arg("-o")
-            .arg("ControlPersist=60")
-            .arg("-o")
-            .arg("ControlPath=/tmp/pvectl-ssh-%r@%h:%p");
+        if let Some(control_path) = ensure_control_socket_dir() {
+            let persist = if opts.control_persist_secs == 0 {
+                "no".to_string()
+            } else {
+                opts.control_persist_secs.to_string()
+            };
+            cmd.arg("-o")
+                .arg("ControlMaster=auto")
+                .arg("-o")
+                .arg(format!("ControlPersist={persist}"))
+                .arg("-o")
+                .arg(format!("ControlPath={control_path}"));
+        }
     }
 
     cmd.arg(host);
@@ -249,6 +314,7 @@ pub async fn check_ssh(host: &str, timeout_secs: u64) -> Result<()> {
     let opts = SshOptions {
         timeout_secs,
         control_master: false,
+        control_persist_secs: 0,
         inherit_stdin: false,
     };
     let out = run_ssh(host, &["true".to_string()], &opts).await?;
@@ -288,6 +354,7 @@ mod tests {
             let opts = SshOptions {
                 timeout_secs,
                 control_master: false,
+                control_persist_secs: 0,
                 inherit_stdin: false,
             };
             let cmd = build_ssh_command("pve04", &["true".to_string()], &opts);
@@ -313,6 +380,82 @@ mod tests {
 
     #[test]
     fn test_ssh_options_default_inherit_stdin() {
-        assert!(!SshOptions::default().inherit_stdin);
+        let def = SshOptions::default();
+        assert!(!def.inherit_stdin);
+        assert!(def.control_master);
+        assert_eq!(def.control_persist_secs, DEFAULT_SSH_CONTROL_PERSIST_SECS);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_build_ssh_command_control_master_options() {
+        let opts = SshOptions {
+            timeout_secs: 10,
+            control_master: true,
+            control_persist_secs: 60,
+            inherit_stdin: false,
+        };
+        let cmd = build_ssh_command("pve04", &["true".to_string()], &opts);
+        let args: Vec<_> = cmd
+            .as_std()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.contains(&"ControlMaster=auto".to_string()), "{args:?}");
+        assert!(args.contains(&"ControlPersist=60".to_string()), "{args:?}");
+        assert!(
+            args.iter()
+                .any(|a| a.starts_with("ControlPath=") && a.ends_with("/%C")),
+            "{args:?}"
+        );
+
+        let no_persist = SshOptions {
+            control_persist_secs: 0,
+            ..opts
+        };
+        let cmd_np = build_ssh_command("pve04", &["true".to_string()], &no_persist);
+        let args_np: Vec<_> = cmd_np
+            .as_std()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(args_np.contains(&"ControlPersist=no".to_string()));
+
+        let disabled = SshOptions {
+            control_master: false,
+            ..no_persist
+        };
+        let cmd_off = build_ssh_command("pve04", &["true".to_string()], &disabled);
+        let args_off: Vec<_> = cmd_off
+            .as_std()
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(!args_off.iter().any(|a| a.starts_with("ControlMaster=")));
+        assert!(!args_off.iter().any(|a| a.starts_with("ControlPersist=")));
+        assert!(!args_off.iter().any(|a| a.starts_with("ControlPath=")));
+    }
+
+    #[test]
+    fn test_ssh_options_from_config() {
+        let cfg = ResolvedConfig {
+            output: crate::config::OutputFormat::Table,
+            concurrency: 4,
+            timeout_secs: 30,
+            insecure: false,
+            logs_since: crate::config::DEFAULT_LOGS_SINCE.to_string(),
+            ssh_control_master: false,
+            ssh_control_persist: 120,
+            default_node: None,
+            lxc_defaults: Default::default(),
+            nodes: vec![],
+            aliases: Default::default(),
+            loaded_paths: vec![],
+        };
+        let opts = SshOptions::from_config(&cfg, 12, true);
+        assert_eq!(opts.timeout_secs, 12);
+        assert!(!opts.control_master);
+        assert_eq!(opts.control_persist_secs, 120);
+        assert!(opts.inherit_stdin);
     }
 }

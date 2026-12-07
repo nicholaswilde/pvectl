@@ -8,6 +8,8 @@ concurrency = 8
 timeout_secs = 30
 insecure = true
 logs_since = "1h"
+# ssh_control_master = true
+# ssh_control_persist = 60
 
 [lxc_defaults]
 unprivileged = false
@@ -37,3 +39,8 @@ mac = "aa:bb:cc:dd:ee:ff"
 broadcast = "192.0.2.255"
 wol_relay = "pve04"
 insecure = true
+
+# Optional guest target aliases (<node>/<vmid> or <node>/<name>)
+# [aliases]
+# homepage = "pve04/110"
+# caddy = "pve04/caddy"

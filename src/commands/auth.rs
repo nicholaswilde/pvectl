@@ -415,9 +415,12 @@ mod tests {
             timeout_secs: 10,
             insecure: true,
             logs_since: crate::config::DEFAULT_LOGS_SINCE.to_string(),
+            ssh_control_master: crate::config::DEFAULT_SSH_CONTROL_MASTER,
+            ssh_control_persist: crate::config::DEFAULT_SSH_CONTROL_PERSIST_SECS,
             default_node: None,
             lxc_defaults: ResolvedLxcDefaults::default(),
             nodes,
+            aliases: Default::default(),
             loaded_paths: vec![],
         }
     }

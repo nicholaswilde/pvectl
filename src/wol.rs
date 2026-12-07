@@ -88,6 +88,7 @@ pub async fn send_via_ssh_relay(
     let opts = SshOptions {
         timeout_secs,
         control_master: false,
+        control_persist_secs: 0,
         inherit_stdin: false,
     };
     let out = run_ssh(relay_host, &["sh".into(), "-c".into(), script], &opts).await?;

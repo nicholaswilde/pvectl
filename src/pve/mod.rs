@@ -7,7 +7,7 @@ use std::sync::Arc;
 use futures::future::join_all;
 use tokio::sync::Semaphore;
 
-use crate::config::{resolve_node_token, select_nodes, NodeConfig, ResolvedConfig};
+use crate::config::{resolve_alias, resolve_node_token, select_nodes, NodeConfig, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use client::ProxmoxClient;
 use models::{ClusterMember, ClusterStatus, GuestInfo, GuestKind, NodeInfo};
@@ -204,9 +204,11 @@ impl MultiNodeCoordinator {
         node_filter: Option<&str>,
         opts: TargetResolveOptions,
     ) -> Result<(GuestInfo, NodeConfig, ProxmoxClient)> {
-        let effective_node = node_filter.or(cfg.default_node.as_deref());
+        let explicit_node = node_filter.or(cfg.default_node.as_deref());
+        let (effective_node, effective_target) =
+            resolve_alias(&cfg.aliases, target, explicit_node)?;
         let (guests, _) = self.list_guests(cfg, effective_node).await?;
-        let guest = resolve_target_with(target, effective_node, &guests, opts)?;
+        let guest = resolve_target_with(effective_target, effective_node, &guests, opts)?;
         let node_cfg = cfg
             .nodes
             .iter()

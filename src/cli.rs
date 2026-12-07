@@ -54,6 +54,8 @@ impl Cli {
             concurrency: self.concurrency,
             timeout_secs: self.timeout,
             insecure: self.insecure,
+            ssh_control_master: None,
+            ssh_control_persist: None,
         }
     }
 }
@@ -105,7 +107,7 @@ pub enum Commands {
     /// Wake an offline node via Wake-on-LAN and poll readiness
     Wake(WakeArgs),
 
-    /// List or refresh LXC OS templates across nodes and storages
+    /// List, upload, prune, or refresh LXC OS templates across nodes and storages
     Templates(TemplatesArgs),
 
     /// Write a starter .pvectl.toml configuration file
@@ -352,9 +354,125 @@ pub enum CtCommands {
     Clone(GuestCloneArgs),
     /// Export an existing LXC container as an OS template (with vzdump lock check)
     Export(CtExportArgs),
+    /// Create a vzdump backup archive for an LXC container
+    Backup(CtBackupArgs),
+    /// Restore an LXC container from a vzdump backup archive
+    Restore(CtRestoreArgs),
+    /// Convert an LXC container between privileged and unprivileged modes
+    Convert(CtConvertArgs),
     /// Destroy (remove) an LXC container (requires --force/--yes)
     #[command(alias = "delete", alias = "destroy")]
     Rm(GuestRmArgs),
+}
+
+/// Backup mode passed to `vzdump --mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ValueEnum, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BackupMode {
+    #[default]
+    Snapshot,
+    Suspend,
+    Stop,
+}
+
+impl BackupMode {
+    /// Flag value passed to Proxmox `vzdump`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Snapshot => "snapshot",
+            Self::Suspend => "suspend",
+            Self::Stop => "stop",
+        }
+    }
+}
+
+/// Arguments for creating a vzdump backup of an LXC container (`pvectl ct backup`).
+#[derive(Args, Debug, Clone)]
+pub struct CtBackupArgs {
+    /// Container hostname, VMID, or alias
+    pub target: String,
+
+    /// Target backup storage pool (Proxmox default when omitted)
+    #[arg(long, value_name = "STORAGE")]
+    pub storage: Option<String>,
+
+    /// Compression format passed to vzdump
+    #[arg(long, value_enum, default_value_t = ExportCompress::Zstd)]
+    pub compress: ExportCompress,
+
+    /// Backup mode passed to vzdump
+    #[arg(long, value_enum, default_value_t = BackupMode::Snapshot)]
+    pub mode: BackupMode,
+
+    /// Wait for the Proxmox backup task to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
+}
+
+/// Arguments for restoring an LXC container from a backup archive (`pvectl ct restore`).
+#[derive(Args, Debug, Clone)]
+pub struct CtRestoreArgs {
+    /// Destination container VMID
+    pub vmid: u64,
+
+    /// Backup archive volume ID or path (e.g. local:backup/vzdump-lxc-101-...tar.zst)
+    pub archive: String,
+
+    /// Target rootfs storage pool
+    #[arg(long, value_name = "STORAGE")]
+    pub storage: Option<String>,
+
+    /// Restore as a privileged container (unprivileged=0)
+    #[arg(long, conflicts_with = "unprivileged")]
+    pub privileged: bool,
+
+    /// Restore as an unprivileged container (unprivileged=1)
+    #[arg(long, conflicts_with = "privileged")]
+    pub unprivileged: bool,
+
+    /// Overwrite an existing container with the same VMID
+    #[arg(long)]
+    pub force: bool,
+
+    /// Wait for the Proxmox restore task to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
+}
+
+/// Arguments for converting an LXC container between privileged and unprivileged (`pvectl ct convert`).
+#[derive(Args, Debug, Clone)]
+#[command(group(
+    clap::ArgGroup::new("mode")
+        .required(true)
+        .args(["privileged", "unprivileged"])
+))]
+pub struct CtConvertArgs {
+    /// Container hostname, VMID, or alias
+    pub target: String,
+
+    /// Convert container to privileged (unprivileged=0)
+    #[arg(long)]
+    pub privileged: bool,
+
+    /// Convert container to unprivileged (unprivileged=1)
+    #[arg(long)]
+    pub unprivileged: bool,
+
+    /// Storage pool used for the temporary vzdump backup archive
+    #[arg(
+        long = "backup-storage",
+        default_value = "local",
+        value_name = "STORAGE"
+    )]
+    pub backup_storage: String,
+
+    /// Rootfs storage pool for the restored container (defaults to lxc_defaults.storage)
+    #[arg(long = "target-storage", value_name = "STORAGE")]
+    pub target_storage: Option<String>,
+
+    /// Preview conversion plan without mutating the container
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 /// Compression format for `ct export` and `templates refresh`.
@@ -880,8 +998,47 @@ pub enum TemplatesCommands {
         #[arg(long)]
         storage: Option<String>,
     },
+    /// Upload a local LXC template archive (.tar.zst/.tar.xz/...) to node storage
+    Upload(TemplatesUploadArgs),
+    /// Prune older LXC templates while keeping the newest N per node/storage
+    Prune(TemplatesPruneArgs),
     /// Rebuild and sanitize an updated LXC OS template using a temporary builder container
     Refresh(TemplatesRefreshArgs),
+}
+
+/// Arguments for uploading a local template archive (`pvectl templates upload`).
+#[derive(Args, Debug, Clone)]
+pub struct TemplatesUploadArgs {
+    /// Local template archive file path (.tar.zst, .tar.xz, .tar.gz, etc.)
+    pub file: PathBuf,
+
+    /// Upload to all configured Proxmox nodes
+    #[arg(long)]
+    pub all: bool,
+
+    /// Destination Proxmox template storage name
+    #[arg(long, default_value = "local", value_name = "STORAGE")]
+    pub storage: String,
+}
+
+/// Arguments for pruning old templates (`pvectl templates prune`).
+#[derive(Args, Debug, Clone)]
+pub struct TemplatesPruneArgs {
+    /// Number of newest matching templates to keep per node and storage
+    #[arg(long, value_name = "N")]
+    pub keep: usize,
+
+    /// Filter templates by substring or glob pattern (e.g. 'debian-13-*')
+    #[arg(long = "match", value_name = "PATTERN")]
+    pub match_pattern: Option<String>,
+
+    /// Restrict pruning to a specific template storage name
+    #[arg(long, value_name = "STORAGE")]
+    pub storage: Option<String>,
+
+    /// Preview templates that would be deleted without removing them
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1433,6 +1590,174 @@ mod tests {
             }
             _ => panic!("expected ct export"),
         }
+
+        let tpl_upload_node = Cli::try_parse_from([
+            "pvectl",
+            "templates",
+            "upload",
+            "/tmp/debian-13.tar.zst",
+            "-n",
+            "pve04",
+            "--storage",
+            "local",
+        ])
+        .unwrap();
+        assert_eq!(tpl_upload_node.node.as_deref(), Some("pve04"));
+        match tpl_upload_node.command {
+            Commands::Templates(TemplatesArgs {
+                command: Some(TemplatesCommands::Upload(u)),
+                ..
+            }) => {
+                assert_eq!(u.file, PathBuf::from("/tmp/debian-13.tar.zst"));
+                assert!(!u.all);
+                assert_eq!(u.storage, "local");
+            }
+            _ => panic!("expected templates upload"),
+        }
+
+        let tpl_upload_all = Cli::try_parse_from([
+            "pvectl",
+            "templates",
+            "upload",
+            "/tmp/debian-13.tar.xz",
+            "--all",
+        ])
+        .unwrap();
+        match tpl_upload_all.command {
+            Commands::Templates(TemplatesArgs {
+                command: Some(TemplatesCommands::Upload(u)),
+                ..
+            }) => {
+                assert!(u.all);
+                assert_eq!(u.storage, "local");
+            }
+            _ => panic!("expected templates upload --all"),
+        }
+
+        let tpl_prune = Cli::try_parse_from([
+            "pvectl",
+            "templates",
+            "prune",
+            "--keep",
+            "2",
+            "--match",
+            "debian-13-*",
+            "--dry-run",
+        ])
+        .unwrap();
+        match tpl_prune.command {
+            Commands::Templates(TemplatesArgs {
+                command: Some(TemplatesCommands::Prune(p)),
+                ..
+            }) => {
+                assert_eq!(p.keep, 2);
+                assert_eq!(p.match_pattern.as_deref(), Some("debian-13-*"));
+                assert!(p.dry_run);
+            }
+            _ => panic!("expected templates prune"),
+        }
+
+        let ct_backup = Cli::try_parse_from([
+            "pvectl",
+            "ct",
+            "backup",
+            "101",
+            "--storage",
+            "nas-backup",
+            "--compress",
+            "zstd",
+            "--mode",
+            "stop",
+            "--wait",
+        ])
+        .unwrap();
+        match ct_backup.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Backup(b),
+            }) => {
+                assert_eq!(b.target, "101");
+                assert_eq!(b.storage.as_deref(), Some("nas-backup"));
+                assert_eq!(b.compress, ExportCompress::Zstd);
+                assert_eq!(b.mode, BackupMode::Stop);
+                assert!(b.wait);
+            }
+            _ => panic!("expected ct backup"),
+        }
+
+        let ct_restore = Cli::try_parse_from([
+            "pvectl",
+            "ct",
+            "restore",
+            "101",
+            "local:backup/vzdump-lxc-101.tar.zst",
+            "--storage",
+            "local-lvm",
+            "--privileged",
+            "--force",
+            "--wait",
+        ])
+        .unwrap();
+        match ct_restore.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Restore(r),
+            }) => {
+                assert_eq!(r.vmid, 101);
+                assert_eq!(r.archive, "local:backup/vzdump-lxc-101.tar.zst");
+                assert_eq!(r.storage.as_deref(), Some("local-lvm"));
+                assert!(r.privileged);
+                assert!(!r.unprivileged);
+                assert!(r.force);
+                assert!(r.wait);
+            }
+            _ => panic!("expected ct restore"),
+        }
+        assert!(Cli::try_parse_from([
+            "pvectl",
+            "ct",
+            "restore",
+            "101",
+            "local:backup/vzdump-lxc-101.tar.zst",
+            "--privileged",
+            "--unprivileged",
+        ])
+        .is_err());
+
+        let ct_convert = Cli::try_parse_from([
+            "pvectl",
+            "ct",
+            "convert",
+            "101",
+            "--privileged",
+            "--backup-storage",
+            "local",
+            "--target-storage",
+            "local-lvm",
+            "--dry-run",
+        ])
+        .unwrap();
+        match ct_convert.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Convert(c),
+            }) => {
+                assert_eq!(c.target, "101");
+                assert!(c.privileged);
+                assert!(!c.unprivileged);
+                assert_eq!(c.backup_storage, "local");
+                assert_eq!(c.target_storage.as_deref(), Some("local-lvm"));
+                assert!(c.dry_run);
+            }
+            _ => panic!("expected ct convert"),
+        }
+        assert!(Cli::try_parse_from(["pvectl", "ct", "convert", "101"]).is_err());
+        assert!(Cli::try_parse_from([
+            "pvectl",
+            "ct",
+            "convert",
+            "101",
+            "--privileged",
+            "--unprivileged",
+        ])
+        .is_err());
     }
 
     #[test]

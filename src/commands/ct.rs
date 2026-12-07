@@ -11,14 +11,22 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::process::Command;
 
-use crate::cli::{CtArgs, CtCommands, CtCreateArgs, GuestCloneArgs, GuestRmArgs, GuestSetArgs};
+use crate::cli::{
+    BackupMode, CtArgs, CtBackupArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtRestoreArgs,
+    ExportCompress, GuestCloneArgs, GuestRmArgs, GuestSetArgs,
+};
 use crate::config::{OutputFormat, ResolvedConfig, ResolvedLxcDefaults};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
-use crate::pve::client::{CloneOptions, ProxmoxClient};
+use crate::pve::client::{CloneOptions, ProxmoxClient, RestoreLxcOptions, VzdumpOptions};
 use crate::pve::models::{GuestKind, TemplateInfo};
 use crate::pve::MultiNodeCoordinator;
 use crate::ssh::{run_ssh, run_ssh_with_input, shell_escape, SshOptions, SshOutput};
+
+use super::templates::{
+    ensure_no_conflicting_backup_tasks, filter_active_vmid_tasks, filter_active_vzdump_tasks,
+    format_active_vzdump_warning,
+};
 
 pub(crate) const DHCP_POLL_ATTEMPTS: usize = 15;
 pub(crate) const DHCP_POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -88,6 +96,9 @@ pub async fn run(args: CtArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
         CtCommands::Export(export_args) => {
             crate::commands::templates::run_ct_export(export_args, cfg, out).await
         }
+        CtCommands::Backup(backup_args) => run_ct_backup(backup_args, cfg, out).await,
+        CtCommands::Restore(restore_args) => run_ct_restore(restore_args, cfg, out).await,
+        CtCommands::Convert(convert_args) => run_ct_convert(convert_args, cfg, out).await,
         CtCommands::Rm(rm_args) => run_guest_rm(rm_args, GuestKind::Lxc, cfg, out).await,
     }
 }
@@ -121,15 +132,12 @@ async fn run_create(args: CtCreateArgs, cfg: &ResolvedConfig, out: &mut dyn Writ
         .to_string();
 
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let ssh_opts = SshOptions {
-        timeout_secs: if cfg.timeout_secs == 0 {
-            0
-        } else {
-            cfg.timeout_secs.max(120)
-        },
-        control_master: true,
-        inherit_stdin: false,
+    let ssh_timeout = if cfg.timeout_secs == 0 {
+        0
+    } else {
+        cfg.timeout_secs.max(120)
     };
+    let ssh_opts = SshOptions::from_config(cfg, ssh_timeout, false);
 
     if args.dry_run {
         // Bound best-effort API lookup in --dry-run so offline/sleeping nodes fall back quickly.
@@ -845,7 +853,7 @@ pub fn is_explicit_template_ref(template: &str) -> bool {
     template.contains(':') || template.starts_with('/')
 }
 
-fn template_filename(volid: &str) -> &str {
+pub(crate) fn template_filename(volid: &str) -> &str {
     volid
         .rsplit('/')
         .next()
@@ -864,7 +872,7 @@ fn extract_template_arch(filename: &str) -> Option<&'static str> {
     None
 }
 
-fn natural_cmp(a: &str, b: &str) -> Ordering {
+pub(crate) fn natural_cmp(a: &str, b: &str) -> Ordering {
     let (ab, bb) = (a.as_bytes(), b.as_bytes());
     let (mut i, mut j) = (0usize, 0usize);
 
@@ -1559,6 +1567,696 @@ pub(crate) async fn run_guest_set(
     )
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct CtBackupResult {
+    node: String,
+    vmid: u64,
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    storage: Option<String>,
+    compress: ExportCompress,
+    mode: BackupMode,
+    upid: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    task_status: Option<String>,
+}
+
+async fn run_ct_backup(
+    args: CtBackupArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, _node_cfg, client) = coord
+        .resolve_guest(cfg, &args.target, cfg.default_node.as_deref())
+        .await?;
+
+    ensure_guest_kind(&guest.name, guest.kind, GuestKind::Lxc)?;
+    ensure_no_conflicting_backup_tasks(&client, &guest.node, guest.vmid).await?;
+
+    let upid = client
+        .backup_guest(
+            &guest.node,
+            &VzdumpOptions {
+                vmid: guest.vmid,
+                storage: args.storage.as_deref(),
+                compress: args.compress.vzdump_arg(),
+                mode: args.mode.as_str(),
+            },
+        )
+        .await?;
+
+    let task_status = if args.wait {
+        let st = client
+            .wait_for_upid_value(&guest.node, &upid, cfg.timeout_secs)
+            .await?;
+        Some(st.exitstatus.unwrap_or_else(|| "OK".to_string()))
+    } else {
+        None
+    };
+
+    let res = CtBackupResult {
+        node: guest.node,
+        vmid: guest.vmid,
+        name: guest.name,
+        storage: args.storage,
+        compress: args.compress,
+        mode: args.mode,
+        upid,
+        task_status: task_status.clone(),
+    };
+
+    let storage_col = res.storage.as_deref().unwrap_or("-").to_string();
+    if let Some(status) = task_status {
+        let styled = if cfg.output == OutputFormat::Table {
+            style_status(&status)
+        } else {
+            status
+        };
+        let rows = vec![vec![
+            res.node.clone(),
+            res.vmid.to_string(),
+            res.name.clone(),
+            storage_col,
+            res.mode.as_str().to_string(),
+            styled,
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "NAME", "STORAGE", "MODE", "STATUS"],
+            rows,
+            &res,
+        )
+    } else {
+        let upid_col = res.upid.as_str().unwrap_or("-").to_string();
+        let rows = vec![vec![
+            res.node.clone(),
+            res.vmid.to_string(),
+            res.name.clone(),
+            storage_col,
+            res.mode.as_str().to_string(),
+            upid_col,
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "NAME", "STORAGE", "MODE", "UPID"],
+            rows,
+            &res,
+        )
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct CtRestoreResult {
+    node: String,
+    vmid: u64,
+    archive: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    storage: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unprivileged: Option<bool>,
+    force: bool,
+    upid: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    task_status: Option<String>,
+}
+
+async fn run_ct_restore(
+    args: CtRestoreArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let target_node = cfg.default_node.as_deref().ok_or_else(|| {
+        PvectlError::InvalidInput("ct restore requires --node <NODE>".to_string())
+    })?;
+
+    let archive = args.archive.trim();
+    if archive.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "restore archive must not be empty".to_string(),
+        ));
+    }
+
+    let node_cfg = cfg
+        .nodes
+        .iter()
+        .find(|n| n.name == target_node)
+        .cloned()
+        .ok_or_else(|| PvectlError::NotFound {
+            target: format!("node '{target_node}' in config"),
+        })?;
+
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(&node_cfg)?;
+
+    ensure_no_conflicting_backup_tasks(&client, target_node, args.vmid).await?;
+
+    let unprivileged = if args.privileged {
+        Some(false)
+    } else if args.unprivileged {
+        Some(true)
+    } else {
+        None
+    };
+
+    let upid = client
+        .restore_lxc(
+            target_node,
+            &RestoreLxcOptions {
+                vmid: args.vmid,
+                archive,
+                storage: args.storage.as_deref(),
+                unprivileged,
+                force: args.force,
+            },
+        )
+        .await?;
+
+    let task_status = if args.wait {
+        let st = client
+            .wait_for_upid_value(target_node, &upid, cfg.timeout_secs)
+            .await?;
+        Some(st.exitstatus.unwrap_or_else(|| "OK".to_string()))
+    } else {
+        None
+    };
+
+    let res = CtRestoreResult {
+        node: target_node.to_string(),
+        vmid: args.vmid,
+        archive: archive.to_string(),
+        storage: args.storage,
+        unprivileged,
+        force: args.force,
+        upid,
+        task_status: task_status.clone(),
+    };
+
+    let storage_col = res.storage.as_deref().unwrap_or("-").to_string();
+    let mode_col = match res.unprivileged {
+        Some(true) => "unprivileged",
+        Some(false) => "privileged",
+        None => "archive",
+    }
+    .to_string();
+
+    if let Some(status) = task_status {
+        let styled = if cfg.output == OutputFormat::Table {
+            style_status(&status)
+        } else {
+            status
+        };
+        let rows = vec![vec![
+            res.node.clone(),
+            res.vmid.to_string(),
+            res.archive.clone(),
+            storage_col,
+            mode_col,
+            styled,
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "ARCHIVE", "STORAGE", "MODE", "STATUS"],
+            rows,
+            &res,
+        )
+    } else {
+        let upid_col = res.upid.as_str().unwrap_or("-").to_string();
+        let rows = vec![vec![
+            res.node.clone(),
+            res.vmid.to_string(),
+            res.archive.clone(),
+            storage_col,
+            mode_col,
+            upid_col,
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "ARCHIVE", "STORAGE", "MODE", "UPID"],
+            rows,
+            &res,
+        )
+    }
+}
+
+/// Inspect Proxmox LXC config JSON for `unprivileged` (`1`/`true` -> `true`).
+pub fn config_is_unprivileged(config: &Value) -> bool {
+    match config.get("unprivileged") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_u64() == Some(1) || n.as_i64() == Some(1),
+        Some(Value::String(s)) => {
+            matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+        }
+        _ => false,
+    }
+}
+
+/// Extract the generated archive path from `vzdump` output (`creating vzdump archive '...'`).
+pub fn parse_vzdump_archive_path(stdout: &str, stderr: &str) -> Option<String> {
+    for line in stdout.lines().chain(stderr.lines()) {
+        for marker in ["creating vzdump archive '", "creating archive '"] {
+            if let Some(rest) = line.split_once(marker).map(|(_, after)| after) {
+                if let Some((path, _)) = rest.split_once('\'') {
+                    let trimmed = path.trim();
+                    if !trimmed.is_empty() {
+                        return Some(trimmed.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Build `vzdump` command arguments for `ct convert`.
+pub fn build_ct_convert_vzdump_cmd(vmid: u64, backup_storage: &str) -> Vec<String> {
+    vec![
+        "vzdump".to_string(),
+        vmid.to_string(),
+        "--storage".to_string(),
+        backup_storage.to_string(),
+        "--mode".to_string(),
+        "stop".to_string(),
+        "--compress".to_string(),
+        "zstd".to_string(),
+    ]
+}
+
+/// Build `pct restore` command arguments for `ct convert`.
+pub fn build_ct_convert_restore_cmd(
+    vmid: u64,
+    archive: &str,
+    target_storage: &str,
+    target_unprivileged: bool,
+) -> Vec<String> {
+    vec![
+        "pct".to_string(),
+        "restore".to_string(),
+        vmid.to_string(),
+        archive.to_string(),
+        "--storage".to_string(),
+        target_storage.to_string(),
+        "--unprivileged".to_string(),
+        if target_unprivileged { "1" } else { "0" }.to_string(),
+    ]
+}
+
+/// Build `rm -f` cleanup command for a temporary `vzdump` archive and its `.log`/`.notes` sidecars.
+pub fn build_ct_convert_cleanup_cmd(archive: &str) -> Vec<String> {
+    let mut cmd = vec![
+        "rm".to_string(),
+        "-f".to_string(),
+        "--".to_string(),
+        archive.to_string(),
+    ];
+    for ext in [
+        ".tar.zst", ".tar.xz", ".tar.gz", ".tar.lzo", ".tar.bz2", ".tar",
+    ] {
+        if let Some(stem) = archive.strip_suffix(ext) {
+            cmd.push(format!("{stem}.log"));
+            cmd.push(format!("{stem}.notes"));
+            break;
+        }
+    }
+    cmd
+}
+
+/// Build ordered human-readable command preview lines for `ct convert --dry-run`.
+pub fn build_ct_convert_dry_run_commands(
+    vmid: u64,
+    was_running: bool,
+    backup_storage: &str,
+    target_storage: &str,
+    target_unprivileged: bool,
+) -> Vec<String> {
+    let mut cmds = Vec::new();
+    if was_running {
+        cmds.push(format!("pct stop {vmid}"));
+    }
+    cmds.push(
+        build_ct_convert_vzdump_cmd(vmid, backup_storage)
+            .into_iter()
+            .map(|a| shell_escape(&a))
+            .collect::<Vec<_>>()
+            .join(" "),
+    );
+    cmds.push(format!("pct destroy {vmid} --purge"));
+    cmds.push(
+        build_ct_convert_restore_cmd(
+            vmid,
+            "<vzdump-archive>",
+            target_storage,
+            target_unprivileged,
+        )
+        .into_iter()
+        .map(|a| shell_escape(&a))
+        .collect::<Vec<_>>()
+        .join(" "),
+    );
+    if was_running {
+        cmds.push(format!("pct start {vmid}"));
+    }
+    cmds.push(
+        "rm -f -- '<vzdump-archive>' '<vzdump-archive-stem>.log' '<vzdump-archive-stem>.notes'"
+            .to_string(),
+    );
+    cmds
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CtConvertLifecycleOutcome {
+    pub backup_archive: String,
+    pub temp_backup_cleaned: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn execute_ct_convert_lifecycle<R: RemoteRunner>(
+    runner: &R,
+    ssh_host: &str,
+    opts: &SshOptions,
+    vmid: u64,
+    was_running: bool,
+    backup_storage: &str,
+    target_storage: &str,
+    target_unprivileged: bool,
+) -> Result<CtConvertLifecycleOutcome> {
+    let vmid_str = vmid.to_string();
+    let orig_unprivileged_flag = if target_unprivileged { "0" } else { "1" };
+
+    if was_running {
+        let stop_cmd = vec!["pct".to_string(), "stop".to_string(), vmid_str.clone()];
+        let stop_out = runner.exec(ssh_host, &stop_cmd, None, opts).await?;
+        if stop_out.exit_code != 0 {
+            return Err(PvectlError::ExecFailed {
+                exit_code: stop_out.exit_code,
+                message: non_empty_ssh_err(&stop_out, "pct stop"),
+            });
+        }
+    }
+
+    let vzdump_cmd = build_ct_convert_vzdump_cmd(vmid, backup_storage);
+    let vzdump_out = runner.exec(ssh_host, &vzdump_cmd, None, opts).await?;
+    if vzdump_out.exit_code != 0 {
+        return Err(PvectlError::ExecFailed {
+            exit_code: vzdump_out.exit_code,
+            message: non_empty_ssh_err(&vzdump_out, "vzdump"),
+        });
+    }
+
+    let archive =
+        parse_vzdump_archive_path(&vzdump_out.stdout, &vzdump_out.stderr).ok_or_else(|| {
+            PvectlError::Other(format!(
+                "vzdump completed for CT {vmid} but archive path could not be parsed from output"
+            ))
+        })?;
+
+    let destroy_cmd = vec![
+        "pct".to_string(),
+        "destroy".to_string(),
+        vmid_str.clone(),
+        "--purge".to_string(),
+    ];
+    match runner.exec(ssh_host, &destroy_cmd, None, opts).await {
+        Ok(out) if out.exit_code == 0 => {}
+        Ok(out) => {
+            return Err(PvectlError::ExecFailed {
+                exit_code: out.exit_code,
+                message: format!(
+                    "{}; temporary backup archive preserved at '{archive}'",
+                    non_empty_ssh_err(&out, "pct destroy")
+                ),
+            });
+        }
+        Err(err) => {
+            return Err(PvectlError::Other(format!(
+                "pct destroy failed ({err}); temporary backup archive preserved at '{archive}'"
+            )));
+        }
+    }
+
+    let restore_cmd =
+        build_ct_convert_restore_cmd(vmid, &archive, target_storage, target_unprivileged);
+    match runner.exec(ssh_host, &restore_cmd, None, opts).await {
+        Ok(out) if out.exit_code == 0 => {}
+        Ok(out) => {
+            return Err(PvectlError::ExecFailed {
+                exit_code: out.exit_code,
+                message: format!(
+                    "{}; temporary backup archive preserved at '{archive}' (recover with: pct restore {vmid} {archive} --storage {target_storage} --unprivileged {orig_unprivileged_flag})",
+                    non_empty_ssh_err(&out, "pct restore")
+                ),
+            });
+        }
+        Err(err) => {
+            return Err(PvectlError::Other(format!(
+                "pct restore failed ({err}); temporary backup archive preserved at '{archive}' (recover with: pct restore {vmid} {archive} --storage {target_storage} --unprivileged {orig_unprivileged_flag})"
+            )));
+        }
+    }
+
+    if was_running {
+        let start_cmd = vec!["pct".to_string(), "start".to_string(), vmid_str];
+        match runner.exec(ssh_host, &start_cmd, None, opts).await {
+            Ok(out) if out.exit_code == 0 => {}
+            Ok(out) => {
+                return Err(PvectlError::ExecFailed {
+                    exit_code: out.exit_code,
+                    message: format!(
+                        "container restored but failed to start ({}); temporary backup archive preserved at '{archive}'",
+                        non_empty_ssh_err(&out, "pct start")
+                    ),
+                });
+            }
+            Err(err) => {
+                return Err(PvectlError::Other(format!(
+                    "container restored but pct start failed ({err}); temporary backup archive preserved at '{archive}'"
+                )));
+            }
+        }
+    }
+
+    let cleanup_cmd = build_ct_convert_cleanup_cmd(&archive);
+    let temp_backup_cleaned = match runner.exec(ssh_host, &cleanup_cmd, None, opts).await {
+        Ok(out) if out.exit_code == 0 => true,
+        Ok(out) => {
+            eprintln!(
+                "warning: converted CT {vmid} successfully, but failed removing temporary backup '{archive}': {}",
+                non_empty_ssh_err(&out, "rm")
+            );
+            false
+        }
+        Err(err) => {
+            eprintln!(
+                "warning: converted CT {vmid} successfully, but failed removing temporary backup '{archive}': {err}"
+            );
+            false
+        }
+    };
+
+    Ok(CtConvertLifecycleOutcome {
+        backup_archive: archive,
+        temp_backup_cleaned,
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct CtConvertResult {
+    node: String,
+    vmid: u64,
+    name: String,
+    from_mode: String,
+    to_mode: String,
+    backup_storage: String,
+    target_storage: String,
+    status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backup_archive: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    temp_backup_cleaned: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commands: Option<Vec<String>>,
+}
+
+fn mode_label(unprivileged: bool) -> &'static str {
+    if unprivileged {
+        "unprivileged"
+    } else {
+        "privileged"
+    }
+}
+
+async fn run_ct_convert(
+    args: CtConvertArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let target_unprivileged = args.unprivileged;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, node_cfg, client) = coord
+        .resolve_guest(cfg, &args.target, cfg.default_node.as_deref())
+        .await?;
+
+    ensure_guest_kind(&guest.name, guest.kind, GuestKind::Lxc)?;
+
+    let config = client
+        .get_guest_config(&guest.node, GuestKind::Lxc, guest.vmid)
+        .await?;
+    let current_unprivileged = config_is_unprivileged(&config);
+    let was_running = guest.status.eq_ignore_ascii_case("running");
+    let target_storage = args
+        .target_storage
+        .as_deref()
+        .unwrap_or(&cfg.lxc_defaults.storage)
+        .to_string();
+
+    if current_unprivileged == target_unprivileged {
+        let mode = mode_label(target_unprivileged).to_string();
+        let res = CtConvertResult {
+            node: guest.node,
+            vmid: guest.vmid,
+            name: guest.name,
+            from_mode: mode.clone(),
+            to_mode: mode,
+            backup_storage: args.backup_storage,
+            target_storage,
+            status: "unchanged".to_string(),
+            backup_archive: None,
+            temp_backup_cleaned: None,
+            commands: None,
+        };
+        let rows = vec![vec![
+            res.node.clone(),
+            res.vmid.to_string(),
+            res.name.clone(),
+            res.from_mode.clone(),
+            res.to_mode.clone(),
+            res.status.clone(),
+        ]];
+        return write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "NAME", "FROM", "TO", "STATUS"],
+            rows,
+            &res,
+        );
+    }
+
+    if args.dry_run {
+        if let Ok(active) = tokio::time::timeout(
+            Duration::from_secs(2),
+            client.get_tasks(&guest.node, 100, false, None, Some("active")),
+        )
+        .await
+        .unwrap_or_else(|_| Ok(Vec::new()))
+        {
+            let vzdump = filter_active_vzdump_tasks(&active);
+            if !vzdump.is_empty() {
+                eprintln!(
+                    "warning: {}",
+                    format_active_vzdump_warning(&guest.node, &vzdump)
+                );
+            } else if let Some(first) = filter_active_vmid_tasks(&active, guest.vmid).first() {
+                eprintln!(
+                    "warning: active task '{}' ({}) running for VMID {} on node '{}'",
+                    first.upid, first.task_type, guest.vmid, guest.node
+                );
+            }
+        }
+
+        let cmds = build_ct_convert_dry_run_commands(
+            guest.vmid,
+            was_running,
+            &args.backup_storage,
+            &target_storage,
+            target_unprivileged,
+        );
+        let res = CtConvertResult {
+            node: guest.node,
+            vmid: guest.vmid,
+            name: guest.name,
+            from_mode: mode_label(current_unprivileged).to_string(),
+            to_mode: mode_label(target_unprivileged).to_string(),
+            backup_storage: args.backup_storage,
+            target_storage,
+            status: "dry-run".to_string(),
+            backup_archive: None,
+            temp_backup_cleaned: None,
+            commands: Some(cmds.clone()),
+        };
+
+        if cfg.output == OutputFormat::Json {
+            serde_json::to_writer_pretty(&mut *out, &res)?;
+            writeln!(out)?;
+        } else {
+            for cmd in cmds {
+                writeln!(out, "[dry-run node={} vmid={}] {cmd}", res.node, res.vmid)?;
+            }
+        }
+        return Ok(());
+    }
+
+    ensure_no_conflicting_backup_tasks(&client, &guest.node, guest.vmid).await?;
+
+    let ssh_timeout = if cfg.timeout_secs == 0 {
+        0
+    } else {
+        cfg.timeout_secs.max(600)
+    };
+    let ssh_opts = SshOptions::from_config(cfg, ssh_timeout, false);
+    let runner = SshRunner;
+
+    let outcome = execute_ct_convert_lifecycle(
+        &runner,
+        node_cfg.effective_ssh_host(),
+        &ssh_opts,
+        guest.vmid,
+        was_running,
+        &args.backup_storage,
+        &target_storage,
+        target_unprivileged,
+    )
+    .await?;
+
+    let res = CtConvertResult {
+        node: guest.node,
+        vmid: guest.vmid,
+        name: guest.name,
+        from_mode: mode_label(current_unprivileged).to_string(),
+        to_mode: mode_label(target_unprivileged).to_string(),
+        backup_storage: args.backup_storage,
+        target_storage,
+        status: "converted".to_string(),
+        backup_archive: Some(outcome.backup_archive),
+        temp_backup_cleaned: Some(outcome.temp_backup_cleaned),
+        commands: None,
+    };
+
+    let styled_status = if cfg.output == OutputFormat::Table {
+        style_status("running").replace("running", &res.status)
+    } else {
+        res.status.clone()
+    };
+    let rows = vec![vec![
+        res.node.clone(),
+        res.vmid.to_string(),
+        res.name.clone(),
+        res.from_mode.clone(),
+        res.to_mode.clone(),
+        styled_status,
+    ]];
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "VMID", "NAME", "FROM", "TO", "STATUS"],
+        rows,
+        &res,
+    )
+}
+
 /// Render `pct create` arguments from CLI overrides and `lxc_defaults`.
 ///
 /// Secrets from `--password-cmd` are rendered as `<redacted>` for safe display/dry-run output.
@@ -1747,6 +2445,7 @@ mod tests {
             volid: volid.to_string(),
             format: Some("tzst".to_string()),
             size: Some(100),
+            ctime: None,
         }
     }
 
@@ -2247,5 +2946,390 @@ mod tests {
         assert_eq!(format_config_value(&json!(true)), "true");
         assert_eq!(format_config_value(&Value::Null), "");
         assert_eq!(format_config_value(&json!(["a", 1])), "[\"a\",1]");
+    }
+
+    #[test]
+    fn test_config_is_unprivileged() {
+        assert!(!config_is_unprivileged(&json!({})));
+        assert!(!config_is_unprivileged(&json!({"unprivileged": 0})));
+        assert!(!config_is_unprivileged(&json!({"unprivileged": "0"})));
+        assert!(!config_is_unprivileged(&json!({"unprivileged": false})));
+        assert!(config_is_unprivileged(&json!({"unprivileged": 1})));
+        assert!(config_is_unprivileged(&json!({"unprivileged": "1"})));
+        assert!(config_is_unprivileged(&json!({"unprivileged": true})));
+        assert!(config_is_unprivileged(&json!({"unprivileged": "true"})));
+    }
+
+    #[test]
+    fn test_parse_vzdump_archive_path() {
+        let out = "INFO: starting new backup job\nINFO: creating vzdump archive '/var/lib/vz/dump/vzdump-lxc-101-2026_12_06-21_00_00.tar.zst'\nINFO: Finished Backup\n";
+        assert_eq!(
+            parse_vzdump_archive_path(out, ""),
+            Some("/var/lib/vz/dump/vzdump-lxc-101-2026_12_06-21_00_00.tar.zst".to_string())
+        );
+        assert_eq!(
+            parse_vzdump_archive_path(
+                "",
+                "creating archive '/mnt/pve/nas/dump/vzdump-lxc-102.tar.zst'"
+            ),
+            Some("/mnt/pve/nas/dump/vzdump-lxc-102.tar.zst".to_string())
+        );
+        assert_eq!(parse_vzdump_archive_path("nothing here", ""), None);
+    }
+
+    #[test]
+    fn test_ct_convert_command_generation() {
+        assert_eq!(
+            build_ct_convert_vzdump_cmd(101, "local"),
+            vec![
+                "vzdump",
+                "101",
+                "--storage",
+                "local",
+                "--mode",
+                "stop",
+                "--compress",
+                "zstd"
+            ]
+        );
+        assert_eq!(
+            build_ct_convert_restore_cmd(
+                101,
+                "/var/lib/vz/dump/vzdump-lxc-101.tar.zst",
+                "local-lvm",
+                false
+            ),
+            vec![
+                "pct",
+                "restore",
+                "101",
+                "/var/lib/vz/dump/vzdump-lxc-101.tar.zst",
+                "--storage",
+                "local-lvm",
+                "--unprivileged",
+                "0"
+            ]
+        );
+        assert_eq!(
+            build_ct_convert_restore_cmd(
+                101,
+                "/var/lib/vz/dump/vzdump-lxc-101.tar.zst",
+                "local-lvm",
+                true
+            ),
+            vec![
+                "pct",
+                "restore",
+                "101",
+                "/var/lib/vz/dump/vzdump-lxc-101.tar.zst",
+                "--storage",
+                "local-lvm",
+                "--unprivileged",
+                "1"
+            ]
+        );
+        assert_eq!(
+            build_ct_convert_cleanup_cmd("/var/lib/vz/dump/vzdump-lxc-101.tar.zst"),
+            vec![
+                "rm",
+                "-f",
+                "--",
+                "/var/lib/vz/dump/vzdump-lxc-101.tar.zst",
+                "/var/lib/vz/dump/vzdump-lxc-101.log",
+                "/var/lib/vz/dump/vzdump-lxc-101.notes"
+            ]
+        );
+        assert_eq!(
+            build_ct_convert_cleanup_cmd("/tmp/custom-archive"),
+            vec!["rm", "-f", "--", "/tmp/custom-archive"]
+        );
+
+        let dry_running = build_ct_convert_dry_run_commands(101, true, "local", "local-lvm", false);
+        assert_eq!(dry_running[0], "pct stop 101");
+        assert!(dry_running[1].contains("vzdump"));
+        assert_eq!(dry_running[2], "pct destroy 101 --purge");
+        assert!(dry_running[3].contains("pct"));
+        assert!(dry_running[3].contains("--unprivileged"));
+        assert_eq!(dry_running[4], "pct start 101");
+        assert!(dry_running[5].starts_with("rm -f"));
+
+        let dry_stopped = build_ct_convert_dry_run_commands(101, false, "local", "local-lvm", true);
+        assert_eq!(dry_stopped.len(), 4);
+        assert!(!dry_stopped.iter().any(|c| c.starts_with("pct stop")));
+        assert!(!dry_stopped.iter().any(|c| c.starts_with("pct start")));
+    }
+
+    #[tokio::test]
+    async fn test_execute_ct_convert_lifecycle_happy_path_running_and_stopped() {
+        let archive = "/var/lib/vz/dump/vzdump-lxc-101-test.tar.zst";
+        let runner_running = MockRunner::new(move |cmd, _| {
+            if cmd.first().map(String::as_str) == Some("vzdump") {
+                return Ok(SshOutput {
+                    exit_code: 0,
+                    stdout: format!("INFO: creating vzdump archive '{archive}'\n"),
+                    stderr: String::new(),
+                });
+            }
+            Ok(SshOutput {
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+
+        let outcome = execute_ct_convert_lifecycle(
+            &runner_running,
+            "pve04",
+            &SshOptions::default(),
+            101,
+            true,
+            "local",
+            "local-lvm",
+            false,
+        )
+        .await
+        .unwrap();
+        assert_eq!(outcome.backup_archive, archive);
+        assert!(outcome.temp_backup_cleaned);
+        let cmds: Vec<Vec<String>> = runner_running
+            .recorded()
+            .into_iter()
+            .map(|c| c.cmd)
+            .collect();
+        assert_eq!(cmds[0], vec!["pct", "stop", "101"]);
+        assert_eq!(cmds[1][0], "vzdump");
+        assert_eq!(cmds[2], vec!["pct", "destroy", "101", "--purge"]);
+        assert_eq!(
+            cmds[3],
+            vec![
+                "pct",
+                "restore",
+                "101",
+                archive,
+                "--storage",
+                "local-lvm",
+                "--unprivileged",
+                "0"
+            ]
+        );
+        assert_eq!(cmds[4], vec!["pct", "start", "101"]);
+        assert_eq!(cmds[5][0], "rm");
+
+        let runner_stopped = MockRunner::new(move |cmd, _| {
+            if cmd.first().map(String::as_str) == Some("vzdump") {
+                return Ok(SshOutput {
+                    exit_code: 0,
+                    stdout: format!("INFO: creating vzdump archive '{archive}'\n"),
+                    stderr: String::new(),
+                });
+            }
+            Ok(SshOutput {
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+        let outcome_stopped = execute_ct_convert_lifecycle(
+            &runner_stopped,
+            "pve04",
+            &SshOptions::default(),
+            101,
+            false,
+            "local",
+            "local-lvm",
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(outcome_stopped.temp_backup_cleaned);
+        let stopped_cmds: Vec<Vec<String>> = runner_stopped
+            .recorded()
+            .into_iter()
+            .map(|c| c.cmd)
+            .collect();
+        assert!(!stopped_cmds.iter().any(|c| c == &["pct", "stop", "101"]));
+        assert!(!stopped_cmds.iter().any(|c| c == &["pct", "start", "101"]));
+    }
+
+    #[tokio::test]
+    async fn test_execute_ct_convert_lifecycle_preserves_backup_on_restore_failure() {
+        let archive = "/var/lib/vz/dump/vzdump-lxc-101-preserve.tar.zst";
+        let runner = MockRunner::new(move |cmd, _| {
+            if cmd.first().map(String::as_str) == Some("vzdump") {
+                return Ok(SshOutput {
+                    exit_code: 0,
+                    stdout: format!("INFO: creating vzdump archive '{archive}'\n"),
+                    stderr: String::new(),
+                });
+            }
+            if cmd.first().map(String::as_str) == Some("pct")
+                && cmd.get(1).map(String::as_str) == Some("restore")
+            {
+                return Ok(SshOutput {
+                    exit_code: 25,
+                    stdout: String::new(),
+                    stderr: "unable to restore rootfs: storage full".to_string(),
+                });
+            }
+            Ok(SshOutput {
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+
+        let err = execute_ct_convert_lifecycle(
+            &runner,
+            "pve04",
+            &SshOptions::default(),
+            101,
+            true,
+            "local",
+            "local-lvm",
+            false,
+        )
+        .await
+        .unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("storage full"));
+        assert!(msg.contains(archive));
+        assert!(msg.contains("preserved"));
+        assert!(msg.contains("pct restore 101"));
+
+        let cmds: Vec<Vec<String>> = runner.recorded().into_iter().map(|c| c.cmd).collect();
+        assert!(!cmds
+            .iter()
+            .any(|c| c.first().map(String::as_str) == Some("rm")));
+        assert!(!cmds
+            .iter()
+            .any(|c| c.first().map(String::as_str) == Some("pct")
+                && c.get(1).map(String::as_str) == Some("start")));
+    }
+
+    #[tokio::test]
+    async fn test_execute_ct_convert_lifecycle_preserves_backup_on_destroy_start_and_handles_cleanup_failure(
+    ) {
+        let archive = "/var/lib/vz/dump/vzdump-lxc-101-edge.tar.zst";
+
+        // 1. Destroy failure preserves archive
+        let runner_destroy_fail = MockRunner::new(move |cmd, _| {
+            if cmd.first().map(String::as_str) == Some("vzdump") {
+                return Ok(SshOutput {
+                    exit_code: 0,
+                    stdout: format!("INFO: creating vzdump archive '{archive}'\n"),
+                    stderr: String::new(),
+                });
+            }
+            if cmd.first().map(String::as_str) == Some("pct")
+                && cmd.get(1).map(String::as_str) == Some("destroy")
+            {
+                return Ok(SshOutput {
+                    exit_code: 1,
+                    stdout: String::new(),
+                    stderr: "lock timeout".to_string(),
+                });
+            }
+            Ok(SshOutput {
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+        let err = execute_ct_convert_lifecycle(
+            &runner_destroy_fail,
+            "pve04",
+            &SshOptions::default(),
+            101,
+            false,
+            "local",
+            "local-lvm",
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains(archive));
+        assert!(!runner_destroy_fail
+            .recorded()
+            .iter()
+            .any(|c| c.cmd.first().map(String::as_str) == Some("rm")));
+
+        // 2. Start failure after restore preserves archive
+        let runner_start_fail = MockRunner::new(move |cmd, _| {
+            if cmd.first().map(String::as_str) == Some("vzdump") {
+                return Ok(SshOutput {
+                    exit_code: 0,
+                    stdout: format!("INFO: creating vzdump archive '{archive}'\n"),
+                    stderr: String::new(),
+                });
+            }
+            if cmd.first().map(String::as_str) == Some("pct")
+                && cmd.get(1).map(String::as_str) == Some("start")
+            {
+                return Ok(SshOutput {
+                    exit_code: 1,
+                    stdout: String::new(),
+                    stderr: "apparmor denied".to_string(),
+                });
+            }
+            Ok(SshOutput {
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+        let err = execute_ct_convert_lifecycle(
+            &runner_start_fail,
+            "pve04",
+            &SshOptions::default(),
+            101,
+            true,
+            "local",
+            "local-lvm",
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("apparmor denied"));
+        assert!(err.to_string().contains(archive));
+        assert!(!runner_start_fail
+            .recorded()
+            .iter()
+            .any(|c| c.cmd.first().map(String::as_str) == Some("rm")));
+
+        // 3. Cleanup failure warns but still succeeds with temp_backup_cleaned=false
+        let runner_rm_fail = MockRunner::new(move |cmd, _| {
+            if cmd.first().map(String::as_str) == Some("vzdump") {
+                return Ok(SshOutput {
+                    exit_code: 0,
+                    stdout: format!("INFO: creating vzdump archive '{archive}'\n"),
+                    stderr: String::new(),
+                });
+            }
+            if cmd.first().map(String::as_str) == Some("rm") {
+                return Ok(SshOutput {
+                    exit_code: 1,
+                    stdout: String::new(),
+                    stderr: "permission denied".to_string(),
+                });
+            }
+            Ok(SshOutput {
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+        let outcome = execute_ct_convert_lifecycle(
+            &runner_rm_fail,
+            "pve04",
+            &SshOptions::default(),
+            101,
+            false,
+            "local",
+            "local-lvm",
+            false,
+        )
+        .await
+        .unwrap();
+        assert!(!outcome.temp_backup_cleaned);
     }
 }

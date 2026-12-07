@@ -36,6 +36,8 @@ fn pvectl_bare(xdg_dir: &Path) -> Command {
         "PVECTL_CONCURRENCY",
         "PVECTL_TIMEOUT",
         "PVECTL_INSECURE",
+        "PVECTL_SSH_CONTROL_MASTER",
+        "PVECTL_SSH_CONTROL_PERSIST",
     ] {
         cmd.env_remove(var);
     }
@@ -2805,6 +2807,9 @@ case "$*" in
   *"ls -1 --"*)
     printf 'debian-13-standard_13.4-1_amd64.tar.zst\n'
     ;;
+  *vzdump*)
+    printf "INFO: creating vzdump archive '/var/lib/vz/dump/vzdump-lxc-101-mock.tar.zst'\n"
+    ;;
 esac
 exit 0
 "#;
@@ -3377,6 +3382,8 @@ fn spawn_pvectl_bare_piped(xdg_dir: &Path, args: &[&str]) -> std::process::Child
         "PVECTL_CONCURRENCY",
         "PVECTL_TIMEOUT",
         "PVECTL_INSECURE",
+        "PVECTL_SSH_CONTROL_MASTER",
+        "PVECTL_SSH_CONTROL_PERSIST",
     ] {
         cmd.env_remove(var);
     }
@@ -4105,4 +4112,240 @@ insecure = true
     );
     let pull_rec_cmd = fs::read_to_string(&pull_rec_args).unwrap();
     assert!(pull_rec_cmd.contains("tar\n-cf\n-\n-C\n/etc/pve\n."));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_exec_probe_contract_and_control_master() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg,
+        format!(
+            r#"[defaults]
+output = "table"
+concurrency = 4
+timeout_secs = 10
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+ssh_host = "pve04"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+
+[aliases]
+web = "pve04/101"
+"#,
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    let mock_path = install_mock_ssh(dir.path());
+    let cap_on = dir.path().join("ssh_args_on.txt");
+
+    // 1. Exit 0 via alias -> exact raw stdout, zero framing, ControlMaster enabled
+    let out_ok = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_STDOUT", "ok")
+        .env("MOCK_SSH_CAPTURE_ARGS", &cap_on)
+        .args([
+            "-C",
+            cfg.to_str().unwrap(),
+            "-t",
+            "10",
+            "exec",
+            "web",
+            "--",
+            "echo",
+            "ok",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(String::from_utf8(out_ok).unwrap(), "ok\n");
+    let args_on = fs::read_to_string(&cap_on).unwrap();
+    assert!(args_on.contains("ControlMaster=auto"), "{args_on}");
+    assert!(args_on.contains("ControlPersist=60"), "{args_on}");
+    assert!(
+        args_on
+            .lines()
+            .any(|l| l.starts_with("ControlPath=") && l.ends_with("/%C")),
+        "{args_on}"
+    );
+
+    // 2. PVECTL_SSH_CONTROL_MASTER=false disables ControlMaster flags
+    let cap_off = dir.path().join("ssh_args_off.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("PVECTL_SSH_CONTROL_MASTER", "false")
+        .env("MOCK_SSH_STDOUT", "ok")
+        .env("MOCK_SSH_CAPTURE_ARGS", &cap_off)
+        .args([
+            "-C",
+            cfg.to_str().unwrap(),
+            "-n",
+            "pve04",
+            "-t",
+            "10",
+            "exec",
+            "101",
+            "--",
+            "echo",
+            "ok",
+        ])
+        .assert()
+        .success();
+    let args_off = fs::read_to_string(&cap_off).unwrap();
+    assert!(!args_off.contains("ControlMaster="), "{args_off}");
+    assert!(!args_off.contains("ControlPersist="), "{args_off}");
+    assert!(!args_off.contains("ControlPath="), "{args_off}");
+
+    // 3. Non-zero exit code preserves guest exit code and flushes piped stdout
+    let out_err = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_STDOUT", "partial-probe-out")
+        .env("MOCK_SSH_EXIT", "42")
+        .args([
+            "-C",
+            cfg.to_str().unwrap(),
+            "-n",
+            "pve04",
+            "-t",
+            "10",
+            "exec",
+            "101",
+            "--",
+            "false",
+        ])
+        .assert()
+        .failure()
+        .code(42)
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(String::from_utf8(out_err).unwrap(), "partial-probe-out\n");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_mock_ssh_ct_convert_happy_and_failure_preservation() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "hostname": "caddy", "unprivileged": 1 }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("source", "active"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = write_mock_config(dir.path(), &server.uri());
+    let mock_path = install_template_mock_ssh(dir.path());
+
+    // 1. Happy path ct convert 101 --privileged
+    let ok_log = dir.path().join("convert_ok.log");
+    let ok_assert = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_TPL_SSH_LOG", &ok_log)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "ct",
+            "convert",
+            "101",
+            "--privileged",
+            "-o",
+            "json",
+        ])
+        .assert()
+        .success();
+    let ok_json: serde_json::Value =
+        serde_json::from_slice(&ok_assert.get_output().stdout).unwrap();
+    assert_eq!(ok_json["status"], "converted");
+    assert_eq!(ok_json["from_mode"], "unprivileged");
+    assert_eq!(ok_json["to_mode"], "privileged");
+    assert_eq!(
+        ok_json["backup_archive"],
+        "/var/lib/vz/dump/vzdump-lxc-101-mock.tar.zst"
+    );
+    assert_eq!(ok_json["temp_backup_cleaned"], true);
+    let ok_log_txt = fs::read_to_string(&ok_log).unwrap();
+    assert!(ok_log_txt.contains("pct stop 101"));
+    assert!(ok_log_txt.contains("vzdump 101"));
+    assert!(ok_log_txt.contains("pct destroy 101 --purge"));
+    assert!(ok_log_txt.contains("pct restore 101"));
+    assert!(ok_log_txt.contains("pct start 101"));
+    assert!(ok_log_txt.contains("rm -f -- /var/lib/vz/dump/vzdump-lxc-101-mock.tar.zst"));
+
+    // 2. Restore failure preserves temp backup archive (zero rm invocations)
+    let fail_log = dir.path().join("convert_fail.log");
+    let fail_assert = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_TPL_SSH_LOG", &fail_log)
+        .env("MOCK_TPL_FAIL_SUBSTR", "pct restore")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "ct",
+            "convert",
+            "101",
+            "--privileged",
+        ])
+        .assert()
+        .failure();
+    let stderr = String::from_utf8_lossy(&fail_assert.get_output().stderr);
+    assert!(stderr.contains("preserved"), "{stderr}");
+    assert!(
+        stderr.contains("/var/lib/vz/dump/vzdump-lxc-101-mock.tar.zst"),
+        "{stderr}"
+    );
+    let fail_log_txt = fs::read_to_string(&fail_log).unwrap();
+    assert!(fail_log_txt.contains("pct restore 101"));
+    assert!(!fail_log_txt.contains("rm -f"), "{fail_log_txt}");
 }

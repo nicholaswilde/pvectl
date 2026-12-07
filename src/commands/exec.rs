@@ -8,7 +8,7 @@ use serde::Serialize;
 use tokio::sync::Semaphore;
 
 use crate::cli::ExecArgs;
-use crate::config::{NodeConfig, OutputFormat, ResolvedConfig};
+use crate::config::{resolve_alias, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::style_prefix;
 use crate::pve::client::ProxmoxClient;
@@ -221,7 +221,14 @@ pub async fn run(
 
     let coord = MultiNodeCoordinator::from_config(cfg);
     let node_filter = cfg.default_node.as_deref();
-    let (all_guests, warnings) = coord.list_guests(cfg, node_filter).await?;
+    let (effective_node, effective_target) = if is_fanout {
+        (node_filter, None)
+    } else {
+        let t = args.target.as_deref().unwrap_or_default();
+        let (n, tgt) = resolve_alias(&cfg.aliases, t, node_filter)?;
+        (n, Some(tgt))
+    };
+    let (all_guests, warnings) = coord.list_guests(cfg, effective_node).await?;
     for warn in warnings {
         eprintln!("warning: {warn}");
     }
@@ -252,10 +259,9 @@ pub async fn run(
             })
             .collect()
     } else {
-        let t = args.target.as_deref().unwrap_or_default();
         vec![resolve_target_with(
-            t,
-            node_filter,
+            effective_target.unwrap_or_default(),
+            effective_node,
             &all_guests,
             TargetResolveOptions {
                 running_only: args.running,
@@ -273,6 +279,7 @@ pub async fn run(
 
     let timeout_secs = resolve_exec_timeout(args.stream, cfg.timeout_secs, explicit_timeout);
     let global_insecure = cfg.insecure;
+    let ssh_opts = SshOptions::from_config(cfg, timeout_secs, args.stdin);
 
     if args.stream {
         let guest = &targets[0];
@@ -289,7 +296,7 @@ pub async fn run(
             &effective_cmd,
             timeout_secs,
             global_insecure,
-            args.stdin,
+            &ssh_opts,
             out,
         )
         .await?;
@@ -304,11 +311,11 @@ pub async fn run(
 
     let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
     let cmd = effective_cmd;
-    let inherit_stdin = args.stdin;
 
     let futures = targets.into_iter().map(|guest| {
         let sem = Arc::clone(&sem);
         let cmd = cmd.clone();
+        let ssh_opts = ssh_opts.clone();
         let node_cfg = cfg.nodes.iter().find(|n| n.name == guest.node).cloned();
         async move {
             let _permit = sem
@@ -324,7 +331,7 @@ pub async fn run(
                 &cmd,
                 timeout_secs,
                 global_insecure,
-                inherit_stdin,
+                &ssh_opts,
             )
             .await
         }
@@ -371,13 +378,23 @@ fn single_node_client(
         timeout_secs,
         insecure: global_insecure,
         logs_since: crate::config::DEFAULT_LOGS_SINCE.to_string(),
+        ssh_control_master: crate::config::DEFAULT_SSH_CONTROL_MASTER,
+        ssh_control_persist: crate::config::DEFAULT_SSH_CONTROL_PERSIST_SECS,
         default_node: None,
         lxc_defaults: Default::default(),
         nodes: vec![node_cfg.clone()],
+        aliases: Default::default(),
         loaded_paths: vec![],
     };
     let coord = MultiNodeCoordinator::from_config(&coord_cfg);
     coord.client_for_node(node_cfg)
+}
+
+fn resolve_agent_exit_code(status: &crate::pve::models::AgentExecStatus) -> i32 {
+    status
+        .exitcode
+        .or_else(|| status.signal.map(|sig| 128 + sig))
+        .unwrap_or(0)
 }
 
 async fn poll_qemu_agent_exec(
@@ -387,6 +404,7 @@ async fn poll_qemu_agent_exec(
     timeout_secs: u64,
 ) -> Result<ExecResult> {
     let deadline = (timeout_secs > 0).then(|| Instant::now() + Duration::from_secs(timeout_secs));
+    let mut poll_ms = 50u64;
     loop {
         let status = client
             .agent_exec_status(&guest.node, guest.vmid, pid)
@@ -396,7 +414,7 @@ async fn poll_qemu_agent_exec(
                 node: guest.node.clone(),
                 vmid: guest.vmid,
                 name: guest.name.clone(),
-                exit_code: status.exitcode.unwrap_or(0),
+                exit_code: resolve_agent_exit_code(&status),
                 stdout: status.out_data.unwrap_or_default(),
                 stderr: status.err_data.unwrap_or_default(),
             });
@@ -410,7 +428,8 @@ async fn poll_qemu_agent_exec(
                 ),
             });
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        tokio::time::sleep(Duration::from_millis(poll_ms)).await;
+        poll_ms = (poll_ms * 2).min(200);
     }
 }
 
@@ -420,22 +439,16 @@ async fn exec_on_guest_stream(
     cmd: &[String],
     timeout_secs: u64,
     global_insecure: bool,
-    inherit_stdin: bool,
+    ssh_opts: &SshOptions,
     out: &mut dyn Write,
 ) -> Result<i32> {
-    let ssh_opts = SshOptions {
-        timeout_secs,
-        control_master: true,
-        inherit_stdin,
-    };
-
     match guest.kind {
         GuestKind::Lxc => {
-            run_pct_exec_stream(node_cfg.effective_ssh_host(), guest.vmid, cmd, &ssh_opts).await
+            run_pct_exec_stream(node_cfg.effective_ssh_host(), guest.vmid, cmd, ssh_opts).await
         }
         GuestKind::Qemu => {
-            if inherit_stdin {
-                return run_ssh_stream(&guest.name, cmd, &ssh_opts).await;
+            if ssh_opts.inherit_stdin {
+                return run_ssh_stream(&guest.name, cmd, ssh_opts).await;
             }
             let client = single_node_client(node_cfg, timeout_secs, global_insecure)?;
             match client.agent_exec(&guest.node, guest.vmid, cmd).await {
@@ -443,6 +456,7 @@ async fn exec_on_guest_stream(
                     let result =
                         poll_qemu_agent_exec(&client, guest, started.pid, timeout_secs).await?;
                     write!(out, "{}", result.stdout)?;
+                    out.flush()?;
                     if !result.stderr.is_empty() {
                         eprint!("{}", result.stderr);
                     }
@@ -450,7 +464,7 @@ async fn exec_on_guest_stream(
                 }
                 Err(_) => {
                     // Fallback to SSH directly to guest hostname when QEMU guest-agent is unavailable.
-                    run_ssh_stream(&guest.name, cmd, &ssh_opts).await
+                    run_ssh_stream(&guest.name, cmd, ssh_opts).await
                 }
             }
         }
@@ -463,18 +477,12 @@ async fn exec_on_guest(
     cmd: &[String],
     timeout_secs: u64,
     global_insecure: bool,
-    inherit_stdin: bool,
+    ssh_opts: &SshOptions,
 ) -> Result<ExecResult> {
-    let ssh_opts = SshOptions {
-        timeout_secs,
-        control_master: true,
-        inherit_stdin,
-    };
-
     match guest.kind {
         GuestKind::Lxc => {
             let output =
-                run_pct_exec(node_cfg.effective_ssh_host(), guest.vmid, cmd, &ssh_opts).await?;
+                run_pct_exec(node_cfg.effective_ssh_host(), guest.vmid, cmd, ssh_opts).await?;
             Ok(ExecResult {
                 node: guest.node.clone(),
                 vmid: guest.vmid,
@@ -485,8 +493,8 @@ async fn exec_on_guest(
             })
         }
         GuestKind::Qemu => {
-            if inherit_stdin {
-                let output = run_ssh(&guest.name, cmd, &ssh_opts).await?;
+            if ssh_opts.inherit_stdin {
+                let output = run_ssh(&guest.name, cmd, ssh_opts).await?;
                 return Ok(ExecResult {
                     node: guest.node.clone(),
                     vmid: guest.vmid,
@@ -504,7 +512,7 @@ async fn exec_on_guest(
                 }
                 Err(_) => {
                     // Fallback to SSH directly to guest hostname when QEMU guest-agent is unavailable.
-                    let output = run_ssh(&guest.name, cmd, &ssh_opts).await?;
+                    let output = run_ssh(&guest.name, cmd, ssh_opts).await?;
                     Ok(ExecResult {
                         node: guest.node.clone(),
                         vmid: guest.vmid,
@@ -538,6 +546,7 @@ fn render_exec_results(
             if !is_fanout && results.len() == 1 {
                 let r = &results[0];
                 write!(out, "{}", r.stdout)?;
+                out.flush()?;
                 if !r.stderr.is_empty() {
                     eprint!("{}", r.stderr);
                 }
@@ -563,6 +572,7 @@ fn render_exec_results(
             }
         }
     }
+    out.flush()?;
     Ok(())
 }
 
@@ -760,5 +770,64 @@ mod tests {
             !std::path::Path::new(&tmp_created2).exists(),
             "temp script {tmp_created2} was not cleaned up"
         );
+    }
+
+    #[test]
+    fn test_resolve_agent_exit_code() {
+        use crate::pve::models::AgentExecStatus;
+
+        let ok = AgentExecStatus {
+            exited: 1,
+            exitcode: Some(0),
+            signal: None,
+            out_data: None,
+            err_data: None,
+        };
+        assert_eq!(resolve_agent_exit_code(&ok), 0);
+
+        let nonzero = AgentExecStatus {
+            exited: 1,
+            exitcode: Some(42),
+            signal: None,
+            out_data: None,
+            err_data: None,
+        };
+        assert_eq!(resolve_agent_exit_code(&nonzero), 42);
+
+        let signaled = AgentExecStatus {
+            exited: 1,
+            exitcode: None,
+            signal: Some(9),
+            out_data: None,
+            err_data: None,
+        };
+        assert_eq!(resolve_agent_exit_code(&signaled), 137);
+
+        let missing = AgentExecStatus {
+            exited: 1,
+            exitcode: None,
+            signal: None,
+            out_data: None,
+            err_data: None,
+        };
+        assert_eq!(resolve_agent_exit_code(&missing), 0);
+    }
+
+    #[test]
+    fn test_render_exec_results_single_target_raw_stdout() {
+        let res = vec![ExecResult {
+            node: "pve04".to_string(),
+            vmid: 201,
+            name: "omv".to_string(),
+            exit_code: 0,
+            stdout: "pkg1 1.0\npkg2 2.0".to_string(),
+            stderr: String::new(),
+        }];
+
+        for fmt in [OutputFormat::Table, OutputFormat::Plain] {
+            let mut buf = Vec::new();
+            render_exec_results(&res, fmt, false, &mut buf).unwrap();
+            assert_eq!(String::from_utf8(buf).unwrap(), "pkg1 1.0\npkg2 2.0");
+        }
     }
 }

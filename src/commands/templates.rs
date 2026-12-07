@@ -1,13 +1,18 @@
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::io::Write;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future::join_all;
+use globset::GlobBuilder;
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
 use crate::cli::{
-    CtExportArgs, ExportCompress, TemplatesArgs, TemplatesCommands, TemplatesRefreshArgs,
+    CtExportArgs, ExportCompress, TemplatesArgs, TemplatesCommands, TemplatesPruneArgs,
+    TemplatesRefreshArgs, TemplatesUploadArgs,
 };
 use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig, ResolvedLxcDefaults};
 use crate::error::{PvectlError, Result};
@@ -18,9 +23,9 @@ use crate::pve::MultiNodeCoordinator;
 use crate::ssh::SshOptions;
 
 use super::ct::{
-    self, build_net0_value, ensure_guest_kind, format_pct_display, non_empty_ssh_err, pct_exec_vec,
-    poll_dhcp_ipv4, resolve_template_volid, rollback_ct, RemoteRunner, SshRunner,
-    DHCP_POLL_ATTEMPTS, DHCP_POLL_INTERVAL,
+    self, build_net0_value, ensure_guest_kind, format_pct_display, natural_cmp, non_empty_ssh_err,
+    pct_exec_vec, poll_dhcp_ipv4, resolve_template_volid, rollback_ct, template_filename,
+    RemoteRunner, SshRunner, DHCP_POLL_ATTEMPTS, DHCP_POLL_INTERVAL,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -44,8 +49,10 @@ pub struct TemplateExportResult {
 #[derive(Debug, Clone, Serialize)]
 pub struct TemplateRefreshResult {
     pub node: String,
+    pub storage: String,
     pub builder_vmid: String,
     pub base: String,
+    pub base_volid: String,
     pub dest: String,
     pub dumpdir: String,
     pub path: String,
@@ -60,11 +67,67 @@ pub struct TemplateRefreshResult {
     pub pct_create: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct TemplateUploadResult {
+    pub node: String,
+    pub storage: String,
+    pub filename: String,
+    pub volid: String,
+    pub size: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upid: Option<String>,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TemplatePrunePlan {
+    pub kept: Vec<TemplateInfo>,
+    pub to_delete: Vec<TemplateInfo>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TemplatePruneItem {
+    pub node: String,
+    pub storage: String,
+    pub volid: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ctime: Option<i64>,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TemplatePruneSummary {
+    pub keep: usize,
+    #[serde(rename = "match", skip_serializing_if = "Option::is_none")]
+    pub match_pattern: Option<String>,
+    pub dry_run: bool,
+    pub kept: Vec<String>,
+    pub pruned: Vec<TemplatePruneItem>,
+}
+
 pub async fn run(args: TemplatesArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     match args.command {
         None => run_list(args.storage, cfg, out).await,
         Some(TemplatesCommands::Ls { storage }) => {
             run_list(storage.or(args.storage), cfg, out).await
+        }
+        Some(TemplatesCommands::Upload(upload_args)) => {
+            if args.storage.is_some() {
+                return Err(PvectlError::InvalidInput(
+                    "pass --storage after 'templates upload'".to_string(),
+                ));
+            }
+            run_upload(upload_args, cfg, out).await
+        }
+        Some(TemplatesCommands::Prune(prune_args)) => {
+            if args.storage.is_some() {
+                return Err(PvectlError::InvalidInput(
+                    "pass --storage after 'templates prune'".to_string(),
+                ));
+            }
+            run_prune(prune_args, cfg, out).await
         }
         Some(TemplatesCommands::Refresh(refresh_args)) => {
             if args.storage.is_some() {
@@ -77,11 +140,10 @@ pub async fn run(args: TemplatesArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
     }
 }
 
-async fn run_list(
+async fn fetch_templates(
     storage_filter: Option<String>,
     cfg: &ResolvedConfig,
-    out: &mut dyn Write,
-) -> Result<()> {
+) -> Result<Vec<TemplateInfo>> {
     let coord = MultiNodeCoordinator::from_config(cfg);
     let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
     let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
@@ -136,6 +198,15 @@ async fn run_list(
     }
 
     templates.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.volid.cmp(&b.volid)));
+    Ok(templates)
+}
+
+async fn run_list(
+    storage_filter: Option<String>,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let templates = fetch_templates(storage_filter, cfg).await?;
 
     let rows: Vec<Vec<String>> = templates
         .iter()
@@ -167,14 +238,27 @@ pub fn filter_active_vzdump_tasks(tasks: &[TaskEntry]) -> Vec<TaskEntry> {
         .collect()
 }
 
-async fn find_active_vzdump_tasks(client: &ProxmoxClient, node: &str) -> Result<Vec<TaskEntry>> {
+/// Filter active Proxmox tasks targeting a specific `vmid`.
+pub(crate) fn filter_active_vmid_tasks(tasks: &[TaskEntry], vmid: u64) -> Vec<TaskEntry> {
+    let vmid_str = vmid.to_string();
+    tasks
+        .iter()
+        .filter(|t| t.is_running() && t.id.as_deref() == Some(vmid_str.as_str()))
+        .cloned()
+        .collect()
+}
+
+pub(crate) async fn find_active_vzdump_tasks(
+    client: &ProxmoxClient,
+    node: &str,
+) -> Result<Vec<TaskEntry>> {
     let active = client
         .get_tasks(node, 100, false, None, Some("active"))
         .await?;
     Ok(filter_active_vzdump_tasks(&active))
 }
 
-fn format_active_vzdump_warning(node: &str, tasks: &[TaskEntry]) -> String {
+pub(crate) fn format_active_vzdump_warning(node: &str, tasks: &[TaskEntry]) -> String {
     let first = &tasks[0];
     let user = first.user.as_deref().unwrap_or("unknown");
     let id = first.id.as_deref().unwrap_or("-");
@@ -182,6 +266,32 @@ fn format_active_vzdump_warning(node: &str, tasks: &[TaskEntry]) -> String {
         "active vzdump task on node '{node}': {} (user: {user}, id: {id})",
         first.upid
     )
+}
+
+/// Ensure neither a node-wide `vzdump` task nor a VMID-scoped task is currently running.
+pub(crate) async fn ensure_no_conflicting_backup_tasks(
+    client: &ProxmoxClient,
+    node: &str,
+    vmid: u64,
+) -> Result<()> {
+    let active = client
+        .get_tasks(node, 100, false, None, Some("active"))
+        .await?;
+    let vzdump = filter_active_vzdump_tasks(&active);
+    if !vzdump.is_empty() {
+        return Err(PvectlError::Other(format!(
+            "{}; wait for active vzdump task to finish",
+            format_active_vzdump_warning(node, &vzdump)
+        )));
+    }
+    let vmid_tasks = filter_active_vmid_tasks(&active, vmid);
+    if let Some(first) = vmid_tasks.first() {
+        return Err(PvectlError::Other(format!(
+            "active task '{}' ({}) already running for VMID {vmid} on node '{node}'",
+            first.upid, first.task_type
+        )));
+    }
+    Ok(())
 }
 
 /// Validate and normalize a destination template filename, appending the archive extension if omitted.
@@ -421,16 +531,13 @@ pub fn build_builder_pct_create_args(
     out
 }
 
-fn export_ssh_options(timeout_secs: u64) -> SshOptions {
-    SshOptions {
-        timeout_secs: if timeout_secs == 0 {
-            0
-        } else {
-            timeout_secs.max(600)
-        },
-        control_master: true,
-        inherit_stdin: false,
-    }
+fn export_ssh_options(cfg: &ResolvedConfig) -> SshOptions {
+    let timeout = if cfg.timeout_secs == 0 {
+        0
+    } else {
+        cfg.timeout_secs.max(600)
+    };
+    SshOptions::from_config(cfg, timeout, false)
 }
 
 fn style_workflow_status(status: &str, format: OutputFormat) -> String {
@@ -438,7 +545,9 @@ fn style_workflow_status(status: &str, format: OutputFormat) -> String {
         return status.to_string();
     }
     match status {
-        "exported" | "refreshed" => style_status("running").replace("running", status),
+        "exported" | "refreshed" | "uploaded" | "deleted" => {
+            style_status("running").replace("running", status)
+        }
         "skipped" => style_status("stopped").replace("stopped", status),
         _ => style_status(status),
     }
@@ -519,7 +628,7 @@ pub async fn run_ct_export(
     }
 
     let runner = SshRunner;
-    let ssh_opts = export_ssh_options(cfg.timeout_secs);
+    let ssh_opts = export_ssh_options(cfg);
     let export_cmd = build_vzdump_export_cmd(
         guest.vmid,
         args.compress,
@@ -647,11 +756,13 @@ async fn run_refresh(
         let dest_label = dest_override.unwrap_or_else(|| "-".to_string());
         let res = TemplateRefreshResult {
             node: target_node.to_string(),
+            storage: args.template_storage.clone(),
             builder_vmid: args
                 .vmid
                 .map(|id| id.to_string())
                 .unwrap_or_else(|| "-".to_string()),
-            base: base_raw,
+            base: base_raw.clone(),
+            base_volid: base_raw,
             dest: dest_label,
             dumpdir,
             path: "-".to_string(),
@@ -672,7 +783,7 @@ async fn run_refresh(
 
     let runner = SshRunner;
     let ssh_host = node_cfg.effective_ssh_host();
-    let ssh_opts = export_ssh_options(cfg.timeout_secs);
+    let ssh_opts = export_ssh_options(cfg);
 
     let base_volid = if ct::is_explicit_template_ref(&base_raw) {
         base_raw
@@ -719,8 +830,10 @@ async fn run_refresh(
     let volid = format!("{}:vztmpl/{dest_filename}", args.template_storage);
     let res = TemplateRefreshResult {
         node: target_node.to_string(),
+        storage: args.template_storage.clone(),
         builder_vmid: vmid_str,
-        base: base_volid,
+        base: base_volid.clone(),
+        base_volid,
         dest: dest_filename,
         dumpdir,
         path,
@@ -827,8 +940,10 @@ async fn run_refresh_dry_run(
 
     let plan = TemplateRefreshResult {
         node: target_node.to_string(),
+        storage: args.template_storage.clone(),
         builder_vmid: vmid_str,
-        base: base_resolved,
+        base: base_resolved.clone(),
+        base_volid: base_resolved,
         dest: dest_label,
         dumpdir: dumpdir.to_string(),
         path: path.clone(),
@@ -883,6 +998,312 @@ fn write_refresh_result(
         &["NODE", "BASE", "DEST", "VOLID", "STATUS"],
         rows,
         res,
+    )
+}
+
+const UPLOAD_ARCHIVE_EXTS: &[&str] = &[
+    ".tar.zst", ".tar.xz", ".tar.gz", ".tar.lzo", ".tar.bz2", ".tar",
+];
+
+/// Validate a local LXC template archive path and return `(filename, byte_len)`.
+pub fn validate_upload_template_file(path: &Path) -> Result<(String, u64)> {
+    let meta = std::fs::metadata(path).map_err(|e| {
+        PvectlError::InvalidInput(format!(
+            "cannot access template file '{}': {e}",
+            path.display()
+        ))
+    })?;
+    if !meta.is_file() {
+        return Err(PvectlError::InvalidInput(format!(
+            "template path '{}' is not a regular file",
+            path.display()
+        )));
+    }
+    let filename = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| {
+            PvectlError::InvalidInput(format!(
+                "template file '{}' must have a valid UTF-8 filename",
+                path.display()
+            ))
+        })?
+        .to_string();
+
+    if !filename
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-'))
+    {
+        return Err(PvectlError::InvalidInput(format!(
+            "template filename '{filename}' contains unsupported characters"
+        )));
+    }
+
+    let lower = filename.to_ascii_lowercase();
+    if !UPLOAD_ARCHIVE_EXTS.iter().any(|ext| lower.ends_with(ext)) {
+        return Err(PvectlError::InvalidInput(format!(
+            "template file '{filename}' must end with one of {}",
+            UPLOAD_ARCHIVE_EXTS.join(", ")
+        )));
+    }
+
+    Ok((filename, meta.len()))
+}
+
+async fn run_upload(
+    args: TemplatesUploadArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let (filename, size) = validate_upload_template_file(&args.file)?;
+
+    let targets: Vec<NodeConfig> = if args.all {
+        select_nodes(cfg, None)?.into_iter().cloned().collect()
+    } else {
+        let target_node = cfg.default_node.as_deref().ok_or_else(|| {
+            PvectlError::InvalidInput(
+                "templates upload requires --node <NODE> or --all".to_string(),
+            )
+        })?;
+        select_nodes(cfg, Some(target_node))?
+            .into_iter()
+            .cloned()
+            .collect()
+    };
+
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
+    let upload_timeout = if cfg.timeout_secs == 0 {
+        0
+    } else {
+        cfg.timeout_secs.max(600)
+    };
+
+    let tasks = targets.into_iter().map(|node_cfg| {
+        let sem = Arc::clone(&sem);
+        let coord = &coord;
+        let file = args.file.clone();
+        let storage = args.storage.clone();
+        let filename = filename.clone();
+        async move {
+            let _permit = sem
+                .acquire()
+                .await
+                .map_err(|e| PvectlError::Other(e.to_string()))?;
+            let client = coord.client_for_node(&node_cfg)?;
+            let upid_val = client
+                .upload_template(&node_cfg.name, &storage, &file, &filename, upload_timeout)
+                .await?;
+            let upid = upid_val
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            if upid.is_some() {
+                client
+                    .wait_for_upid_value(&node_cfg.name, &upid_val, upload_timeout)
+                    .await?;
+            }
+            if let Err(e) = client.get_templates(&node_cfg.name, &storage).await {
+                eprintln!(
+                    "warning: failed refreshing storage '{}' on '{}': {e}",
+                    storage, node_cfg.name
+                );
+            }
+            Ok::<TemplateUploadResult, PvectlError>(TemplateUploadResult {
+                node: node_cfg.name,
+                volid: format!("{storage}:vztmpl/{filename}"),
+                storage,
+                filename,
+                size,
+                upid,
+                status: "uploaded".to_string(),
+            })
+        }
+    });
+
+    let mut results = Vec::new();
+    for res in join_all(tasks).await {
+        results.push(res?);
+    }
+    results.sort_by(|a, b| a.node.cmp(&b.node));
+
+    let rows: Vec<Vec<String>> = results
+        .iter()
+        .map(|r| {
+            vec![
+                r.node.clone(),
+                r.storage.clone(),
+                r.volid.clone(),
+                format_bytes(r.size),
+                style_workflow_status(&r.status, cfg.output),
+            ]
+        })
+        .collect();
+
+    if !args.all && results.len() == 1 {
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "STORAGE", "VOLID", "SIZE", "STATUS"],
+            rows,
+            &results[0],
+        )
+    } else {
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "STORAGE", "VOLID", "SIZE", "STATUS"],
+            rows,
+            &results,
+        )
+    }
+}
+
+/// Match a `TemplateInfo` against a case-insensitive substring or glob (`*`, `?`, `[`, `{`).
+pub fn template_matches_pattern(template: &TemplateInfo, pattern: &str) -> Result<bool> {
+    let trimmed = pattern.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "template match pattern must not be empty".to_string(),
+        ));
+    }
+    let filename = template_filename(&template.volid);
+    if trimmed.contains(['*', '?', '[', '{']) {
+        let matcher = GlobBuilder::new(trimmed)
+            .case_insensitive(true)
+            .build()
+            .map_err(|e| PvectlError::InvalidInput(format!("invalid glob '{trimmed}': {e}")))?
+            .compile_matcher();
+        Ok(matcher.is_match(filename) || matcher.is_match(&template.volid))
+    } else {
+        let pat_lower = trimmed.to_ascii_lowercase();
+        Ok(filename.to_ascii_lowercase().contains(&pat_lower)
+            || template.volid.to_ascii_lowercase().contains(&pat_lower))
+    }
+}
+
+/// Sort templates newest-first by `ctime`, falling back to descending natural filename order.
+pub fn cmp_templates_newest_first(a: &TemplateInfo, b: &TemplateInfo) -> Ordering {
+    b.ctime
+        .cmp(&a.ctime)
+        .then_with(|| natural_cmp(template_filename(&b.volid), template_filename(&a.volid)))
+        .then_with(|| natural_cmp(&b.volid, &a.volid))
+}
+
+/// Partition matching templates per `(node, storage)` into the newest `keep` and older deletions.
+pub fn plan_template_prune(
+    templates: &[TemplateInfo],
+    keep: usize,
+    match_pattern: Option<&str>,
+) -> Result<TemplatePrunePlan> {
+    let mut buckets: BTreeMap<(String, String), Vec<TemplateInfo>> = BTreeMap::new();
+    for tpl in templates {
+        if let Some(pat) = match_pattern {
+            if !template_matches_pattern(tpl, pat)? {
+                continue;
+            }
+        }
+        buckets
+            .entry((tpl.node.clone(), tpl.storage.clone()))
+            .or_default()
+            .push(tpl.clone());
+    }
+
+    let mut kept = Vec::new();
+    let mut to_delete = Vec::new();
+    for (_key, mut group) in buckets {
+        group.sort_by(cmp_templates_newest_first);
+        for (idx, item) in group.into_iter().enumerate() {
+            if idx < keep {
+                kept.push(item);
+            } else {
+                to_delete.push(item);
+            }
+        }
+    }
+
+    Ok(TemplatePrunePlan { kept, to_delete })
+}
+
+async fn run_prune(
+    args: TemplatesPruneArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let templates = fetch_templates(args.storage.clone(), cfg).await?;
+    let plan = plan_template_prune(&templates, args.keep, args.match_pattern.as_deref())?;
+
+    let mut pruned_items = Vec::with_capacity(plan.to_delete.len());
+    if args.dry_run {
+        for item in &plan.to_delete {
+            pruned_items.push(TemplatePruneItem {
+                node: item.node.clone(),
+                storage: item.storage.clone(),
+                volid: item.volid.clone(),
+                size: item.size,
+                ctime: item.ctime,
+                status: "dry-run".to_string(),
+            });
+        }
+    } else {
+        let coord = MultiNodeCoordinator::from_config(cfg);
+        for item in &plan.to_delete {
+            let node_cfg = cfg
+                .nodes
+                .iter()
+                .find(|n| n.name == item.node)
+                .ok_or_else(|| PvectlError::NotFound {
+                    target: format!("node '{}' in config", item.node),
+                })?;
+            let client = coord.client_for_node(node_cfg)?;
+            let upid_val = client
+                .delete_storage_content(&item.node, &item.storage, &item.volid)
+                .await?;
+            if let Some(upid) = upid_val.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                client
+                    .wait_for_task(&item.node, upid, cfg.timeout_secs)
+                    .await?;
+            }
+            pruned_items.push(TemplatePruneItem {
+                node: item.node.clone(),
+                storage: item.storage.clone(),
+                volid: item.volid.clone(),
+                size: item.size,
+                ctime: item.ctime,
+                status: "deleted".to_string(),
+            });
+        }
+    }
+
+    let summary = TemplatePruneSummary {
+        keep: args.keep,
+        match_pattern: args.match_pattern,
+        dry_run: args.dry_run,
+        kept: plan.kept.into_iter().map(|t| t.volid).collect(),
+        pruned: pruned_items,
+    };
+
+    let rows: Vec<Vec<String>> = summary
+        .pruned
+        .iter()
+        .map(|p| {
+            vec![
+                p.node.clone(),
+                p.storage.clone(),
+                p.volid.clone(),
+                p.size.map(format_bytes).unwrap_or_else(|| "-".to_string()),
+                style_workflow_status(&p.status, cfg.output),
+            ]
+        })
+        .collect();
+
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "STORAGE", "VOLID", "SIZE", "STATUS"],
+        rows,
+        &summary,
     )
 }
 
@@ -1435,5 +1856,172 @@ mod tests {
         assert!(cmds
             .iter()
             .any(|c| c == &["pct", "destroy", "999", "--purge"]));
+    }
+
+    #[test]
+    fn test_validate_upload_template_file() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let zst = dir.path().join("debian-13-custom_13.4-1_amd64.tar.zst");
+        std::fs::write(&zst, b"fake-zst").unwrap();
+        let (name, size) = validate_upload_template_file(&zst).unwrap();
+        assert_eq!(name, "debian-13-custom_13.4-1_amd64.tar.zst");
+        assert_eq!(size, 8);
+
+        let xz = dir.path().join("debian-13-rootfs.tar.xz");
+        std::fs::write(&xz, b"fake-xz").unwrap();
+        let (name, _) = validate_upload_template_file(&xz).unwrap();
+        assert_eq!(name, "debian-13-rootfs.tar.xz");
+
+        let gz = dir.path().join("alpine-3.20.tar.gz");
+        std::fs::write(&gz, b"fake-gz").unwrap();
+        assert!(validate_upload_template_file(&gz).is_ok());
+
+        let bad_ext = dir.path().join("notes.txt");
+        std::fs::write(&bad_ext, b"nope").unwrap();
+        assert!(validate_upload_template_file(&bad_ext).is_err());
+
+        let missing = dir.path().join("missing.tar.zst");
+        assert!(validate_upload_template_file(&missing).is_err());
+        assert!(validate_upload_template_file(dir.path()).is_err());
+    }
+
+    #[test]
+    fn test_plan_template_prune_retention_sorting() {
+        let make = |node: &str, storage: &str, volid: &str, ctime: Option<i64>| TemplateInfo {
+            node: node.to_string(),
+            storage: storage.to_string(),
+            volid: volid.to_string(),
+            format: Some("tzst".to_string()),
+            size: Some(100),
+            ctime,
+        };
+
+        let items = vec![
+            make(
+                "pve04",
+                "local",
+                "local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst",
+                Some(100),
+            ),
+            make(
+                "pve04",
+                "local",
+                "local:vztmpl/debian-13-standard_13.4-3_amd64.tar.zst",
+                Some(300),
+            ),
+            make(
+                "pve04",
+                "local",
+                "local:vztmpl/debian-13-standard_13.4-2_amd64.tar.zst",
+                Some(200),
+            ),
+            make(
+                "pve04",
+                "local",
+                "local:vztmpl/ubuntu-24.04-standard_24.04-1_amd64.tar.zst",
+                Some(50),
+            ),
+            make(
+                "pve03",
+                "local",
+                "local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst",
+                None,
+            ),
+            make(
+                "pve03",
+                "local",
+                "local:vztmpl/debian-13-standard_13.4-10_amd64.tar.zst",
+                None,
+            ),
+        ];
+
+        // Glob match scoped to debian-13-* with keep=1 across two nodes:
+        let plan = plan_template_prune(&items, 1, Some("debian-13-*")).unwrap();
+        let kept_refs: Vec<(&str, &str)> = plan
+            .kept
+            .iter()
+            .map(|t| (t.node.as_str(), t.volid.as_str()))
+            .collect();
+        assert_eq!(
+            kept_refs,
+            vec![
+                (
+                    "pve03",
+                    "local:vztmpl/debian-13-standard_13.4-10_amd64.tar.zst"
+                ),
+                (
+                    "pve04",
+                    "local:vztmpl/debian-13-standard_13.4-3_amd64.tar.zst"
+                ),
+            ]
+        );
+        let del_refs: Vec<(&str, &str)> = plan
+            .to_delete
+            .iter()
+            .map(|t| (t.node.as_str(), t.volid.as_str()))
+            .collect();
+        assert_eq!(
+            del_refs,
+            vec![
+                (
+                    "pve03",
+                    "local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst"
+                ),
+                (
+                    "pve04",
+                    "local:vztmpl/debian-13-standard_13.4-2_amd64.tar.zst"
+                ),
+                (
+                    "pve04",
+                    "local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst"
+                ),
+            ]
+        );
+
+        // keep=0 deletes all matching items, keep >= len deletes none
+        let plan_zero = plan_template_prune(&items, 0, Some("ubuntu")).unwrap();
+        assert!(plan_zero.kept.is_empty());
+        assert_eq!(plan_zero.to_delete.len(), 1);
+
+        let plan_all = plan_template_prune(&items, 10, None).unwrap();
+        assert_eq!(plan_all.kept.len(), items.len());
+        assert!(plan_all.to_delete.is_empty());
+    }
+
+    #[test]
+    fn test_template_refresh_result_json_fields() {
+        let res = TemplateRefreshResult {
+            node: "pve04".to_string(),
+            storage: "local".to_string(),
+            builder_vmid: "999".to_string(),
+            base: "local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst".to_string(),
+            base_volid: "local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst".to_string(),
+            dest: "debian-13-standard_13.4-1_amd64.tar.zst".to_string(),
+            dumpdir: "/var/lib/vz/template/cache".to_string(),
+            path: "/var/lib/vz/template/cache/debian-13-standard_13.4-1_amd64.tar.zst".to_string(),
+            volid: "local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst".to_string(),
+            compress: ExportCompress::Zstd,
+            status: "refreshed".to_string(),
+            skipped_reason: None,
+            active_vzdump: None,
+            pct_create: None,
+        };
+        let v = serde_json::to_value(&res).unwrap();
+        assert_eq!(v["node"], "pve04");
+        assert_eq!(v["storage"], "local");
+        assert_eq!(
+            v["volid"],
+            "local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst"
+        );
+        assert_eq!(
+            v["path"],
+            "/var/lib/vz/template/cache/debian-13-standard_13.4-1_amd64.tar.zst"
+        );
+        assert_eq!(
+            v["base_volid"],
+            "local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst"
+        );
+        assert_eq!(v["base"], v["base_volid"]);
     }
 }

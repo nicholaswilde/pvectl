@@ -7,10 +7,10 @@
 Settings merge in order from highest to lowest priority:
 
 1. **CLI flags** (`--output`, `--node`, `--concurrency`, `--timeout`, `--insecure`, `--config`)
-2. **Environment variables** (`PVECTL_OUTPUT`, `PVECTL_NODE`, `PVECTL_CONCURRENCY`, `PVECTL_TIMEOUT`, `PVECTL_INSECURE`, `PVECTL_CONFIG`)
+2. **Environment variables** (`PVECTL_OUTPUT`, `PVECTL_NODE`, `PVECTL_CONCURRENCY`, `PVECTL_TIMEOUT`, `PVECTL_INSECURE`, `PVECTL_CONFIG`, `PVECTL_SSH_CONTROL_MASTER`, `PVECTL_SSH_CONTROL_PERSIST`)
 3. **Project-local file** (`.pvectl.toml` in the current directory)
 4. **User global file** (`~/.config/pvectl/config.toml`)
-5. **Built-in defaults** (`output = "table"`, `concurrency = 8`, `timeout_secs = 30`, `insecure = false`, `logs_since = "1h"`)
+5. **Built-in defaults** (`output = "table"`, `concurrency = 8`, `timeout_secs = 30`, `insecure = false`, `logs_since = "1h"`, `ssh_control_master = true`, `ssh_control_persist = 60`)
 
 ## :page_facing_up: Example `.pvectl.toml`
 
@@ -21,6 +21,8 @@ concurrency = 8
 timeout_secs = 30
 insecure = true
 logs_since = "1h"
+# ssh_control_master = true
+# ssh_control_persist = 60
 
 [lxc_defaults]
 unprivileged = false
@@ -50,7 +52,34 @@ mac = "aa:bb:cc:dd:ee:ff"
 broadcast = "192.0.2.255"
 wol_relay = "pve04"
 insecure = true
+
+# Optional guest target aliases (<node>/<vmid> or <node>/<name>)
+# [aliases]
+# homepage = "pve04/110"
+# caddy = "pve04/caddy"
 ```
+
+## :label: Guest Target Aliases
+
+Map friendly target names to `<node>/<vmid>` or `<node>/<name>` in `[aliases]` to disambiguate duplicate hostnames across nodes without passing `-n` every time:
+
+```toml
+[aliases]
+homepage = "pve04/110"
+omv = "pve04/omv"
+```
+
+- **Supported commands**: `exec`, `push`, `pull`, `ip`, `ct`, `vm`, `snap`, and `resolve`.
+- **Node override precedence**: Explicit `-n <node>` / `--node <node>` (or `PVECTL_NODE`) overrides alias node resolution when targeting a different node.
+- **Validation**: `pvectl doctor` verifies `[aliases]` syntax (`<node>/<target>`) and warns when an alias references an unconfigured node.
+
+## :electric_plug: SSH Connection Multiplexing
+
+On Unix hosts, `pvectl` enables OpenSSH `ControlMaster=auto` socket reuse by default to avoid repeated SSH handshakes across bursty command batches:
+
+- `ssh_control_master` (`PVECTL_SSH_CONTROL_MASTER`, default `true`): Enable or disable SSH multiplexing.
+- `ssh_control_persist` (`PVECTL_SSH_CONTROL_PERSIST`, default `60`): Idle master socket lifetime in seconds (`0` disables persistence after exit).
+- **Socket path**: Stored in a per-user `0700` runtime/temp directory using OpenSSH `%C` connection hashing.
 
 ## :key: Node Authentication Options
 

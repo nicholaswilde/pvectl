@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use clap::ValueEnum;
@@ -25,10 +26,18 @@ pub struct ConfigFile {
     pub lxc_defaults: LxcDefaults,
     #[serde(default)]
     pub nodes: Vec<NodeConfig>,
+    #[serde(default)]
+    pub aliases: BTreeMap<String, String>,
 }
 
 /// Built-in default `--since` window for `pvectl logs` when omitted.
 pub const DEFAULT_LOGS_SINCE: &str = "1h";
+
+/// Built-in default SSH ControlMaster multiplexing toggle.
+pub const DEFAULT_SSH_CONTROL_MASTER: bool = true;
+
+/// Built-in default SSH ControlPersist lifetime in seconds.
+pub const DEFAULT_SSH_CONTROL_PERSIST_SECS: u64 = 60;
 
 /// Global defaults section (`[defaults]`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -38,6 +47,8 @@ pub struct DefaultsConfig {
     pub timeout_secs: Option<u64>,
     pub insecure: Option<bool>,
     pub logs_since: Option<String>,
+    pub ssh_control_master: Option<bool>,
+    pub ssh_control_persist: Option<u64>,
 }
 
 /// LXC creation defaults (`[lxc_defaults]`).
@@ -139,6 +150,8 @@ pub struct CliOverrides {
     pub concurrency: Option<usize>,
     pub timeout_secs: Option<u64>,
     pub insecure: bool,
+    pub ssh_control_master: Option<bool>,
+    pub ssh_control_persist: Option<u64>,
 }
 
 /// Fully resolved runtime configuration.
@@ -149,9 +162,12 @@ pub struct ResolvedConfig {
     pub timeout_secs: u64,
     pub insecure: bool,
     pub logs_since: String,
+    pub ssh_control_master: bool,
+    pub ssh_control_persist: u64,
     pub default_node: Option<String>,
     pub lxc_defaults: ResolvedLxcDefaults,
     pub nodes: Vec<NodeConfig>,
+    pub aliases: BTreeMap<String, String>,
     pub loaded_paths: Vec<PathBuf>,
 }
 
@@ -247,12 +263,48 @@ pub fn load_config(overrides: &CliOverrides) -> Result<ResolvedConfig> {
         (user_cfg, local_cfg)
     };
 
+    let mut effective_overrides = overrides.clone();
+    if effective_overrides.ssh_control_master.is_none() {
+        if let Ok(raw) = std::env::var("PVECTL_SSH_CONTROL_MASTER") {
+            if !raw.trim().is_empty() {
+                effective_overrides.ssh_control_master =
+                    Some(parse_env_bool("PVECTL_SSH_CONTROL_MASTER", &raw)?);
+            }
+        }
+    }
+    if effective_overrides.ssh_control_persist.is_none() {
+        if let Ok(raw) = std::env::var("PVECTL_SSH_CONTROL_PERSIST") {
+            if !raw.trim().is_empty() {
+                effective_overrides.ssh_control_persist =
+                    Some(parse_env_u64("PVECTL_SSH_CONTROL_PERSIST", &raw)?);
+            }
+        }
+    }
+
     resolve_config_layers(
         user_cfg.as_ref(),
         local_cfg.as_ref(),
-        overrides,
+        &effective_overrides,
         loaded_paths,
     )
+}
+
+/// Parse a boolean environment variable (`1/true/yes/on` vs `0/false/no/off`).
+pub fn parse_env_bool(name: &str, raw: &str) -> Result<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Ok(true),
+        "0" | "false" | "no" | "off" => Ok(false),
+        _ => Err(PvectlError::Config(format!(
+            "invalid boolean value '{raw}' for {name}"
+        ))),
+    }
+}
+
+/// Parse a non-negative integer environment variable.
+pub fn parse_env_u64(name: &str, raw: &str) -> Result<u64> {
+    raw.trim()
+        .parse::<u64>()
+        .map_err(|_| PvectlError::Config(format!("invalid integer value '{raw}' for {name}")))
 }
 
 fn parse_config_file(path: &Path) -> Result<ConfigFile> {
@@ -274,8 +326,11 @@ pub fn resolve_config_layers(
     let mut timeout_secs = 30u64;
     let mut insecure = false;
     let mut logs_since = DEFAULT_LOGS_SINCE.to_string();
+    let mut ssh_control_master = DEFAULT_SSH_CONTROL_MASTER;
+    let mut ssh_control_persist = DEFAULT_SSH_CONTROL_PERSIST_SECS;
     let mut lxc = ResolvedLxcDefaults::default();
     let mut nodes: Vec<NodeConfig> = Vec::new();
+    let mut aliases: BTreeMap<String, String> = BTreeMap::new();
 
     for layer in [user_cfg, local_cfg].into_iter().flatten() {
         if let Some(o) = layer.defaults.output {
@@ -293,6 +348,12 @@ pub fn resolve_config_layers(
         if let Some(ref s) = layer.defaults.logs_since {
             logs_since = s.clone();
         }
+        if let Some(cm) = layer.defaults.ssh_control_master {
+            ssh_control_master = cm;
+        }
+        if let Some(cp) = layer.defaults.ssh_control_persist {
+            ssh_control_persist = cp;
+        }
         merge_lxc_defaults(&mut lxc, &layer.lxc_defaults);
         for node in &layer.nodes {
             if let Some(existing) = nodes.iter_mut().find(|n| n.name == node.name) {
@@ -300,6 +361,9 @@ pub fn resolve_config_layers(
             } else {
                 nodes.push(node.clone());
             }
+        }
+        for (k, v) in &layer.aliases {
+            aliases.insert(k.clone(), v.clone());
         }
     }
 
@@ -315,6 +379,12 @@ pub fn resolve_config_layers(
     if overrides.insecure {
         insecure = true;
     }
+    if let Some(cm) = overrides.ssh_control_master {
+        ssh_control_master = cm;
+    }
+    if let Some(cp) = overrides.ssh_control_persist {
+        ssh_control_persist = cp;
+    }
 
     if concurrency == 0 {
         return Err(PvectlError::Config(
@@ -328,9 +398,12 @@ pub fn resolve_config_layers(
         timeout_secs,
         insecure,
         logs_since,
+        ssh_control_master,
+        ssh_control_persist,
         default_node: overrides.node.clone(),
         lxc_defaults: lxc,
         nodes,
+        aliases,
         loaded_paths,
     })
 }
@@ -377,6 +450,69 @@ fn merge_lxc_defaults(target: &mut ResolvedLxcDefaults, layer: &LxcDefaults) {
     }
     if let Some(ref v) = layer.ssh_public_keys {
         target.ssh_public_keys = Some(v.clone());
+    }
+}
+
+/// Validate a guest alias key name (non-empty, no `/` or whitespace).
+pub fn validate_alias_name(alias: &str) -> Result<()> {
+    let trimmed = alias.trim();
+    if trimmed.is_empty() || trimmed != alias {
+        return Err(PvectlError::Config(format!(
+            "invalid alias name '{alias}': must be non-empty without leading/trailing whitespace"
+        )));
+    }
+    if alias.contains('/') || alias.chars().any(char::is_whitespace) {
+        return Err(PvectlError::Config(format!(
+            "invalid alias name '{alias}': cannot contain '/' or whitespace"
+        )));
+    }
+    Ok(())
+}
+
+/// Parse an alias value (`"<node>/<vmid>"` or `"<node>/<name>"`) into `(node, target)`.
+pub fn parse_alias_target<'a>(alias: &str, raw: &'a str) -> Result<(&'a str, &'a str)> {
+    let trimmed = raw.trim();
+    let Some((node, target)) = trimmed.split_once('/') else {
+        return Err(PvectlError::Config(format!(
+            "invalid alias '{alias}': expected '<node>/<target>', got '{raw}'"
+        )));
+    };
+    if node.is_empty()
+        || target.is_empty()
+        || target.contains('/')
+        || node.chars().any(char::is_whitespace)
+        || target.chars().any(char::is_whitespace)
+    {
+        return Err(PvectlError::Config(format!(
+            "invalid alias '{alias}': expected '<node>/<target>', got '{raw}'"
+        )));
+    }
+    Ok((node, target))
+}
+
+/// Resolve an optional guest alias against `[aliases]`.
+///
+/// Explicit `-n <node>` overrides the alias node: if `explicit_node` names a different node
+/// than the alias, the alias is bypassed so `target` is searched on `explicit_node`.
+pub fn resolve_alias<'a>(
+    aliases: &'a BTreeMap<String, String>,
+    target: &'a str,
+    explicit_node: Option<&'a str>,
+) -> Result<(Option<&'a str>, &'a str)> {
+    let trimmed = target.trim();
+    let matched = aliases.get_key_value(trimmed).or_else(|| {
+        aliases
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(trimmed))
+    });
+    let Some((alias_name, raw)) = matched else {
+        return Ok((explicit_node, target));
+    };
+    let (alias_node, alias_target) = parse_alias_target(alias_name, raw)?;
+    match explicit_node {
+        None => Ok((Some(alias_node), alias_target)),
+        Some(node) if node == alias_node => Ok((Some(node), alias_target)),
+        Some(node) => Ok((Some(node), target)),
     }
 }
 
@@ -498,12 +634,14 @@ mod tests {
                 timeout_secs: Some(15),
                 insecure: Some(false),
                 logs_since: Some("24h".to_string()),
+                ..Default::default()
             },
             lxc_defaults: LxcDefaults {
                 bridge: Some("vmbr1".to_string()),
                 ..Default::default()
             },
             nodes: vec![sample_node("pve01", "https://10.0.0.1:8006")],
+            ..Default::default()
         };
 
         let local_cfg = ConfigFile {
@@ -513,6 +651,7 @@ mod tests {
                 timeout_secs: None,
                 insecure: Some(true),
                 logs_since: Some("6h".to_string()),
+                ..Default::default()
             },
             lxc_defaults: LxcDefaults {
                 bridge: Some("vmbr0".to_string()),
@@ -520,6 +659,7 @@ mod tests {
                 ..Default::default()
             },
             nodes: vec![sample_node("pve04", "https://192.0.2.10:8006")],
+            ..Default::default()
         };
 
         let cli = CliOverrides {
@@ -529,6 +669,7 @@ mod tests {
             concurrency: None,
             timeout_secs: Some(45),
             insecure: false,
+            ..Default::default()
         };
 
         let resolved =
@@ -650,5 +791,201 @@ mod tests {
             resolved.lxc_defaults.ssh_public_keys.as_deref(),
             Some("/home/user/.ssh/id_ed25519.pub")
         );
+    }
+
+    #[test]
+    fn test_validate_and_parse_aliases() {
+        assert!(validate_alias_name("homepage").is_ok());
+        assert!(validate_alias_name("my-app_01").is_ok());
+        for bad_name in ["", "   ", " home", "a/b", "my app"] {
+            assert!(
+                validate_alias_name(bad_name).is_err(),
+                "expected alias name error for '{bad_name}'"
+            );
+        }
+
+        assert_eq!(
+            parse_alias_target("homepage", "pve04/110").unwrap(),
+            ("pve04", "110")
+        );
+        assert_eq!(
+            parse_alias_target("caddy", "  pve03/caddy  ").unwrap(),
+            ("pve03", "caddy")
+        );
+        for bad_target in [
+            "",
+            "110",
+            "/110",
+            "pve04/",
+            "pve04/a/b",
+            "pve 04/110",
+            "pve04/my ct",
+        ] {
+            assert!(
+                parse_alias_target("homepage", bad_target).is_err(),
+                "expected alias target error for '{bad_target}'"
+            );
+        }
+    }
+
+    #[test]
+    fn test_resolve_alias_precedence_and_override() {
+        let mut aliases = BTreeMap::new();
+        aliases.insert("homepage".to_string(), "pve04/110".to_string());
+        aliases.insert("Caddy".to_string(), "pve03/caddy".to_string());
+        aliases.insert("broken".to_string(), "invalid_no_slash".to_string());
+
+        // Non-alias passthrough
+        assert_eq!(
+            resolve_alias(&aliases, "jellyfin", None).unwrap(),
+            (None, "jellyfin")
+        );
+        assert_eq!(
+            resolve_alias(&aliases, "jellyfin", Some("pve03")).unwrap(),
+            (Some("pve03"), "jellyfin")
+        );
+
+        // Alias without explicit -n expands to aliased node and target
+        assert_eq!(
+            resolve_alias(&aliases, "homepage", None).unwrap(),
+            (Some("pve04"), "110")
+        );
+        // Case-insensitive alias lookup
+        assert_eq!(
+            resolve_alias(&aliases, "caddy", None).unwrap(),
+            (Some("pve03"), "caddy")
+        );
+
+        // Explicit -n matching alias node keeps aliased target
+        assert_eq!(
+            resolve_alias(&aliases, "homepage", Some("pve04")).unwrap(),
+            (Some("pve04"), "110")
+        );
+
+        // Explicit -n on another node overrides alias so target is searched on that node
+        assert_eq!(
+            resolve_alias(&aliases, "homepage", Some("pve03")).unwrap(),
+            (Some("pve03"), "homepage")
+        );
+
+        // Malformed alias fails cleanly
+        assert!(matches!(
+            resolve_alias(&aliases, "broken", None).unwrap_err(),
+            PvectlError::Config(_)
+        ));
+    }
+
+    #[test]
+    fn test_layered_aliases_and_ssh_multiplexing_precedence() {
+        let user_cfg = ConfigFile {
+            defaults: DefaultsConfig {
+                ssh_control_master: Some(false),
+                ssh_control_persist: Some(15),
+                ..Default::default()
+            },
+            aliases: BTreeMap::from([
+                ("homepage".to_string(), "pve03/117".to_string()),
+                ("dns".to_string(), "pve03/102".to_string()),
+            ]),
+            ..Default::default()
+        };
+        let local_cfg = ConfigFile {
+            defaults: DefaultsConfig {
+                ssh_control_master: Some(true),
+                ssh_control_persist: Some(120),
+                ..Default::default()
+            },
+            aliases: BTreeMap::from([
+                ("homepage".to_string(), "pve04/110".to_string()),
+                ("omv".to_string(), "pve04/omv".to_string()),
+            ]),
+            ..Default::default()
+        };
+
+        let resolved = resolve_config_layers(
+            Some(&user_cfg),
+            Some(&local_cfg),
+            &CliOverrides::default(),
+            vec![],
+        )
+        .unwrap();
+        assert!(resolved.ssh_control_master);
+        assert_eq!(resolved.ssh_control_persist, 120);
+        assert_eq!(
+            resolved.aliases.get("homepage").map(String::as_str),
+            Some("pve04/110")
+        );
+        assert_eq!(
+            resolved.aliases.get("dns").map(String::as_str),
+            Some("pve03/102")
+        );
+        assert_eq!(
+            resolved.aliases.get("omv").map(String::as_str),
+            Some("pve04/omv")
+        );
+
+        let overridden = resolve_config_layers(
+            Some(&user_cfg),
+            Some(&local_cfg),
+            &CliOverrides {
+                ssh_control_master: Some(false),
+                ssh_control_persist: Some(0),
+                ..Default::default()
+            },
+            vec![],
+        )
+        .unwrap();
+        assert!(!overridden.ssh_control_master);
+        assert_eq!(overridden.ssh_control_persist, 0);
+
+        let bare = resolve_config_layers(None, None, &CliOverrides::default(), vec![]).unwrap();
+        assert_eq!(bare.ssh_control_master, DEFAULT_SSH_CONTROL_MASTER);
+        assert_eq!(bare.ssh_control_persist, DEFAULT_SSH_CONTROL_PERSIST_SECS);
+    }
+
+    #[test]
+    fn test_parse_env_bool_and_u64() {
+        for truthy in ["1", "true", "TRUE", "yes", "on"] {
+            assert!(parse_env_bool("PVECTL_SSH_CONTROL_MASTER", truthy).unwrap());
+        }
+        for falsy in ["0", "false", "FALSE", "no", "off"] {
+            assert!(!parse_env_bool("PVECTL_SSH_CONTROL_MASTER", falsy).unwrap());
+        }
+        assert!(parse_env_bool("PVECTL_SSH_CONTROL_MASTER", "maybe").is_err());
+
+        assert_eq!(
+            parse_env_u64("PVECTL_SSH_CONTROL_PERSIST", " 90 ").unwrap(),
+            90
+        );
+        assert!(parse_env_u64("PVECTL_SSH_CONTROL_PERSIST", "-1").is_err());
+        assert!(parse_env_u64("PVECTL_SSH_CONTROL_PERSIST", "abc").is_err());
+    }
+
+    #[test]
+    fn test_parse_toml_with_aliases_and_ssh_defaults() {
+        let toml_src = r#"
+[defaults]
+ssh_control_master = false
+ssh_control_persist = 30
+
+[aliases]
+homepage = "pve04/110"
+omv = "pve04/omv"
+"#;
+        let parsed: ConfigFile = toml::from_str(toml_src).unwrap();
+        assert_eq!(parsed.defaults.ssh_control_master, Some(false));
+        assert_eq!(parsed.defaults.ssh_control_persist, Some(30));
+        assert_eq!(
+            parsed.aliases.get("homepage").map(String::as_str),
+            Some("pve04/110")
+        );
+        assert_eq!(
+            parsed.aliases.get("omv").map(String::as_str),
+            Some("pve04/omv")
+        );
+
+        let example = include_str!("../assets/config.example.toml");
+        let parsed_example: ConfigFile = toml::from_str(example).expect("example config parses");
+        assert_eq!(parsed_example.nodes.len(), 2);
     }
 }

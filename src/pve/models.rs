@@ -230,7 +230,7 @@ impl StorageEntry {
 }
 
 /// LXC OS template entry returned by `/nodes/{node}/storage/{storage}/content?content=vztmpl`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TemplateInfo {
     #[serde(default)]
     pub node: String,
@@ -241,6 +241,8 @@ pub struct TemplateInfo {
     pub format: Option<String>,
     #[serde(default)]
     pub size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ctime: Option<i64>,
 }
 
 /// Response from `POST /nodes/{node}/qemu/{vmid}/agent/exec`.
@@ -255,6 +257,8 @@ pub struct AgentExecStatus {
     pub exited: i32,
     #[serde(default)]
     pub exitcode: Option<i32>,
+    #[serde(default)]
+    pub signal: Option<i32>,
     #[serde(rename = "out-data", default)]
     pub out_data: Option<String>,
     #[serde(rename = "err-data", default)]

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use pvectl::error::PvectlError;
-use pvectl::pve::client::{CloneOptions, ProxmoxClient};
+use pvectl::pve::client::{CloneOptions, ProxmoxClient, RestoreLxcOptions, VzdumpOptions};
 use pvectl::pve::models::GuestKind;
 use serde_json::json;
 use wiremock::matchers::{body_json, header, method, path, query_param, query_param_is_missing};
@@ -946,4 +946,127 @@ async fn test_get_usb_devices() {
     assert_eq!(devices[1].usb_id(), "1d6b:0002");
     assert_eq!(devices[1].speed.as_deref(), Some("480"));
     assert_eq!(devices[1].serial, None);
+}
+
+#[tokio::test]
+async fn test_upload_delete_backup_and_restore_endpoints() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/storage/local/upload"))
+        .and(wiremock::matchers::body_string_contains("vztmpl"))
+        .and(wiremock::matchers::body_string_contains(
+            "custom-trixie.tar.zst",
+        ))
+        .and(wiremock::matchers::body_string_contains("payload-bytes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "UPID:pve04:00001234:000ABCDE:67521099:imgcopy::root@pam:"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("DELETE"))
+        .and(path(
+            "/api2/json/nodes/pve04/storage/local/content/local:vztmpl%2Fold.tar.zst",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "UPID:pve04:00001235:000ABCDF:6752109A:imgdel::root@pam:"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/vzdump"))
+        .and(body_json(json!({
+            "vmid": 101,
+            "compress": "zstd",
+            "mode": "snapshot",
+            "storage": "nas-backup"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "UPID:pve04:00001236:000ABCE0:6752109B:vzdump:101:root@pam:"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .and(body_json(json!({
+            "vmid": 101,
+            "ostemplate": "local:backup/vzdump-lxc-101.tar.zst",
+            "restore": 1,
+            "storage": "local-lvm",
+            "unprivileged": 0,
+            "force": 1
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "UPID:pve04:00001237:000ABCE1:6752109C:vzrestore:101:root@pam:"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let tpl_path = dir.path().join("custom-trixie.tar.zst");
+    fs::write(&tpl_path, b"payload-bytes").unwrap();
+
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    let up = client
+        .upload_template("pve04", "local", &tpl_path, "custom-trixie.tar.zst", 30)
+        .await
+        .unwrap();
+    assert_eq!(
+        up.as_str(),
+        Some("UPID:pve04:00001234:000ABCDE:67521099:imgcopy::root@pam:")
+    );
+
+    let del = client
+        .delete_storage_content("pve04", "local", "local:vztmpl/old.tar.zst")
+        .await
+        .unwrap();
+    assert_eq!(
+        del.as_str(),
+        Some("UPID:pve04:00001235:000ABCDF:6752109A:imgdel::root@pam:")
+    );
+
+    let bkp = client
+        .backup_guest(
+            "pve04",
+            &VzdumpOptions {
+                vmid: 101,
+                storage: Some("nas-backup"),
+                compress: "zstd",
+                mode: "snapshot",
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        bkp.as_str(),
+        Some("UPID:pve04:00001236:000ABCE0:6752109B:vzdump:101:root@pam:")
+    );
+
+    let rst = client
+        .restore_lxc(
+            "pve04",
+            &RestoreLxcOptions {
+                vmid: 101,
+                archive: "local:backup/vzdump-lxc-101.tar.zst",
+                storage: Some("local-lvm"),
+                unprivileged: Some(false),
+                force: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        rst.as_str(),
+        Some("UPID:pve04:00001237:000ABCE1:6752109C:vzrestore:101:root@pam:")
+    );
 }

@@ -2,17 +2,66 @@ use std::io::Write;
 
 use serde::Serialize;
 
-use crate::config::{resolve_node_token, OutputFormat, ResolvedConfig};
+use crate::config::{
+    parse_alias_target, resolve_node_token, validate_alias_name, OutputFormat, ResolvedConfig,
+};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
 use crate::pve::MultiNodeCoordinator;
 use crate::ssh::check_ssh;
 
-#[derive(Debug, Serialize)]
-struct DoctorCheck {
-    component: String,
-    status: String,
-    detail: String,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct DoctorCheck {
+    pub component: String,
+    pub status: String,
+    pub detail: String,
+}
+
+/// Validate `[aliases]` syntax and referenced node names for `pvectl doctor`.
+pub(crate) fn validate_config_aliases(cfg: &ResolvedConfig) -> (Vec<DoctorCheck>, bool) {
+    let mut checks = Vec::new();
+    let mut all_ok = true;
+
+    for (name, raw_value) in &cfg.aliases {
+        if let Err(e) = validate_alias_name(name) {
+            all_ok = false;
+            checks.push(DoctorCheck {
+                component: format!("alias:{name}"),
+                status: "err".to_string(),
+                detail: e.to_string(),
+            });
+            continue;
+        }
+        match parse_alias_target(name, raw_value) {
+            Ok((alias_node, alias_target)) => {
+                if !cfg.nodes.is_empty() && !cfg.nodes.iter().any(|n| n.name == alias_node) {
+                    checks.push(DoctorCheck {
+                        component: format!("alias:{name}"),
+                        status: "warn".to_string(),
+                        detail: format!(
+                            "{alias_node}/{alias_target} (unknown node '{alias_node}')"
+                        ),
+                    });
+                } else {
+                    checks.push(DoctorCheck {
+                        component: format!("alias:{name}"),
+                        status: "ok".to_string(),
+                        detail: format!("{alias_node}/{alias_target}"),
+                    });
+                }
+            }
+            Err(e) => {
+                all_ok = false;
+                checks.push(DoctorCheck {
+                    component: format!("alias:{name}"),
+                    status: "err".to_string(),
+                    detail: e.to_string(),
+                });
+            }
+        }
+    }
+
+    (checks, all_ok)
 }
 
 pub async fn run(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
@@ -33,6 +82,12 @@ pub async fn run(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
         status: if cfg.nodes.is_empty() { "warn" } else { "ok" }.to_string(),
         detail: config_detail,
     });
+
+    let (alias_checks, aliases_ok) = validate_config_aliases(cfg);
+    if !aliases_ok {
+        all_ok = false;
+    }
+    checks.extend(alias_checks);
 
     let ssh_present = tokio::process::Command::new("ssh")
         .arg("-V")
@@ -143,4 +198,68 @@ pub async fn run(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+    use crate::config::{
+        NodeConfig, ResolvedLxcDefaults, DEFAULT_LOGS_SINCE, DEFAULT_SSH_CONTROL_MASTER,
+        DEFAULT_SSH_CONTROL_PERSIST_SECS,
+    };
+
+    fn cfg_with_aliases(aliases: BTreeMap<String, String>) -> ResolvedConfig {
+        ResolvedConfig {
+            output: OutputFormat::Json,
+            concurrency: 4,
+            timeout_secs: 10,
+            insecure: true,
+            logs_since: DEFAULT_LOGS_SINCE.to_string(),
+            ssh_control_master: DEFAULT_SSH_CONTROL_MASTER,
+            ssh_control_persist: DEFAULT_SSH_CONTROL_PERSIST_SECS,
+            default_node: None,
+            lxc_defaults: ResolvedLxcDefaults::default(),
+            nodes: vec![NodeConfig {
+                name: "pve04".to_string(),
+                api_url: "https://192.0.2.10:8006".to_string(),
+                ssh_host: Some("pve04".to_string()),
+                token_env: Some("PVE04_API_TOKEN".to_string()),
+                keyring_user: None,
+                mac: None,
+                broadcast: None,
+                wol_relay: None,
+                insecure: Some(true),
+            }],
+            aliases,
+            loaded_paths: vec![],
+        }
+    }
+
+    #[test]
+    fn test_validate_config_aliases_ok_warn_err() {
+        let ok_cfg = cfg_with_aliases(BTreeMap::from([
+            ("homepage".to_string(), "pve04/110".to_string()),
+            ("ghost".to_string(), "pve99/200".to_string()),
+        ]));
+        let (checks, all_ok) = validate_config_aliases(&ok_cfg);
+        assert!(all_ok);
+        assert_eq!(checks.len(), 2);
+        assert_eq!(checks[0].component, "alias:ghost");
+        assert_eq!(checks[0].status, "warn");
+        assert!(checks[0].detail.contains("unknown node 'pve99'"));
+        assert_eq!(checks[1].component, "alias:homepage");
+        assert_eq!(checks[1].status, "ok");
+        assert_eq!(checks[1].detail, "pve04/110");
+
+        let bad_cfg = cfg_with_aliases(BTreeMap::from([
+            ("bad_val".to_string(), "missing-slash".to_string()),
+            ("bad/key".to_string(), "pve04/110".to_string()),
+        ]));
+        let (bad_checks, bad_ok) = validate_config_aliases(&bad_cfg);
+        assert!(!bad_ok);
+        assert_eq!(bad_checks.len(), 2);
+        assert!(bad_checks.iter().all(|c| c.status == "err"));
+    }
 }
