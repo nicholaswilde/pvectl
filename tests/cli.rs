@@ -3614,6 +3614,7 @@ async fn cli_resolve_command() {
         .code(1);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn cli_mock_ssh_exec_cwd_env_script_and_stream_timeout() {
     if !can_execute_binary() {
