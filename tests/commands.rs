@@ -3563,10 +3563,8 @@ async fn test_run_guest_config_set_and_node_exec_validation() {
                 Commands::Node(NodeArgs {
                     command: NodeCommands::Exec(NodeExecArgs {
                         node: Some("missing-node".into()),
-                        all: false,
-                        stream: false,
-                        stdin: false,
                         cmd: vec!["lsusb".into()],
+                        ..Default::default()
                     }),
                 }),
                 cfg_path.clone(),
@@ -3587,10 +3585,9 @@ async fn test_run_guest_config_set_and_node_exec_validation() {
                 Commands::Node(NodeArgs {
                     command: NodeCommands::Exec(NodeExecArgs {
                         node: Some("pve04".into()),
-                        all: false,
                         stream: true,
-                        stdin: false,
                         cmd: vec!["lsusb".into()],
+                        ..Default::default()
                     }),
                 }),
                 cfg_path,
@@ -5091,34 +5088,59 @@ insecure = true
     .unwrap();
 
     // 1. node exec validation errors
+    let nul_script = dir.path().join("nul.sh");
+    fs::write(&nul_script, b"echo hi\0echo bye\n").unwrap();
+    let missing_script = dir.path().join("does-not-exist.sh");
     for args in [
         NodeExecArgs {
-            node: None,
-            all: false,
-            stream: false,
-            stdin: false,
             cmd: vec!["uname".into()],
+            ..Default::default()
         },
         NodeExecArgs {
             node: Some("pve01".into()),
             all: true,
-            stream: false,
-            stdin: false,
             cmd: vec!["uname".into()],
+            ..Default::default()
         },
         NodeExecArgs {
-            node: None,
             all: true,
             stream: true,
-            stdin: false,
             cmd: vec!["uname".into()],
+            ..Default::default()
         },
         NodeExecArgs {
-            node: None,
             all: true,
-            stream: false,
             stdin: true,
             cmd: vec!["uname".into()],
+            ..Default::default()
+        },
+        NodeExecArgs {
+            node: Some("pve01".into()),
+            env: vec!["NOEQ".into()],
+            cmd: vec!["uname".into()],
+            ..Default::default()
+        },
+        NodeExecArgs {
+            node: Some("pve01".into()),
+            env: vec!["1BAD=x".into()],
+            cmd: vec!["uname".into()],
+            ..Default::default()
+        },
+        NodeExecArgs {
+            node: Some("pve01".into()),
+            cwd: Some(String::new()),
+            cmd: vec!["uname".into()],
+            ..Default::default()
+        },
+        NodeExecArgs {
+            node: Some("pve01".into()),
+            script: Some(missing_script),
+            ..Default::default()
+        },
+        NodeExecArgs {
+            node: Some("pve01".into()),
+            script: Some(nul_script),
+            ..Default::default()
         },
     ] {
         let mut out = Vec::new();
@@ -5144,11 +5166,9 @@ insecure = true
         sample_cli(
             Commands::Node(NodeArgs {
                 command: NodeCommands::Exec(NodeExecArgs {
-                    node: None,
                     all: true,
-                    stream: false,
-                    stdin: false,
                     cmd: vec!["uname".into()],
+                    ..Default::default()
                 }),
             }),
             cfg_path.clone(),
@@ -6069,6 +6089,177 @@ insecure = true
         .unwrap()
         .starts_with("/var/lib/vz/template/cache/"));
     assert_eq!(refresh_dry["base_volid"], refresh_dry["base"]);
+}
+
+#[tokio::test]
+async fn test_templates_refresh_all_and_prune_keep_dry_run() {
+    let dir = tempdir().unwrap();
+    let env_name = "PVECTL_TEST_TPL_REFRESH_WAVE2";
+    std::env::set_var(env_name, "root@pam!pvectl=secret");
+
+    let srv_a = MockServer::start().await;
+    let srv_b = MockServer::start().await;
+
+    for (srv, node, arch) in [(&srv_a, "pve04", "amd64"), (&srv_b, "pve03", "arm64")] {
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/nextid"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": 990 })))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/api2/json/nodes/{node}/tasks")))
+            .and(query_param("source", "active"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/api2/json/nodes/{node}/storage")))
+            .respond_with(ResponseTemplate::new(200).set_body_string(fixture("storages.json")))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/api2/json/nodes/{node}/storage/local/content")))
+            .and(query_param("content", "vztmpl"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [
+                    {
+                        "volid": format!("local:vztmpl/debian-13-standard_13.4-1_{arch}.tar.zst"),
+                        "format": "tzst",
+                        "size": 1000,
+                        "ctime": 100
+                    },
+                    {
+                        "volid": format!("local:vztmpl/debian-13-standard_13.4-2_{arch}.tar.zst"),
+                        "format": "tzst",
+                        "size": 2000,
+                        "ctime": 200
+                    },
+                    {
+                        "volid": format!("local:vztmpl/ubuntu-24.04-standard_24.04-1_{arch}.tar.zst"),
+                        "format": "tzst",
+                        "size": 2500,
+                        "ctime": 50
+                    }
+                ]
+            })))
+            .mount(srv)
+            .await;
+    }
+
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "json"
+concurrency = 2
+timeout_secs = 10
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+
+[[nodes]]
+name = "pve03"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+"#,
+            srv_a.uri(),
+            srv_b.uri()
+        ),
+    )
+    .unwrap();
+
+    // 1. --all with explicit -n pve04 rejects with InvalidInput
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: Some(TemplatesCommands::Refresh(TemplatesRefreshArgs {
+                    all: true,
+                    dry_run: true,
+                    ..Default::default()
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)), "got {err:?}");
+
+    // 2. --prune-keep 0 rejects with InvalidInput
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: Some(TemplatesCommands::Refresh(TemplatesRefreshArgs {
+                    prune_keep: Some(0),
+                    dry_run: true,
+                    ..Default::default()
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)), "got {err:?}");
+
+    // 3. --all --dry-run --prune-keep 2 emits sorted JSON array and marks oldest matching as dry-run while sparing ubuntu
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: Some(TemplatesCommands::Refresh(TemplatesRefreshArgs {
+                    all: true,
+                    prune_keep: Some(2),
+                    dry_run: true,
+                    ..Default::default()
+                })),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let plans: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let arr = plans.as_array().unwrap();
+    assert_eq!(arr.len(), 2);
+    assert_eq!(arr[0]["node"], "pve03");
+    assert_eq!(arr[1]["node"], "pve04");
+    for (item, expected_del) in [
+        (
+            &arr[0],
+            "local:vztmpl/debian-13-standard_13.4-1_arm64.tar.zst",
+        ),
+        (
+            &arr[1],
+            "local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst",
+        ),
+    ] {
+        assert_eq!(item["status"], "dry-run");
+        let pruned = item["pruned"].as_array().unwrap();
+        assert_eq!(pruned.len(), 1);
+        assert_eq!(pruned[0]["volid"], expected_del);
+        assert_eq!(pruned[0]["status"], "dry-run");
+    }
 }
 
 #[tokio::test]

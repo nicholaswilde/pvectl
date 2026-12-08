@@ -3466,12 +3466,24 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__node__subcmd__exec)
-            opts="-C -n -o -t -k -h --all --stream --stdin --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --all --cwd --env --script --stream --stdin --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --cwd)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --env)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --script)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --config)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -4640,7 +4652,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__templates__subcmd__refresh)
-            opts="-C -n -o -t -k -h --base --dest --vmid --storage --template-storage --dumpdir --bridge --compress --force --dry-run --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --base --dest --vmid --storage --template-storage --dumpdir --bridge --compress --all --prune-keep --force --dry-run --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4676,6 +4688,10 @@ _pvectl() {
                     ;;
                 --compress)
                     COMPREPLY=($(compgen -W "zstd gzip lzo none" -- "${cur}"))
+                    return 0
+                    ;;
+                --prune-keep)
+                    COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
                 --config)

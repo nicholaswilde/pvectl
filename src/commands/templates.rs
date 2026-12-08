@@ -65,6 +65,8 @@ pub struct TemplateRefreshResult {
     pub active_vzdump: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pct_create: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pruned: Option<Vec<TemplatePruneItem>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -690,23 +692,82 @@ fn write_export_result(
     )
 }
 
+/// Derive a prune pattern matching the refreshed template family (e.g. `debian-13-standard_`).
+pub fn derive_refresh_prune_pattern(base_raw: &str, base_volid: &str) -> String {
+    let trimmed = base_raw.trim();
+    if !trimmed.is_empty() && !ct::is_explicit_template_ref(trimmed) {
+        return trimmed.to_string();
+    }
+    let filename = template_filename(if !base_volid.is_empty() {
+        base_volid
+    } else {
+        trimmed
+    });
+    if let Some((prefix, _)) = filename.split_once('_') {
+        if !prefix.is_empty() {
+            return format!("{prefix}_");
+        }
+    }
+    for ext in UPLOAD_ARCHIVE_EXTS {
+        if let Some(stem) = filename.strip_suffix(ext) {
+            if !stem.is_empty() {
+                return stem.to_string();
+            }
+        }
+    }
+    filename.to_string()
+}
+
+async fn delete_template_item(
+    client: &ProxmoxClient,
+    item: &TemplateInfo,
+    timeout_secs: u64,
+) -> Result<TemplatePruneItem> {
+    let upid_val = client
+        .delete_storage_content(&item.node, &item.storage, &item.volid)
+        .await?;
+    if let Some(upid) = upid_val.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        client.wait_for_task(&item.node, upid, timeout_secs).await?;
+    }
+    Ok(TemplatePruneItem {
+        node: item.node.clone(),
+        storage: item.storage.clone(),
+        volid: item.volid.clone(),
+        size: item.size,
+        ctime: item.ctime,
+        status: "deleted".to_string(),
+    })
+}
+
 async fn run_refresh(
     args: TemplatesRefreshArgs,
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let target_node = cfg.default_node.as_deref().ok_or_else(|| {
-        PvectlError::InvalidInput("templates refresh requires --node <NODE>".to_string())
-    })?;
+    if args.prune_keep == Some(0) {
+        return Err(PvectlError::InvalidInput(
+            "--prune-keep must be at least 1".to_string(),
+        ));
+    }
 
-    let node_cfg = cfg
-        .nodes
-        .iter()
-        .find(|n| n.name == target_node)
-        .cloned()
-        .ok_or_else(|| PvectlError::NotFound {
-            target: format!("node '{target_node}' in config"),
+    let targets: Vec<NodeConfig> = if args.all {
+        if cfg.default_node.is_some() {
+            return Err(PvectlError::InvalidInput(
+                "cannot specify both --node and --all".to_string(),
+            ));
+        }
+        select_nodes(cfg, None)?.into_iter().cloned().collect()
+    } else {
+        let target_node = cfg.default_node.as_deref().ok_or_else(|| {
+            PvectlError::InvalidInput(
+                "templates refresh requires --node <NODE> or --all".to_string(),
+            )
         })?;
+        select_nodes(cfg, Some(target_node))?
+            .into_iter()
+            .cloned()
+            .collect()
+    };
 
     let dumpdir = validate_dumpdir(&args.dumpdir)?;
     let dest_override = args
@@ -730,41 +791,188 @@ async fn run_refresh(
         .unwrap_or(&cfg.lxc_defaults.template_match)
         .to_string();
 
+    let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
+
     if args.dry_run {
-        return run_refresh_dry_run(
-            &args,
-            cfg,
-            &node_cfg,
-            target_node,
-            &dumpdir,
-            dest_override.as_deref(),
-            &storage,
-            &bridge,
-            &base_raw,
-            out,
-        )
-        .await;
+        let tasks = targets.into_iter().map(|node_cfg| {
+            let sem = Arc::clone(&sem);
+            let args = &args;
+            let dumpdir = &dumpdir;
+            let dest_override = dest_override.as_deref();
+            let storage = &storage;
+            let bridge = &bridge;
+            let base_raw = &base_raw;
+            async move {
+                let _permit = sem
+                    .acquire()
+                    .await
+                    .map_err(|e| PvectlError::Other(e.to_string()))?;
+                build_refresh_dry_run_plan(
+                    args,
+                    cfg,
+                    &node_cfg,
+                    dumpdir,
+                    dest_override,
+                    storage,
+                    bridge,
+                    base_raw,
+                )
+                .await
+            }
+        });
+
+        let mut plans: Vec<TemplateRefreshResult> = join_all(tasks)
+            .await
+            .into_iter()
+            .collect::<Result<Vec<_>>>()?;
+        plans.sort_by(|a, b| a.node.cmp(&b.node));
+
+        if cfg.output == OutputFormat::Json {
+            if !args.all && plans.len() == 1 {
+                serde_json::to_writer_pretty(&mut *out, &plans[0])?;
+            } else {
+                serde_json::to_writer_pretty(&mut *out, &plans)?;
+            }
+            writeln!(out)?;
+        } else {
+            for plan in &plans {
+                let pct_create = plan.pct_create.as_deref().unwrap_or_default();
+                writeln!(out, "[dry-run node={}] {pct_create}", plan.node)?;
+                writeln!(
+                    out,
+                    "[dry-run sanitize] pct exec {} -- sh -c '{}'",
+                    plan.builder_vmid,
+                    render_sanitize_script()
+                )?;
+                writeln!(
+                    out,
+                    "[dry-run export] pct stop {} && vzdump {} --mode stop --compress {} --dumpdir {} -> {} && pct destroy {} --purge",
+                    plan.builder_vmid,
+                    plan.builder_vmid,
+                    args.compress.vzdump_arg(),
+                    dumpdir,
+                    plan.path,
+                    plan.builder_vmid,
+                )?;
+                if let Some(ref pruned) = plan.pruned {
+                    if pruned.is_empty() {
+                        writeln!(
+                            out,
+                            "[dry-run prune node={}] none (keep={})",
+                            plan.node,
+                            args.prune_keep.unwrap_or_default()
+                        )?;
+                    } else {
+                        for item in pruned {
+                            writeln!(
+                                out,
+                                "[dry-run prune node={}] delete {}",
+                                plan.node, item.volid
+                            )?;
+                        }
+                    }
+                }
+            }
+        }
+        return Ok(());
     }
 
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(&node_cfg)?;
+    let tasks = targets.into_iter().map(|node_cfg| {
+        let sem = Arc::clone(&sem);
+        let coord = &coord;
+        let args = &args;
+        let dumpdir = &dumpdir;
+        let dest_override = dest_override.as_deref();
+        let storage = &storage;
+        let bridge = &bridge;
+        let base_raw = &base_raw;
+        let node_name = node_cfg.name.clone();
+        async move {
+            let res = async {
+                let _permit = sem
+                    .acquire()
+                    .await
+                    .map_err(|e| PvectlError::Other(e.to_string()))?;
+                refresh_single_node(
+                    coord,
+                    args,
+                    cfg,
+                    &node_cfg,
+                    dumpdir,
+                    dest_override,
+                    storage,
+                    bridge,
+                    base_raw,
+                )
+                .await
+            }
+            .await;
+            (node_name, res)
+        }
+    });
+
+    let mut results = Vec::new();
+    let mut errors = Vec::new();
+    for (node_name, res) in join_all(tasks).await {
+        match res {
+            Ok(item) => results.push(item),
+            Err(err) => errors.push((node_name, err)),
+        }
+    }
+
+    if results.is_empty() && !errors.is_empty() {
+        return Err(errors.remove(0).1);
+    }
+
+    errors.sort_by(|a, b| a.0.cmp(&b.0));
+    for (node_name, err) in &errors {
+        eprintln!("warning: refresh on '{node_name}' failed: {err}");
+    }
+    results.sort_by(|a, b| a.node.cmp(&b.node));
+
+    write_refresh_results(
+        out,
+        cfg.output,
+        args.all,
+        args.prune_keep.is_some(),
+        &results,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn refresh_single_node(
+    coord: &MultiNodeCoordinator,
+    args: &TemplatesRefreshArgs,
+    cfg: &ResolvedConfig,
+    node_cfg: &NodeConfig,
+    dumpdir: &str,
+    dest_override: Option<&str>,
+    storage: &str,
+    bridge: &str,
+    base_raw: &str,
+) -> Result<TemplateRefreshResult> {
+    let target_node = node_cfg.name.as_str();
+    let client = coord.client_for_node(node_cfg)?;
 
     let active_vzdump = find_active_vzdump_tasks(&client, target_node).await?;
     if !active_vzdump.is_empty() {
         let reason = format_active_vzdump_warning(target_node, &active_vzdump);
         eprintln!("warning: {reason}; skipping template refresh");
-        let dest_label = dest_override.unwrap_or_else(|| "-".to_string());
-        let res = TemplateRefreshResult {
+        let dest_label = dest_override
+            .map(ToString::to_string)
+            .unwrap_or_else(|| "-".to_string());
+        return Ok(TemplateRefreshResult {
             node: target_node.to_string(),
             storage: args.template_storage.clone(),
             builder_vmid: args
                 .vmid
                 .map(|id| id.to_string())
                 .unwrap_or_else(|| "-".to_string()),
-            base: base_raw.clone(),
-            base_volid: base_raw,
+            base: base_raw.to_string(),
+            base_volid: base_raw.to_string(),
             dest: dest_label,
-            dumpdir,
+            dumpdir: dumpdir.to_string(),
             path: "-".to_string(),
             volid: "-".to_string(),
             compress: args.compress,
@@ -772,8 +980,8 @@ async fn run_refresh(
             skipped_reason: Some(reason),
             active_vzdump: Some(active_vzdump[0].upid.clone()),
             pct_create: None,
-        };
-        return write_refresh_result(out, cfg.output, &res);
+            pruned: args.prune_keep.map(|_| Vec::new()),
+        });
     }
 
     let vmid = match args.vmid {
@@ -785,13 +993,13 @@ async fn run_refresh(
     let ssh_host = node_cfg.effective_ssh_host();
     let ssh_opts = export_ssh_options(cfg);
 
-    let base_volid = if ct::is_explicit_template_ref(&base_raw) {
-        base_raw
+    let base_volid = if ct::is_explicit_template_ref(base_raw) {
+        base_raw.to_string()
     } else {
         resolve_template_volid(
             &client,
             target_node,
-            &base_raw,
+            base_raw,
             Some((&runner, ssh_host, &ssh_opts)),
         )
         .await?
@@ -799,7 +1007,7 @@ async fn run_refresh(
 
     let vmid_str = vmid.to_string();
     let create_args =
-        build_builder_pct_create_args(&vmid_str, &base_volid, &storage, &bridge, &cfg.lxc_defaults);
+        build_builder_pct_create_args(&vmid_str, &base_volid, storage, bridge, &cfg.lxc_defaults);
 
     let dest_filename = execute_template_refresh_lifecycle(
         &runner,
@@ -807,8 +1015,8 @@ async fn run_refresh(
         &ssh_opts,
         vmid,
         &create_args,
-        &dumpdir,
-        dest_override.as_deref(),
+        dumpdir,
+        dest_override,
         args.compress,
         args.force,
         DHCP_POLL_ATTEMPTS,
@@ -816,26 +1024,42 @@ async fn run_refresh(
     )
     .await?;
 
-    if let Err(e) = client
-        .get_templates(target_node, &args.template_storage)
-        .await
-    {
-        eprintln!(
-            "warning: failed refreshing storage '{}' on '{}': {e}",
-            args.template_storage, target_node
-        );
-    }
-
-    let path = join_dumpdir_file(&dumpdir, &dest_filename);
+    let path = join_dumpdir_file(dumpdir, &dest_filename);
     let volid = format!("{}:vztmpl/{dest_filename}", args.template_storage);
-    let res = TemplateRefreshResult {
+
+    let pruned = if let Some(keep) = args.prune_keep {
+        let templates = client
+            .get_templates(target_node, &args.template_storage)
+            .await?;
+        let prune_pattern = derive_refresh_prune_pattern(base_raw, &base_volid);
+        let mut plan = plan_template_prune(&templates, keep, Some(&prune_pattern))?;
+        plan.to_delete.retain(|t| t.volid != volid);
+        let mut pruned_items = Vec::with_capacity(plan.to_delete.len());
+        for item in &plan.to_delete {
+            pruned_items.push(delete_template_item(&client, item, cfg.timeout_secs).await?);
+        }
+        Some(pruned_items)
+    } else {
+        if let Err(e) = client
+            .get_templates(target_node, &args.template_storage)
+            .await
+        {
+            eprintln!(
+                "warning: failed refreshing storage '{}' on '{}': {e}",
+                args.template_storage, target_node
+            );
+        }
+        None
+    };
+
+    Ok(TemplateRefreshResult {
         node: target_node.to_string(),
         storage: args.template_storage.clone(),
         builder_vmid: vmid_str,
         base: base_volid.clone(),
         base_volid,
         dest: dest_filename,
-        dumpdir,
+        dumpdir: dumpdir.to_string(),
         path,
         volid,
         compress: args.compress,
@@ -843,23 +1067,22 @@ async fn run_refresh(
         skipped_reason: None,
         active_vzdump: None,
         pct_create: None,
-    };
-    write_refresh_result(out, cfg.output, &res)
+        pruned,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn run_refresh_dry_run(
+async fn build_refresh_dry_run_plan(
     args: &TemplatesRefreshArgs,
     cfg: &ResolvedConfig,
     node_cfg: &NodeConfig,
-    target_node: &str,
     dumpdir: &str,
     dest_override: Option<&str>,
     storage: &str,
     bridge: &str,
     base_raw: &str,
-    out: &mut dyn Write,
-) -> Result<()> {
+) -> Result<TemplateRefreshResult> {
+    let target_node = node_cfg.name.as_str();
     let fallback_vmid = args
         .vmid
         .map(|id| id.to_string())
@@ -883,7 +1106,7 @@ async fn run_refresh_dry_run(
             .map(|c| c.with_api_token(tok))
         });
 
-    let (vmid_str, base_resolved, active_vzdump) = match dry_client {
+    let (vmid_str, base_resolved, active_vzdump, existing_templates) = match dry_client {
         Some(ref client) => {
             let vmid_fut = async {
                 match args.vmid {
@@ -909,13 +1132,30 @@ async fn run_refresh_dry_run(
                     .await
                     .unwrap_or_default()
             };
+            let list_fut = async {
+                if args.prune_keep.is_some() {
+                    client
+                        .get_templates(target_node, &args.template_storage)
+                        .await
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                }
+            };
             tokio::time::timeout(Duration::from_secs(2), async {
-                tokio::join!(vmid_fut, tpl_fut, vzdump_fut)
+                tokio::join!(vmid_fut, tpl_fut, vzdump_fut, list_fut)
             })
             .await
-            .unwrap_or_else(|_| (fallback_vmid.clone(), base_raw.to_string(), Vec::new()))
+            .unwrap_or_else(|_| {
+                (
+                    fallback_vmid.clone(),
+                    base_raw.to_string(),
+                    Vec::new(),
+                    Vec::new(),
+                )
+            })
         }
-        None => (fallback_vmid, base_raw.to_string(), Vec::new()),
+        None => (fallback_vmid, base_raw.to_string(), Vec::new(), Vec::new()),
     };
 
     let skipped_reason = (!active_vzdump.is_empty())
@@ -923,6 +1163,32 @@ async fn run_refresh_dry_run(
     if let Some(ref reason) = skipped_reason {
         eprintln!("warning: {reason}");
     }
+
+    let pruned = match args.prune_keep {
+        Some(keep) if active_vzdump.is_empty() => {
+            let prune_pattern = derive_refresh_prune_pattern(base_raw, &base_resolved);
+            let plan = plan_template_prune(
+                &existing_templates,
+                keep.saturating_sub(1),
+                Some(&prune_pattern),
+            )?;
+            Some(
+                plan.to_delete
+                    .into_iter()
+                    .map(|item| TemplatePruneItem {
+                        node: item.node,
+                        storage: item.storage,
+                        volid: item.volid,
+                        size: item.size,
+                        ctime: item.ctime,
+                        status: "dry-run".to_string(),
+                    })
+                    .collect(),
+            )
+        }
+        Some(_) => Some(Vec::new()),
+        None => None,
+    };
 
     let create_args = build_builder_pct_create_args(
         &vmid_str,
@@ -938,7 +1204,7 @@ async fn run_refresh_dry_run(
     let path = join_dumpdir_file(dumpdir, &dest_label);
     let volid = format!("{}:vztmpl/{dest_label}", args.template_storage);
 
-    let plan = TemplateRefreshResult {
+    Ok(TemplateRefreshResult {
         node: target_node.to_string(),
         storage: args.template_storage.clone(),
         builder_vmid: vmid_str,
@@ -946,59 +1212,50 @@ async fn run_refresh_dry_run(
         base_volid: base_resolved,
         dest: dest_label,
         dumpdir: dumpdir.to_string(),
-        path: path.clone(),
+        path,
         volid,
         compress: args.compress,
         status: "dry-run".to_string(),
         skipped_reason,
         active_vzdump: active_vzdump.first().map(|t| t.upid.clone()),
-        pct_create: Some(pct_create.clone()),
-    };
-
-    if cfg.output == OutputFormat::Json {
-        serde_json::to_writer_pretty(&mut *out, &plan)?;
-        writeln!(out)?;
-    } else {
-        writeln!(out, "[dry-run node={}] {pct_create}", plan.node)?;
-        writeln!(
-            out,
-            "[dry-run sanitize] pct exec {} -- sh -c '{}'",
-            plan.builder_vmid,
-            render_sanitize_script()
-        )?;
-        writeln!(
-            out,
-            "[dry-run export] pct stop {} && vzdump {} --mode stop --compress {} --dumpdir {} -> {} && pct destroy {} --purge",
-            plan.builder_vmid,
-            plan.builder_vmid,
-            args.compress.vzdump_arg(),
-            dumpdir,
-            path,
-            plan.builder_vmid,
-        )?;
-    }
-    Ok(())
+        pct_create: Some(pct_create),
+        pruned,
+    })
 }
 
-fn write_refresh_result(
+fn write_refresh_results(
     out: &mut dyn Write,
     format: OutputFormat,
-    res: &TemplateRefreshResult,
+    all: bool,
+    show_pruned: bool,
+    results: &[TemplateRefreshResult],
 ) -> Result<()> {
-    let rows = vec![vec![
-        res.node.clone(),
-        res.base.clone(),
-        res.dest.clone(),
-        res.volid.clone(),
-        style_workflow_status(&res.status, format),
-    ]];
-    write_output(
-        out,
-        format,
-        &["NODE", "BASE", "DEST", "VOLID", "STATUS"],
-        rows,
-        res,
-    )
+    let rows: Vec<Vec<String>> = results
+        .iter()
+        .map(|res| {
+            let mut row = vec![
+                res.node.clone(),
+                res.base.clone(),
+                res.dest.clone(),
+                res.volid.clone(),
+                style_workflow_status(&res.status, format),
+            ];
+            if show_pruned {
+                row.push(res.pruned.as_ref().map_or(0, Vec::len).to_string());
+            }
+            row
+        })
+        .collect();
+    let headers: &[&str] = if show_pruned {
+        &["NODE", "BASE", "DEST", "VOLID", "STATUS", "PRUNED"]
+    } else {
+        &["NODE", "BASE", "DEST", "VOLID", "STATUS"]
+    };
+    if !all && results.len() == 1 {
+        write_output(out, format, headers, rows, &results[0])
+    } else {
+        write_output(out, format, headers, rows, &results)
+    }
 }
 
 const UPLOAD_ARCHIVE_EXTS: &[&str] = &[
@@ -1280,22 +1537,7 @@ async fn run_prune(
                     target: format!("node '{}' in config", item.node),
                 })?;
             let client = coord.client_for_node(node_cfg)?;
-            let upid_val = client
-                .delete_storage_content(&item.node, &item.storage, &item.volid)
-                .await?;
-            if let Some(upid) = upid_val.as_str().map(str::trim).filter(|s| !s.is_empty()) {
-                client
-                    .wait_for_task(&item.node, upid, cfg.timeout_secs)
-                    .await?;
-            }
-            pruned_items.push(TemplatePruneItem {
-                node: item.node.clone(),
-                storage: item.storage.clone(),
-                volid: item.volid.clone(),
-                size: item.size,
-                ctime: item.ctime,
-                status: "deleted".to_string(),
-            });
+            pruned_items.push(delete_template_item(&client, item, cfg.timeout_secs).await?);
         }
     }
 
@@ -2013,8 +2255,27 @@ mod tests {
     }
 
     #[test]
+    fn test_derive_refresh_prune_pattern() {
+        assert_eq!(derive_refresh_prune_pattern("debian-13", ""), "debian-13");
+        assert_eq!(
+            derive_refresh_prune_pattern(
+                "local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst",
+                "local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst",
+            ),
+            "debian-13-standard_"
+        );
+        assert_eq!(
+            derive_refresh_prune_pattern(
+                "local:vztmpl/my-custom-template.tar.zst",
+                "local:vztmpl/my-custom-template.tar.zst",
+            ),
+            "my-custom-template"
+        );
+    }
+
+    #[test]
     fn test_template_refresh_result_json_fields() {
-        let res = TemplateRefreshResult {
+        let mut res = TemplateRefreshResult {
             node: "pve04".to_string(),
             storage: "local".to_string(),
             builder_vmid: "999".to_string(),
@@ -2029,6 +2290,7 @@ mod tests {
             skipped_reason: None,
             active_vzdump: None,
             pct_create: None,
+            pruned: None,
         };
         let v = serde_json::to_value(&res).unwrap();
         assert_eq!(v["node"], "pve04");
@@ -2046,5 +2308,18 @@ mod tests {
             "local:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst"
         );
         assert_eq!(v["base"], v["base_volid"]);
+        assert!(v.get("pruned").is_none());
+
+        res.pruned = Some(vec![TemplatePruneItem {
+            node: "pve04".to_string(),
+            storage: "local".to_string(),
+            volid: "local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst".to_string(),
+            size: Some(1024),
+            ctime: Some(100),
+            status: "deleted".to_string(),
+        }]);
+        let v_pruned = serde_json::to_value(&res).unwrap();
+        assert_eq!(v_pruned["pruned"].as_array().unwrap().len(), 1);
+        assert_eq!(v_pruned["pruned"][0]["status"], "deleted");
     }
 }

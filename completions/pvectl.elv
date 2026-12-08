@@ -752,6 +752,9 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;node;exec'= {
+            cand --cwd 'Working directory on the Proxmox host before running the command'
+            cand --env 'Environment variable to set on the Proxmox host (KEY=VAL, repeatable)'
+            cand --script 'Local script file to execute on the Proxmox host(s)'
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
             cand -n 'Filter or target a specific Proxmox node'
@@ -1135,6 +1138,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --dumpdir 'Target template cache directory on the Proxmox host'
             cand --bridge 'Builder container network bridge (defaults to lxc_defaults.bridge)'
             cand --compress 'Compression format passed to vzdump'
+            cand --prune-keep 'After refreshing, prune older matching templates keeping the N newest per node and storage'
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
             cand -n 'Filter or target a specific Proxmox node'
@@ -1144,6 +1148,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds (0 disables timeout)'
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --all 'Refresh templates across all configured Proxmox nodes'
             cand --force 'Overwrite destination template if --dest already exists'
             cand --dry-run 'Preview builder/update/export plan without mutating the node'
             cand -k 'Accept self-signed Proxmox TLS certificates'

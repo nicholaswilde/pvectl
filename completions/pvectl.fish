@@ -507,6 +507,9 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -f -a "pull" -d 'Copy a file or directory from a Proxmox host node over SSH'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -f -a "usb" -d 'Inspect host USB devices via the Proxmox VE API (no SSH required)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -l cwd -d 'Working directory on the Proxmox host before running the command' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -l env -d 'Environment variable to set on the Proxmox host (KEY=VAL, repeatable)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -l script -d 'Local script file to execute on the Proxmox host(s)' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -s n -l node -d 'Filter or target a specific Proxmox node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from exec" -s o -l output -d 'Output format' -r -f -a "table\t''
@@ -750,6 +753,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen
 gzip\t''
 lzo\t''
 none\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from refresh" -l prune-keep -d 'After refreshing, prune older matching templates keeping the N newest per node and storage' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from refresh" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from refresh" -s n -l node -d 'Filter or target a specific Proxmox node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from refresh" -s o -l output -d 'Output format' -r -f -a "table\t''
@@ -757,6 +761,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from refresh" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from refresh" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from refresh" -l all -d 'Refresh templates across all configured Proxmox nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from refresh" -l force -d 'Overwrite destination template if --dest already exists'
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from refresh" -l dry-run -d 'Preview builder/update/export plan without mutating the node'
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from refresh" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'

@@ -682,7 +682,7 @@ pub enum ClusterCommands {
     Status,
 }
 
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct NodeExecArgs {
     /// Configured Proxmox node name (omit when using --all)
     #[arg(id = "target_node", value_name = "NODE")]
@@ -692,6 +692,18 @@ pub struct NodeExecArgs {
     #[arg(long)]
     pub all: bool,
 
+    /// Working directory on the Proxmox host before running the command
+    #[arg(long, value_name = "DIR")]
+    pub cwd: Option<String>,
+
+    /// Environment variable to set on the Proxmox host (KEY=VAL, repeatable)
+    #[arg(long = "env", value_name = "KEY=VAL")]
+    pub env: Vec<String>,
+
+    /// Local script file to execute on the Proxmox host(s)
+    #[arg(long, value_name = "PATH")]
+    pub script: Option<PathBuf>,
+
     /// Stream stdout/stderr directly to the terminal (single-target only)
     #[arg(long)]
     pub stream: bool,
@@ -700,8 +712,8 @@ pub struct NodeExecArgs {
     #[arg(long)]
     pub stdin: bool,
 
-    /// Command and arguments to execute on the Proxmox host(s)
-    #[arg(last = true, required = true)]
+    /// Command and arguments to execute on the Proxmox host(s) (or positional args when using --script)
+    #[arg(last = true, required_unless_present = "script")]
     pub cmd: Vec<String>,
 }
 
@@ -1114,6 +1126,14 @@ pub struct TemplatesRefreshArgs {
     #[arg(long, value_enum, default_value_t = ExportCompress::Zstd)]
     pub compress: ExportCompress,
 
+    /// Refresh templates across all configured Proxmox nodes
+    #[arg(long)]
+    pub all: bool,
+
+    /// After refreshing, prune older matching templates keeping the N newest per node and storage
+    #[arg(long, value_name = "N")]
+    pub prune_keep: Option<usize>,
+
     /// Overwrite destination template if --dest already exists
     #[arg(long)]
     pub force: bool,
@@ -1134,6 +1154,8 @@ impl Default for TemplatesRefreshArgs {
             dumpdir: "/var/lib/vz/template/cache".to_string(),
             bridge: None,
             compress: ExportCompress::Zstd,
+            all: false,
+            prune_keep: None,
             force: false,
             dry_run: false,
         }
@@ -1637,9 +1659,57 @@ mod tests {
                 );
                 assert_eq!(r.storage.as_deref(), Some("local-lvm"));
                 assert_eq!(r.compress, ExportCompress::Zstd);
+                assert!(!r.all);
+                assert_eq!(r.prune_keep, None);
                 assert!(r.dry_run);
             }
             _ => panic!("expected templates refresh"),
+        }
+
+        let tpl_refresh_all = Cli::try_parse_from([
+            "pvectl",
+            "templates",
+            "refresh",
+            "--all",
+            "--prune-keep",
+            "2",
+        ])
+        .unwrap();
+        assert!(tpl_refresh_all.node.is_none());
+        match tpl_refresh_all.command {
+            Commands::Templates(TemplatesArgs {
+                command: Some(TemplatesCommands::Refresh(r)),
+                ..
+            }) => {
+                assert!(r.all);
+                assert_eq!(r.prune_keep, Some(2));
+                assert!(!r.dry_run);
+            }
+            _ => panic!("expected templates refresh --all"),
+        }
+
+        let tpl_refresh_prune_dry = Cli::try_parse_from([
+            "pvectl",
+            "-n",
+            "pve04",
+            "templates",
+            "refresh",
+            "--prune-keep",
+            "1",
+            "--dry-run",
+        ])
+        .unwrap();
+        assert_eq!(tpl_refresh_prune_dry.node.as_deref(), Some("pve04"));
+        match tpl_refresh_prune_dry.command {
+            Commands::Templates(TemplatesArgs {
+                command: Some(TemplatesCommands::Refresh(r)),
+                ..
+            }) => {
+                assert!(!r.all);
+                assert_eq!(r.prune_keep, Some(1));
+                assert!(r.dry_run);
+            }
+            _ => panic!("expected templates refresh --prune-keep --dry-run"),
         }
 
         let ct_export = Cli::try_parse_from([
@@ -2363,6 +2433,57 @@ mod tests {
                 assert_eq!(a.cmd, vec!["uname", "-a"]);
             }
             _ => panic!("expected node exec --all"),
+        }
+
+        let node_exec_parity = Cli::try_parse_from([
+            "pvectl",
+            "node",
+            "exec",
+            "pve01",
+            "--cwd",
+            "/var/log",
+            "--env",
+            "FOO=bar",
+            "--env",
+            "BAZ=qux",
+            "--script",
+            "./host.sh",
+        ])
+        .unwrap();
+        match node_exec_parity.command {
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Exec(a),
+            }) => {
+                assert_eq!(a.node.as_deref(), Some("pve01"));
+                assert_eq!(a.cwd.as_deref(), Some("/var/log"));
+                assert_eq!(a.env, vec!["FOO=bar", "BAZ=qux"]);
+                assert_eq!(a.script.as_deref(), Some(std::path::Path::new("./host.sh")));
+                assert!(a.cmd.is_empty());
+            }
+            _ => panic!("expected node exec parity flags"),
+        }
+
+        let node_exec_script_args = Cli::try_parse_from([
+            "pvectl",
+            "node",
+            "exec",
+            "--all",
+            "--script",
+            "./host.sh",
+            "--",
+            "--flag",
+            "val",
+        ])
+        .unwrap();
+        match node_exec_script_args.command {
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Exec(a),
+            }) => {
+                assert!(a.all);
+                assert_eq!(a.script.as_deref(), Some(std::path::Path::new("./host.sh")));
+                assert_eq!(a.cmd, vec!["--flag", "val"]);
+            }
+            _ => panic!("expected node exec --all --script"),
         }
 
         assert!(Cli::try_parse_from(["pvectl", "node", "exec", "pve01"]).is_err());

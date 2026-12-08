@@ -4926,3 +4926,353 @@ insecure = true
             .stdout(predicate::str::contains("\"vmid\": 101"));
     }
 }
+
+#[tokio::test]
+async fn cli_mock_ssh_node_exec_cwd_env_script_parity() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let dir = tempdir().unwrap();
+    let mock_path = install_mock_ssh(dir.path());
+    let cfg = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg,
+        r#"[defaults]
+output = "json"
+concurrency = 2
+timeout_secs = 5
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "https://192.0.2.11:8006"
+ssh_host = "root@pve01.lan"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+
+[[nodes]]
+name = "pve02"
+api_url = "https://192.0.2.12:8006"
+ssh_host = "root@pve02.lan"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+"#,
+    )
+    .unwrap();
+    let cfg_str = cfg.to_str().unwrap();
+
+    // 1. single-node --cwd + --env wraps command in sh -c with cd and export
+    let args_cap = dir.path().join("node_cwd_env.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_CAPTURE_ARGS", &args_cap)
+        .env("MOCK_SSH_STDOUT", "/var/log")
+        .args([
+            "--config", cfg_str, "node", "exec", "pve01", "--cwd", "/var/log", "--env", "FOO=bar",
+            "--", "pwd",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"stdout\": \"/var/log\\n\""));
+    let args_txt = fs::read_to_string(&args_cap).unwrap();
+    assert!(args_txt.contains("sh"), "{args_txt}");
+    assert!(args_txt.contains("-c"), "{args_txt}");
+    assert!(
+        args_txt.contains("cd -- /var/log && export FOO=bar"),
+        "{args_txt}"
+    );
+
+    // 2. --all --script <path> -- arg1 fans out across all nodes with stdin script & positional arg
+    let script_path = dir.path().join("host-check.sh");
+    fs::write(&script_path, "#!/bin/sh\r\necho \"$1\"\r\n").unwrap();
+    let all_args_append = dir.path().join("node_all_script_args.txt");
+    let all_stdin_cap = dir.path().join("node_all_script_stdin.txt");
+    let all_out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_APPEND_ARGS", &all_args_append)
+        .env("MOCK_SSH_CAPTURE_STDIN", &all_stdin_cap)
+        .env("MOCK_SSH_STDOUT", "script-node-ok")
+        .args([
+            "--config",
+            cfg_str,
+            "node",
+            "exec",
+            "--all",
+            "--script",
+            script_path.to_str().unwrap(),
+            "--",
+            "arg1",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let all_arr: serde_json::Value = serde_json::from_slice(&all_out).unwrap();
+    assert_eq!(all_arr.as_array().unwrap().len(), 2);
+    let all_args_txt = fs::read_to_string(&all_args_append).unwrap();
+    assert!(all_args_txt.contains("root@pve01.lan"));
+    assert!(all_args_txt.contains("root@pve02.lan"));
+    assert!(all_args_txt.contains("arg1"));
+    assert_eq!(
+        fs::read_to_string(&all_stdin_cap).unwrap(),
+        "#!/bin/sh\necho \"$1\"\n"
+    );
+
+    // 3. single-node --script --stdin stages script in call 1 and executes staged temp path in call 2
+    let staged_append = dir.path().join("node_staged_args.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_APPEND_ARGS", &staged_append)
+        .env("MOCK_SSH_STDOUT", "/tmp/pvectl-script.staged")
+        .args([
+            "--config",
+            cfg_str,
+            "node",
+            "exec",
+            "pve01",
+            "--script",
+            script_path.to_str().unwrap(),
+            "--stdin",
+            "--",
+            "arg1",
+        ])
+        .assert()
+        .success();
+    let staged_txt = fs::read_to_string(&staged_append).unwrap();
+    let stage_pos = staged_txt
+        .find("mktemp /tmp/pvectl-script.XXXXXX")
+        .expect("stage call missing");
+    let exec_pos = staged_txt
+        .find("_pvectl_tmp=/tmp/pvectl-script.staged")
+        .expect("staged exec call missing");
+    assert!(stage_pos < exec_pos, "{staged_txt}");
+    assert!(staged_txt.contains("trap "), "{staged_txt}");
+    assert!(
+        staged_txt.contains("rm -f \"$_pvectl_tmp\""),
+        "{staged_txt}"
+    );
+    assert!(staged_txt.contains("EXIT"), "{staged_txt}");
+    assert!(staged_txt.contains("arg1"), "{staged_txt}");
+
+    // 4. single-node --script --stream delivers normalized script via stdin in stream mode
+    let stream_stdin = dir.path().join("node_stream_stdin.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_CAPTURE_STDIN", &stream_stdin)
+        .env("MOCK_SSH_STDOUT", "streamed-script-ok")
+        .args([
+            "--config",
+            cfg_str,
+            "-o",
+            "plain",
+            "node",
+            "exec",
+            "pve01",
+            "--script",
+            script_path.to_str().unwrap(),
+            "--stream",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("streamed-script-ok"));
+    assert_eq!(
+        fs::read_to_string(&stream_stdin).unwrap(),
+        "#!/bin/sh\necho \"$1\"\n"
+    );
+}
+
+#[tokio::test]
+async fn cli_mock_ssh_templates_refresh_all_and_prune_keep() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let srv_a = MockServer::start().await;
+    let srv_b = MockServer::start().await;
+    let del_upid_a = "UPID:pve04:0000D001:00000001:67521300:imgdel::root@pam:";
+    let del_upid_b = "UPID:pve03:0000D002:00000001:67521301:imgdel::root@pam:";
+
+    for (srv, node, del_upid) in [(&srv_a, "pve04", del_upid_a), (&srv_b, "pve03", del_upid_b)] {
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/nextid"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": 995 })))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/api2/json/nodes/{node}/tasks")))
+            .and(query_param("source", "active"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/api2/json/nodes/{node}/storage")))
+            .respond_with(ResponseTemplate::new(200).set_body_string(fixture("storages.json")))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/api2/json/nodes/{node}/storage/local/content"
+            )))
+            .and(query_param("content", "vztmpl"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [
+                    {
+                        "volid": "local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst",
+                        "format": "tzst",
+                        "size": 1000,
+                        "ctime": 100
+                    },
+                    {
+                        "volid": "local:vztmpl/debian-13-standard_13.4-3_amd64.tar.zst",
+                        "format": "tzst",
+                        "size": 3000,
+                        "ctime": 300
+                    },
+                    {
+                        "volid": "local:vztmpl/ubuntu-24.04-standard_24.04-1_amd64.tar.zst",
+                        "format": "tzst",
+                        "size": 2500,
+                        "ctime": 50
+                    }
+                ]
+            })))
+            .mount(srv)
+            .await;
+        Mock::given(method("DELETE"))
+            .and(path(format!(
+                "/api2/json/nodes/{node}/storage/local/content/local:vztmpl%2Fdebian-13-standard_13.4-1_amd64.tar.zst"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": del_upid })))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!(
+                "/api2/json/nodes/{node}/tasks/{del_upid}/status"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "status": "stopped", "exitstatus": "OK" }
+            })))
+            .mount(srv)
+            .await;
+    }
+
+    let dir = tempdir().unwrap();
+    let mock_path = install_template_mock_ssh(dir.path());
+    let cfg = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg,
+        format!(
+            "[defaults]\noutput = \"json\"\nconcurrency = 2\ntimeout_secs = 10\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n\
+             [[nodes]]\nname = \"pve03\"\napi_url = \"{}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n",
+            srv_a.uri(),
+            srv_b.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_str = cfg.to_str().unwrap();
+
+    // 1. single-node templates refresh -n pve04 --prune-keep 1 deletes old matching template and returns object with pruned[]
+    let single_out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg_str,
+            "-n",
+            "pve04",
+            "templates",
+            "refresh",
+            "--prune-keep",
+            "1",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let single_json: serde_json::Value = serde_json::from_slice(&single_out).unwrap();
+    assert_eq!(single_json["node"], "pve04");
+    assert_eq!(single_json["status"], "refreshed");
+    assert_eq!(
+        single_json["dest"],
+        "debian-13-standard_13.4-2_amd64.tar.zst"
+    );
+    let single_pruned = single_json["pruned"].as_array().unwrap();
+    assert_eq!(single_pruned.len(), 1);
+    assert_eq!(
+        single_pruned[0]["volid"],
+        "local:vztmpl/debian-13-standard_13.4-1_amd64.tar.zst"
+    );
+    assert_eq!(single_pruned[0]["status"], "deleted");
+
+    // 2. multi-node templates refresh --all --prune-keep 1 refreshes & prunes both nodes
+    let multi_out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg_str,
+            "templates",
+            "refresh",
+            "--all",
+            "--prune-keep",
+            "1",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let multi_json: serde_json::Value = serde_json::from_slice(&multi_out).unwrap();
+    let arr = multi_json.as_array().unwrap();
+    assert_eq!(arr.len(), 2);
+    assert_eq!(arr[0]["node"], "pve03");
+    assert_eq!(arr[1]["node"], "pve04");
+    assert_eq!(arr[0]["pruned"].as_array().unwrap().len(), 1);
+    assert_eq!(arr[1]["pruned"].as_array().unwrap().len(), 1);
+
+    // 3. partial-failure: 1 failing node warns on stderr and still outputs succeeded node JSON array
+    let srv_fail = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/tasks"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("node unreachable"))
+        .mount(&srv_fail)
+        .await;
+    let cfg_partial = dir.path().join("pvectl-partial.toml");
+    fs::write(
+        &cfg_partial,
+        format!(
+            "[defaults]\noutput = \"json\"\nconcurrency = 2\ntimeout_secs = 10\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n\
+             [[nodes]]\nname = \"pve03\"\napi_url = \"{}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n",
+            srv_a.uri(),
+            srv_fail.uri()
+        ),
+    )
+    .unwrap();
+    let partial_assert = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg_partial.to_str().unwrap(),
+            "templates",
+            "refresh",
+            "--all",
+            "--prune-keep",
+            "1",
+        ])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(
+            "warning: refresh on 'pve03' failed:",
+        ));
+    let partial_json: serde_json::Value =
+        serde_json::from_slice(&partial_assert.get_output().stdout).unwrap();
+    let partial_arr = partial_json.as_array().unwrap();
+    assert_eq!(partial_arr.len(), 1);
+    assert_eq!(partial_arr[0]["node"], "pve04");
+}

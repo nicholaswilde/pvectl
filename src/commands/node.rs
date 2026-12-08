@@ -6,7 +6,10 @@ use serde::Serialize;
 use tokio::sync::Semaphore;
 
 use crate::cli::{NodeArgs, NodeCommands, NodeExecArgs, NodePullArgs, NodePushArgs, NodeUsbArgs};
-use crate::commands::exec::resolve_exec_timeout;
+use crate::commands::exec::{
+    build_guest_command, build_stage_script_command, build_staged_script_exec_command,
+    parse_env_vars, resolve_exec_timeout, GuestCommand,
+};
 use crate::commands::transfer::{
     build_qemu_mkdir_remote_cmd, build_qemu_pull_recursive_remote_cmd, build_qemu_pull_remote_cmd,
     build_qemu_push_remote_cmd, extract_tar_to_dir, parse_remote_spec, plan_push,
@@ -17,7 +20,9 @@ use crate::error::{PvectlError, Result};
 use crate::output::{style_prefix, write_output};
 use crate::pve::models::UsbDevice;
 use crate::pve::MultiNodeCoordinator;
-use crate::ssh::{run_ssh, run_ssh_raw, run_ssh_stream, run_ssh_with_input, SshOptions};
+use crate::ssh::{
+    run_ssh, run_ssh_raw, run_ssh_stream, run_ssh_stream_with_input, run_ssh_with_input, SshOptions,
+};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct NodeExecResult {
@@ -92,6 +97,47 @@ where
     join_all(futures).await.into_iter().collect()
 }
 
+async fn stage_script_on_node(
+    node_cfg: &NodeConfig,
+    normalized_script: &str,
+    has_shebang: bool,
+    ssh_opts: &SshOptions,
+) -> Result<String> {
+    let stage_cmd = build_stage_script_command(has_shebang);
+    let stage_opts = SshOptions {
+        inherit_stdin: false,
+        ..ssh_opts.clone()
+    };
+    let output = run_ssh_with_input(
+        node_cfg.effective_ssh_host(),
+        &stage_cmd,
+        normalized_script.as_bytes(),
+        &stage_opts,
+    )
+    .await?;
+    if output.exit_code != 0 {
+        return Err(PvectlError::ExecFailed {
+            exit_code: output.exit_code,
+            message: if output.stderr.trim().is_empty() {
+                format!(
+                    "failed staging script on {} (exit {})",
+                    node_cfg.name, output.exit_code
+                )
+            } else {
+                output.stderr.trim().to_string()
+            },
+        });
+    }
+    let path = output.stdout.trim().to_string();
+    if path.is_empty() {
+        return Err(PvectlError::Other(format!(
+            "failed staging script on {}: empty temp path",
+            node_cfg.name
+        )));
+    }
+    Ok(path)
+}
+
 async fn run_exec(
     args: NodeExecArgs,
     cfg: &ResolvedConfig,
@@ -124,6 +170,26 @@ async fn run_exec(
         ));
     }
 
+    let envs = parse_env_vars(&args.env)?;
+    let script_content = args
+        .script
+        .as_ref()
+        .map(|path| {
+            std::fs::read_to_string(path).map_err(|e| {
+                PvectlError::InvalidInput(format!(
+                    "failed reading script '{}': {e}",
+                    path.display()
+                ))
+            })
+        })
+        .transpose()?;
+    let mut effective_cmd = build_guest_command(
+        &args.cmd,
+        args.cwd.as_deref(),
+        &envs,
+        script_content.as_deref(),
+    )?;
+
     let targets: Vec<NodeConfig> = if args.all {
         select_nodes(cfg, None)?.into_iter().cloned().collect()
     } else {
@@ -139,12 +205,42 @@ async fn run_exec(
     };
 
     let timeout_secs = resolve_exec_timeout(args.stream, cfg.timeout_secs, explicit_timeout);
+    let ssh_opts = SshOptions::from_config(cfg, timeout_secs, args.stdin);
+
+    if args.stdin {
+        if let Some(normalized) = effective_cmd.stdin_payload.take() {
+            let has_shebang = normalized.starts_with("#!");
+            let remote_tmp =
+                stage_script_on_node(&targets[0], &normalized, has_shebang, &ssh_opts).await?;
+            let staged_argv = build_staged_script_exec_command(
+                &remote_tmp,
+                has_shebang,
+                &args.cmd,
+                args.cwd.as_deref(),
+                &envs,
+            )?;
+            effective_cmd = GuestCommand {
+                argv: staged_argv,
+                stdin_payload: None,
+            };
+        }
+    }
 
     if args.stream {
         let node_cfg = &targets[0];
         let ssh_host = node_cfg.effective_ssh_host();
-        let ssh_opts = SshOptions::from_config(cfg, timeout_secs, args.stdin);
-        let exit_code = run_ssh_stream(ssh_host, &args.cmd, &ssh_opts).await?;
+        let exit_code = match effective_cmd.stdin_payload.as_deref() {
+            Some(payload) => {
+                run_ssh_stream_with_input(
+                    ssh_host,
+                    &effective_cmd.argv,
+                    payload.as_bytes(),
+                    &ssh_opts,
+                )
+                .await?
+            }
+            None => run_ssh_stream(ssh_host, &effective_cmd.argv, &ssh_opts).await?,
+        };
         if exit_code != 0 {
             return Err(PvectlError::ExecFailed {
                 exit_code,
@@ -155,15 +251,20 @@ async fn run_exec(
     }
 
     let is_fanout = args.all;
-    let cmd = args.cmd;
-    let inherit_stdin = args.stdin;
-    let base_ssh_opts = SshOptions::from_config(cfg, timeout_secs, inherit_stdin);
+    let cmd = effective_cmd.argv;
+    let stdin_payload = effective_cmd.stdin_payload;
     let results = fanout_node_exec(targets, cfg.concurrency, |node_cfg| {
         let cmd = cmd.clone();
-        let ssh_opts = base_ssh_opts.clone();
+        let stdin_payload = stdin_payload.clone();
+        let ssh_opts = ssh_opts.clone();
         async move {
             let ssh_host = node_cfg.effective_ssh_host().to_string();
-            let output = run_ssh(&ssh_host, &cmd, &ssh_opts).await?;
+            let output = match stdin_payload.as_deref() {
+                Some(payload) => {
+                    run_ssh_with_input(&ssh_host, &cmd, payload.as_bytes(), &ssh_opts).await?
+                }
+                None => run_ssh(&ssh_host, &cmd, &ssh_opts).await?,
+            };
             Ok(NodeExecResult {
                 node: node_cfg.name,
                 ssh_host,

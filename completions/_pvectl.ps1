@@ -815,6 +815,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;node;exec' {
+            [CompletionResult]::new('--cwd', '--cwd', [CompletionResultType]::ParameterName, 'Working directory on the Proxmox host before running the command')
+            [CompletionResult]::new('--env', '--env', [CompletionResultType]::ParameterName, 'Environment variable to set on the Proxmox host (KEY=VAL, repeatable)')
+            [CompletionResult]::new('--script', '--script', [CompletionResultType]::ParameterName, 'Local script file to execute on the Proxmox host(s)')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
@@ -1232,6 +1235,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--dumpdir', '--dumpdir', [CompletionResultType]::ParameterName, 'Target template cache directory on the Proxmox host')
             [CompletionResult]::new('--bridge', '--bridge', [CompletionResultType]::ParameterName, 'Builder container network bridge (defaults to lxc_defaults.bridge)')
             [CompletionResult]::new('--compress', '--compress', [CompletionResultType]::ParameterName, 'Compression format passed to vzdump')
+            [CompletionResult]::new('--prune-keep', '--prune-keep', [CompletionResultType]::ParameterName, 'After refreshing, prune older matching templates keeping the N newest per node and storage')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
@@ -1241,6 +1245,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Refresh templates across all configured Proxmox nodes')
             [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Overwrite destination template if --dest already exists')
             [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Preview builder/update/export plan without mutating the node')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')

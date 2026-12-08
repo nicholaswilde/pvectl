@@ -27,14 +27,14 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | `resolve` | Resolve a guest target (VMID or hostname) to its owning node and metadata (`--type lxc\|vm`, `--running`, `--fuzzy`, `--with-ip`) | `pvectl resolve --type lxc --running --fuzzy --with-ip home_assistant -o json` |
 | `ct` | Create, clone, export, backup, restore, convert, destroy, configure, and manage LXC containers (`create`, `clone`, `export`, `backup`, `restore`, `convert`, `rm`, `config`, `set`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`; `ct create` supports auto-VMID, arch-aware template resolution, `--nameserver`/`--ip`/`--gw`/`--pin-dhcp`, `--password-cmd`/`--ssh-public-keys`, `--packages`, `--bootstrap`, `--no-rollback`; `ct export`/`backup`/`restore` check active `vzdump`/VMID tasks; `ct convert --privileged\|--unprivileged` supports `--dry-run` and preserves temp backup archive on restore failure) | `pvectl -n pve04 ct create web01 --pin-dhcp --bootstrap` |
 | `vm` | Clone, destroy, configure, and manage QEMU virtual machines (`clone`, `rm`, `config`, `set`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`) | `pvectl vm shutdown k3s-node1 --wait` |
-| `node` | Manage Proxmox host nodes (`exec` with `--all`/`--stream`/`--stdin`, `push` with `--all`/`--mkdir`/`-r`/`-m`, `pull` with `-r`, and API-backed `usb`) | `pvectl node usb -o json` |
+| `node` | Manage Proxmox host nodes (`exec` with `--all`/`--cwd`/`--env`/`--script`/`--stream`/`--stdin`, `push` with `--all`/`--mkdir`/`-r`/`-m`, `pull` with `-r`, and API-backed `usb`) | `pvectl node exec --all --script ./check.sh` |
 | `cluster` | Inspect Proxmox cluster quorum state and member votes (`status`) | `pvectl cluster status -o json` |
 | `snap` | List, create, rollback, delete snapshots (`--wait` on mutating ops) | `pvectl snap create 101 pre-upgrade --wait` |
 | `logs` | View and filter node syslog entries (defaults to `--since 1h`; pass `--since all` for full history) | `pvectl logs --since 1h --level warn --service pvedaemon` |
 | `tasks` | List recent, running, or failed node tasks | `pvectl tasks --errors --limit 25` |
 | `storage` | Inspect node storage pools and capacity | `pvectl storage --active --content images` |
 | `wake` | Wake an offline node via WoL (`--wait` also checks cluster quorum) | `pvectl wake pve03 --via pve04 --wait` |
-| `templates` | List (`ls`), upload (`upload` to `-n` or `--all`), prune (`prune --keep <N> [--match <pattern>] [--dry-run]`), or rebuild/sanitize (`refresh`) LXC OS templates with active `vzdump` lock check, guaranteed builder cleanup, and structured JSON metadata | `pvectl templates refresh --node pve04` |
+| `templates` | List (`ls`), upload (`upload` to `-n` or `--all`), prune (`prune --keep <N> [--match <pattern>] [--dry-run]`), or rebuild/sanitize (`refresh` to `-n` or `--all`, with optional `--prune-keep <N>`) LXC OS templates with active `vzdump` lock check, guaranteed builder cleanup, and structured JSON metadata | `pvectl templates refresh --all --prune-keep 2` |
 | `init` | Write starter `.pvectl.toml` | `pvectl init` |
 | `auth` | Manage OS keyring API tokens (`set`, `rm`, `status`) | `pvectl auth status` |
 | `doctor` | Verify API tokens, TLS, and SSH | `pvectl doctor` |

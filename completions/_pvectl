@@ -887,6 +887,9 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (exec)
 _arguments "${_arguments_options[@]}" : \
+'--cwd=[Working directory on the Proxmox host before running the command]:DIR:_default' \
+'*--env=[Environment variable to set on the Proxmox host (KEY=VAL, repeatable)]:KEY=VAL:_default' \
+'--script=[Local script file to execute on the Proxmox host(s)]:PATH:_files' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -904,7 +907,7 @@ _arguments "${_arguments_options[@]}" : \
 '-h[Print help]' \
 '--help[Print help]' \
 '::target_node -- Configured Proxmox node name (omit when using --all):_default' \
-'*::cmd -- Command and arguments to execute on the Proxmox host(s):_default' \
+'*::cmd -- Command and arguments to execute on the Proxmox host(s) (or positional args when using --script):_default' \
 && ret=0
 ;;
 (push)
@@ -1401,6 +1404,7 @@ _arguments "${_arguments_options[@]}" : \
 '--dumpdir=[Target template cache directory on the Proxmox host]:DIR:_default' \
 '--bridge=[Builder container network bridge (defaults to lxc_defaults.bridge)]:BRIDGE:_default' \
 '--compress=[Compression format passed to vzdump]:COMPRESS:(zstd gzip lzo none)' \
+'--prune-keep=[After refreshing, prune older matching templates keeping the N newest per node and storage]:N:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -1410,6 +1414,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Refresh templates across all configured Proxmox nodes]' \
 '--force[Overwrite destination template if --dest already exists]' \
 '--dry-run[Preview builder/update/export plan without mutating the node]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
