@@ -1709,6 +1709,8 @@ async fn test_run_ct_exec_and_wake() {
             mode: None,
             mkdir: false,
             recursive: false,
+            running: false,
+            fuzzy: false,
         },
         PushArgs {
             paths: vec![
@@ -1718,12 +1720,16 @@ async fn test_run_ct_exec_and_wake() {
             mode: None,
             mkdir: false,
             recursive: false,
+            running: false,
+            fuzzy: false,
         },
         PushArgs {
             paths: vec![sample_file.to_string_lossy().into_owned(), "caddy:".into()],
             mode: None,
             mkdir: false,
             recursive: false,
+            running: false,
+            fuzzy: false,
         },
         PushArgs {
             paths: vec![
@@ -1736,6 +1742,8 @@ async fn test_run_ct_exec_and_wake() {
             mode: None,
             mkdir: false,
             recursive: false,
+            running: false,
+            fuzzy: false,
         },
         PushArgs {
             paths: vec![
@@ -1745,6 +1753,8 @@ async fn test_run_ct_exec_and_wake() {
             mode: None,
             mkdir: false,
             recursive: false,
+            running: false,
+            fuzzy: false,
         },
         PushArgs {
             paths: vec![
@@ -1755,6 +1765,8 @@ async fn test_run_ct_exec_and_wake() {
             mode: None,
             mkdir: false,
             recursive: false,
+            running: false,
+            fuzzy: false,
         },
         PushArgs {
             paths: vec![
@@ -1764,6 +1776,8 @@ async fn test_run_ct_exec_and_wake() {
             mode: Some("999".into()),
             mkdir: false,
             recursive: false,
+            running: false,
+            fuzzy: false,
         },
         PushArgs {
             paths: vec![
@@ -1774,6 +1788,8 @@ async fn test_run_ct_exec_and_wake() {
             mode: Some("999".into()),
             mkdir: true,
             recursive: false,
+            running: false,
+            fuzzy: false,
         },
     ] {
         let mut out = Vec::new();
@@ -1793,16 +1809,22 @@ async fn test_run_ct_exec_and_wake() {
             remote: "missing-colon".into(),
             local: dir.path().join("out.txt"),
             recursive: false,
+            running: false,
+            fuzzy: false,
         },
         PullArgs {
             remote: "caddy:/etc/dir/".into(),
             local: dir.path().join("out.txt"),
             recursive: false,
+            running: false,
+            fuzzy: false,
         },
         PullArgs {
             remote: "caddy:/etc/dir/".into(),
             local: sample_file.clone(),
             recursive: true,
+            running: false,
+            fuzzy: false,
         },
     ] {
         let mut out = Vec::new();
@@ -4724,14 +4746,16 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
     .unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "cwd-env-ok\n");
 
-    // 2. --script sends sh -c wrapper with script body and positional arg
+    // 2. --script sends sh -c wrapper via input-data (not in command argv) and normalizes CRLF
     let script_path = dir.path().join("deploy.sh");
-    fs::write(&script_path, "#!/bin/sh\necho \"deploy:$1\"\n").unwrap();
+    fs::write(&script_path, "#!/bin/sh\r\necho \"deploy:$1\"\r\n").unwrap();
 
     Mock::given(method("POST"))
         .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec"))
-        .and(wiremock::matchers::body_string_contains("deploy:$1"))
         .and(wiremock::matchers::body_string_contains("chmod 0700"))
+        .and(wiremock::matchers::body_string_contains(
+            "\"input-data\":\"#!/bin/sh\\necho \\\"deploy:$1\\\"\\n\"",
+        ))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": { "pid": 402 } })))
         .expect(1)
         .mount(&server)
@@ -5072,6 +5096,53 @@ insecure = true
         .unwrap_err();
         assert!(matches!(err, PvectlError::InvalidInput(_)), "got {err:?}");
     }
+
+    // 1b. node exec --all and node push --all reject explicit -n/--node
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Exec(NodeExecArgs {
+                    node: None,
+                    all: true,
+                    stream: false,
+                    stdin: false,
+                    cmd: vec!["uname".into()],
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve01"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)), "got {err:?}");
+
+    let local_file_node_flag = dir.path().join("node_flag.txt");
+    fs::write(&local_file_node_flag, b"hello").unwrap();
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Push(NodePushArgs {
+                    paths: vec![local_file_node_flag.display().to_string(), "/tmp/x".into()],
+                    all: true,
+                    mode: None,
+                    mkdir: false,
+                    recursive: false,
+                }),
+            }),
+            cfg_path.clone(),
+            None,
+            Some("pve01"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)), "got {err:?}");
 
     // 2. node push / pull validation errors
     let local_file = dir.path().join("hello.txt");
@@ -5803,7 +5874,7 @@ insecure = true
             Commands::Templates(TemplatesArgs {
                 storage: None,
                 command: Some(TemplatesCommands::Upload(TemplatesUploadArgs {
-                    file: local_tpl,
+                    file: local_tpl.clone(),
                     all: true,
                     storage: "local".into(),
                 })),
@@ -5818,6 +5889,28 @@ insecure = true
     .unwrap();
     let up_all: serde_json::Value = serde_json::from_slice(&out).unwrap();
     assert_eq!(up_all.as_array().unwrap().len(), 2);
+
+    // 3b. --all upload with explicit -n/--node fails
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: Some(TemplatesCommands::Upload(TemplatesUploadArgs {
+                    file: local_tpl,
+                    all: true,
+                    storage: "local".into(),
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)), "got {err:?}");
 
     // 4. prune --dry-run makes zero DELETE requests
     let mut out = Vec::new();
@@ -6174,7 +6267,7 @@ web = "pve04/101"
     assert_eq!(dry["to_mode"], "privileged");
     let cmds = dry["commands"].as_array().unwrap();
     assert_eq!(cmds[0], "pct stop 101");
-    assert_eq!(cmds[2], "pct destroy 101 --purge");
+    assert_eq!(cmds[2], "pct destroy 101");
 
     // 7. active vzdump task blocks ct backup, ct restore, and live ct convert
     let lock_srv = MockServer::start().await;
@@ -6256,4 +6349,227 @@ web = "pve04/101"
         .unwrap_err();
         assert!(err.to_string().contains("active vzdump task"));
     }
+}
+
+#[tokio::test]
+async fn test_push_pull_running_and_fuzzy_resolution() {
+    let env_name = "PVECTL_TEST_TRANSFER_RES_TOK";
+    unsafe { std::env::set_var(env_name, "user@pam!tok=secret") };
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 101, "name": "web-app", "status": "stopped" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "json", false);
+    let sample_file = dir.path().join("sample.txt");
+    fs::write(&sample_file, "hello\n").unwrap();
+
+    // --running rejects stopped guest on push and pull
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Push(PushArgs {
+                paths: vec![
+                    sample_file.to_string_lossy().into_owned(),
+                    "web-app:/tmp/sample.txt".into(),
+                ],
+                mode: None,
+                mkdir: false,
+                recursive: false,
+                running: true,
+                fuzzy: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { .. }), "got {err:?}");
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Pull(PullArgs {
+                remote: "web-app:/tmp/sample.txt".into(),
+                local: dir.path().join("out.txt"),
+                recursive: false,
+                running: true,
+                fuzzy: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { .. }), "got {err:?}");
+
+    // Without --fuzzy, partial/variant name fails with NotFound
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Push(PushArgs {
+                paths: vec![
+                    sample_file.to_string_lossy().into_owned(),
+                    "webapp:/tmp/sample.txt".into(),
+                ],
+                mode: None,
+                mkdir: false,
+                recursive: false,
+                running: false,
+                fuzzy: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { .. }), "got {err:?}");
+
+    // With --fuzzy + --running, stopped guest is still filtered out before matching
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Pull(PullArgs {
+                remote: "webapp:/tmp/sample.txt".into(),
+                local: dir.path().join("out.txt"),
+                recursive: false,
+                running: true,
+                fuzzy: true,
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { .. }), "got {err:?}");
+}
+
+#[tokio::test]
+async fn test_templates_upload_all_partial_and_total_failure() {
+    let env_name = "PVECTL_TEST_TPL_PARTIAL_TOK";
+    unsafe { std::env::set_var(env_name, "user@pam!tok=secret") };
+
+    let srv_ok = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/storage/local/upload"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "UPID:pve04:00001001:00000001:67521000:imgcopy::root@pam:"
+        })))
+        .mount(&srv_ok)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/tasks/UPID:pve04:00001001:00000001:67521000:imgcopy::root@pam:/status",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "stopped", "exitstatus": "OK" }
+        })))
+        .mount(&srv_ok)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage/local/content"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv_ok)
+        .await;
+
+    let srv_fail = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve03/storage/local/upload"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("upload failed"))
+        .mount(&srv_fail)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            "[defaults]\noutput = \"json\"\nconcurrency = 2\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"{env_name}\"\ninsecure = true\n\
+             [[nodes]]\nname = \"pve03\"\napi_url = \"{}\"\ntoken_env = \"{env_name}\"\ninsecure = true\n",
+            srv_ok.uri(),
+            srv_fail.uri()
+        ),
+    )
+    .unwrap();
+
+    let local_tpl = dir.path().join("debian-13-custom_13.4-1_amd64.tar.xz");
+    fs::write(&local_tpl, b"xz-archive-bytes").unwrap();
+
+    // 1. One node succeeds, one fails: returns Ok with successful node result
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: Some(TemplatesCommands::Upload(TemplatesUploadArgs {
+                    file: local_tpl.clone(),
+                    all: true,
+                    storage: "local".into(),
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let arr: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(arr.as_array().unwrap().len(), 1);
+    assert_eq!(arr[0]["node"], "pve04");
+
+    // 2. All nodes fail: returns Err
+    let fail_cfg_path = write_cfg(dir.path(), &srv_fail.uri(), env_name, "json", false);
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/storage/local/upload"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("upload failed"))
+        .mount(&srv_fail)
+        .await;
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: Some(TemplatesCommands::Upload(TemplatesUploadArgs {
+                    file: local_tpl,
+                    all: true,
+                    storage: "local".into(),
+                })),
+            }),
+            fail_cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::Api { .. }), "got {err:?}");
 }

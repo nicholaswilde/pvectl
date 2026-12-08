@@ -1058,6 +1058,11 @@ async fn run_upload(
     let (filename, size) = validate_upload_template_file(&args.file)?;
 
     let targets: Vec<NodeConfig> = if args.all {
+        if cfg.default_node.is_some() {
+            return Err(PvectlError::InvalidInput(
+                "cannot specify both --node and --all".to_string(),
+            ));
+        }
         select_nodes(cfg, None)?.into_iter().cloned().collect()
     } else {
         let target_node = cfg.default_node.as_deref().ok_or_else(|| {
@@ -1085,46 +1090,64 @@ async fn run_upload(
         let file = args.file.clone();
         let storage = args.storage.clone();
         let filename = filename.clone();
+        let node_name = node_cfg.name.clone();
         async move {
-            let _permit = sem
-                .acquire()
-                .await
-                .map_err(|e| PvectlError::Other(e.to_string()))?;
-            let client = coord.client_for_node(&node_cfg)?;
-            let upid_val = client
-                .upload_template(&node_cfg.name, &storage, &file, &filename, upload_timeout)
-                .await?;
-            let upid = upid_val
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(ToString::to_string);
-            if upid.is_some() {
-                client
-                    .wait_for_upid_value(&node_cfg.name, &upid_val, upload_timeout)
+            let res: Result<TemplateUploadResult> = async {
+                let _permit = sem
+                    .acquire()
+                    .await
+                    .map_err(|e| PvectlError::Other(e.to_string()))?;
+                let client = coord.client_for_node(&node_cfg)?;
+                let upid_val = client
+                    .upload_template(&node_cfg.name, &storage, &file, &filename, upload_timeout)
                     .await?;
+                let upid = upid_val
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToString::to_string);
+                if upid.is_some() {
+                    client
+                        .wait_for_upid_value(&node_cfg.name, &upid_val, upload_timeout)
+                        .await?;
+                }
+                if let Err(e) = client.get_templates(&node_cfg.name, &storage).await {
+                    eprintln!(
+                        "warning: failed refreshing storage '{}' on '{}': {e}",
+                        storage, node_cfg.name
+                    );
+                }
+                Ok(TemplateUploadResult {
+                    node: node_cfg.name,
+                    volid: format!("{storage}:vztmpl/{filename}"),
+                    storage,
+                    filename,
+                    size,
+                    upid,
+                    status: "uploaded".to_string(),
+                })
             }
-            if let Err(e) = client.get_templates(&node_cfg.name, &storage).await {
-                eprintln!(
-                    "warning: failed refreshing storage '{}' on '{}': {e}",
-                    storage, node_cfg.name
-                );
-            }
-            Ok::<TemplateUploadResult, PvectlError>(TemplateUploadResult {
-                node: node_cfg.name,
-                volid: format!("{storage}:vztmpl/{filename}"),
-                storage,
-                filename,
-                size,
-                upid,
-                status: "uploaded".to_string(),
-            })
+            .await;
+            (node_name, res)
         }
     });
 
     let mut results = Vec::new();
-    for res in join_all(tasks).await {
-        results.push(res?);
+    let mut errors = Vec::new();
+    for (node_name, res) in join_all(tasks).await {
+        match res {
+            Ok(item) => results.push(item),
+            Err(err) => errors.push((node_name, err)),
+        }
+    }
+
+    if results.is_empty() && !errors.is_empty() {
+        return Err(errors.remove(0).1);
+    }
+
+    errors.sort_by(|a, b| a.0.cmp(&b.0));
+    for (node_name, err) in &errors {
+        eprintln!("warning: upload to '{node_name}' failed: {err}");
     }
     results.sort_by(|a, b| a.node.cmp(&b.node));
 

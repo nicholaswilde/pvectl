@@ -121,11 +121,17 @@ _pvectl() {
             pvectl__subcmd__cluster__subcmd__help,status)
                 cmd="pvectl__subcmd__cluster__subcmd__help__subcmd__status"
                 ;;
+            pvectl__subcmd__ct,backup)
+                cmd="pvectl__subcmd__ct__subcmd__backup"
+                ;;
             pvectl__subcmd__ct,clone)
                 cmd="pvectl__subcmd__ct__subcmd__clone"
                 ;;
             pvectl__subcmd__ct,config)
                 cmd="pvectl__subcmd__ct__subcmd__config"
+                ;;
+            pvectl__subcmd__ct,convert)
+                cmd="pvectl__subcmd__ct__subcmd__convert"
                 ;;
             pvectl__subcmd__ct,create)
                 cmd="pvectl__subcmd__ct__subcmd__create"
@@ -138,6 +144,9 @@ _pvectl() {
                 ;;
             pvectl__subcmd__ct,restart)
                 cmd="pvectl__subcmd__ct__subcmd__restart"
+                ;;
+            pvectl__subcmd__ct,restore)
+                cmd="pvectl__subcmd__ct__subcmd__restore"
                 ;;
             pvectl__subcmd__ct,rm)
                 cmd="pvectl__subcmd__ct__subcmd__rm"
@@ -157,11 +166,17 @@ _pvectl() {
             pvectl__subcmd__ct,stop)
                 cmd="pvectl__subcmd__ct__subcmd__stop"
                 ;;
+            pvectl__subcmd__ct__subcmd__help,backup)
+                cmd="pvectl__subcmd__ct__subcmd__help__subcmd__backup"
+                ;;
             pvectl__subcmd__ct__subcmd__help,clone)
                 cmd="pvectl__subcmd__ct__subcmd__help__subcmd__clone"
                 ;;
             pvectl__subcmd__ct__subcmd__help,config)
                 cmd="pvectl__subcmd__ct__subcmd__help__subcmd__config"
+                ;;
+            pvectl__subcmd__ct__subcmd__help,convert)
+                cmd="pvectl__subcmd__ct__subcmd__help__subcmd__convert"
                 ;;
             pvectl__subcmd__ct__subcmd__help,create)
                 cmd="pvectl__subcmd__ct__subcmd__help__subcmd__create"
@@ -174,6 +189,9 @@ _pvectl() {
                 ;;
             pvectl__subcmd__ct__subcmd__help,restart)
                 cmd="pvectl__subcmd__ct__subcmd__help__subcmd__restart"
+                ;;
+            pvectl__subcmd__ct__subcmd__help,restore)
+                cmd="pvectl__subcmd__ct__subcmd__help__subcmd__restore"
                 ;;
             pvectl__subcmd__ct__subcmd__help,rm)
                 cmd="pvectl__subcmd__ct__subcmd__help__subcmd__rm"
@@ -274,11 +292,17 @@ _pvectl() {
             pvectl__subcmd__help__subcmd__cluster,status)
                 cmd="pvectl__subcmd__help__subcmd__cluster__subcmd__status"
                 ;;
+            pvectl__subcmd__help__subcmd__ct,backup)
+                cmd="pvectl__subcmd__help__subcmd__ct__subcmd__backup"
+                ;;
             pvectl__subcmd__help__subcmd__ct,clone)
                 cmd="pvectl__subcmd__help__subcmd__ct__subcmd__clone"
                 ;;
             pvectl__subcmd__help__subcmd__ct,config)
                 cmd="pvectl__subcmd__help__subcmd__ct__subcmd__config"
+                ;;
+            pvectl__subcmd__help__subcmd__ct,convert)
+                cmd="pvectl__subcmd__help__subcmd__ct__subcmd__convert"
                 ;;
             pvectl__subcmd__help__subcmd__ct,create)
                 cmd="pvectl__subcmd__help__subcmd__ct__subcmd__create"
@@ -288,6 +312,9 @@ _pvectl() {
                 ;;
             pvectl__subcmd__help__subcmd__ct,restart)
                 cmd="pvectl__subcmd__help__subcmd__ct__subcmd__restart"
+                ;;
+            pvectl__subcmd__help__subcmd__ct,restore)
+                cmd="pvectl__subcmd__help__subcmd__ct__subcmd__restore"
                 ;;
             pvectl__subcmd__help__subcmd__ct,rm)
                 cmd="pvectl__subcmd__help__subcmd__ct__subcmd__rm"
@@ -334,8 +361,14 @@ _pvectl() {
             pvectl__subcmd__help__subcmd__templates,ls)
                 cmd="pvectl__subcmd__help__subcmd__templates__subcmd__ls"
                 ;;
+            pvectl__subcmd__help__subcmd__templates,prune)
+                cmd="pvectl__subcmd__help__subcmd__templates__subcmd__prune"
+                ;;
             pvectl__subcmd__help__subcmd__templates,refresh)
                 cmd="pvectl__subcmd__help__subcmd__templates__subcmd__refresh"
+                ;;
+            pvectl__subcmd__help__subcmd__templates,upload)
+                cmd="pvectl__subcmd__help__subcmd__templates__subcmd__upload"
                 ;;
             pvectl__subcmd__help__subcmd__vm,clone)
                 cmd="pvectl__subcmd__help__subcmd__vm__subcmd__clone"
@@ -430,8 +463,14 @@ _pvectl() {
             pvectl__subcmd__templates,ls)
                 cmd="pvectl__subcmd__templates__subcmd__ls"
                 ;;
+            pvectl__subcmd__templates,prune)
+                cmd="pvectl__subcmd__templates__subcmd__prune"
+                ;;
             pvectl__subcmd__templates,refresh)
                 cmd="pvectl__subcmd__templates__subcmd__refresh"
+                ;;
+            pvectl__subcmd__templates,upload)
+                cmd="pvectl__subcmd__templates__subcmd__upload"
                 ;;
             pvectl__subcmd__templates__subcmd__help,help)
                 cmd="pvectl__subcmd__templates__subcmd__help__subcmd__help"
@@ -439,8 +478,14 @@ _pvectl() {
             pvectl__subcmd__templates__subcmd__help,ls)
                 cmd="pvectl__subcmd__templates__subcmd__help__subcmd__ls"
                 ;;
+            pvectl__subcmd__templates__subcmd__help,prune)
+                cmd="pvectl__subcmd__templates__subcmd__help__subcmd__prune"
+                ;;
             pvectl__subcmd__templates__subcmd__help,refresh)
                 cmd="pvectl__subcmd__templates__subcmd__help__subcmd__refresh"
+                ;;
+            pvectl__subcmd__templates__subcmd__help,upload)
+                cmd="pvectl__subcmd__templates__subcmd__help__subcmd__upload"
                 ;;
             pvectl__subcmd__vm,clone)
                 cmd="pvectl__subcmd__vm__subcmd__clone"
@@ -1005,12 +1050,74 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__ct)
-            opts="-C -n -o -t -k -h --config --node --output --concurrency --timeout --insecure --help create start stop shutdown restart status config set clone export rm help"
+            opts="-C -n -o -t -k -h --config --node --output --concurrency --timeout --insecure --help create start stop shutdown restart status config set clone export backup restore convert rm help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -C)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --node)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -n)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --output)
+                    COMPREPLY=($(compgen -W "table json plain" -- "${cur}"))
+                    return 0
+                    ;;
+                -o)
+                    COMPREPLY=($(compgen -W "table json plain" -- "${cur}"))
+                    return 0
+                    ;;
+                --concurrency)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --timeout)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -t)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__ct__subcmd__backup)
+            opts="-C -n -o -t -k -h --storage --compress --mode --wait --config --node --output --concurrency --timeout --insecure --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --storage)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --compress)
+                    COMPREPLY=($(compgen -W "zstd gzip lzo none" -- "${cur}"))
+                    return 0
+                    ;;
+                --mode)
+                    COMPREPLY=($(compgen -W "snapshot suspend stop" -- "${cur}"))
+                    return 0
+                    ;;
                 --config)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -1131,6 +1238,64 @@ _pvectl() {
                 return 0
             fi
             case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -C)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --node)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -n)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --output)
+                    COMPREPLY=($(compgen -W "table json plain" -- "${cur}"))
+                    return 0
+                    ;;
+                -o)
+                    COMPREPLY=($(compgen -W "table json plain" -- "${cur}"))
+                    return 0
+                    ;;
+                --concurrency)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --timeout)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -t)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__ct__subcmd__convert)
+            opts="-C -n -o -t -k -h --privileged --unprivileged --backup-storage --target-storage --dry-run --config --node --output --concurrency --timeout --insecure --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --backup-storage)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --target-storage)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --config)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -1347,8 +1512,22 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__ct__subcmd__help)
-            opts="create start stop shutdown restart status config set clone export rm help"
+            opts="create start stop shutdown restart status config set clone export backup restore convert rm help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__ct__subcmd__help__subcmd__backup)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -1375,6 +1554,20 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__ct__subcmd__help__subcmd__config)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__ct__subcmd__help__subcmd__convert)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -1431,6 +1624,20 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__ct__subcmd__help__subcmd__restart)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__ct__subcmd__help__subcmd__restore)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -1535,6 +1742,60 @@ _pvectl() {
                 return 0
             fi
             case "${prev}" in
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -C)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --node)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -n)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --output)
+                    COMPREPLY=($(compgen -W "table json plain" -- "${cur}"))
+                    return 0
+                    ;;
+                -o)
+                    COMPREPLY=($(compgen -W "table json plain" -- "${cur}"))
+                    return 0
+                    ;;
+                --concurrency)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --timeout)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -t)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__ct__subcmd__restore)
+            opts="-C -n -o -t -k -h --storage --privileged --unprivileged --force --wait --config --node --output --concurrency --timeout --insecure --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --storage)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --config)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -2107,8 +2368,22 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__help__subcmd__ct)
-            opts="create start stop shutdown restart status config set clone export rm"
+            opts="create start stop shutdown restart status config set clone export backup restore convert rm"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__help__subcmd__ct__subcmd__backup)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
@@ -2135,6 +2410,20 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__help__subcmd__ct__subcmd__config)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__help__subcmd__ct__subcmd__convert)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -2177,6 +2466,20 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__help__subcmd__ct__subcmd__restart)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__help__subcmd__ct__subcmd__restore)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -2597,7 +2900,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__help__subcmd__templates)
-            opts="ls refresh"
+            opts="ls upload prune refresh"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2624,7 +2927,35 @@ _pvectl() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        pvectl__subcmd__help__subcmd__templates__subcmd__prune)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         pvectl__subcmd__help__subcmd__templates__subcmd__refresh)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__help__subcmd__templates__subcmd__upload)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -3427,7 +3758,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__pull)
-            opts="-r -C -n -o -t -k -h --recursive --config --node --output --concurrency --timeout --insecure --help"
+            opts="-r -C -n -o -t -k -h --recursive --running --fuzzy --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3477,7 +3808,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__push)
-            opts="-m -r -C -n -o -t -k -h --perms --mode --mkdir --recursive --config --node --output --concurrency --timeout --insecure --help"
+            opts="-m -r -C -n -o -t -k -h --perms --mode --mkdir --recursive --running --fuzzy --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4043,7 +4374,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__templates)
-            opts="-C -n -o -t -k -h --storage --config --node --output --concurrency --timeout --insecure --help ls refresh help"
+            opts="-C -n -o -t -k -h --storage --config --node --output --concurrency --timeout --insecure --help ls upload prune refresh help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4097,7 +4428,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__templates__subcmd__help)
-            opts="ls refresh help"
+            opts="ls upload prune refresh help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -4138,7 +4469,35 @@ _pvectl() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        pvectl__subcmd__templates__subcmd__help__subcmd__prune)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         pvectl__subcmd__templates__subcmd__help__subcmd__refresh)
+            opts=""
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__templates__subcmd__help__subcmd__upload)
             opts=""
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
@@ -4159,6 +4518,68 @@ _pvectl() {
                 return 0
             fi
             case "${prev}" in
+                --storage)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -C)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --node)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -n)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --output)
+                    COMPREPLY=($(compgen -W "table json plain" -- "${cur}"))
+                    return 0
+                    ;;
+                -o)
+                    COMPREPLY=($(compgen -W "table json plain" -- "${cur}"))
+                    return 0
+                    ;;
+                --concurrency)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --timeout)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -t)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__templates__subcmd__prune)
+            opts="-C -n -o -t -k -h --keep --match --storage --dry-run --config --node --output --concurrency --timeout --insecure --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --keep)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --match)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --storage)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -4243,6 +4664,60 @@ _pvectl() {
                     ;;
                 --compress)
                     COMPREPLY=($(compgen -W "zstd gzip lzo none" -- "${cur}"))
+                    return 0
+                    ;;
+                --config)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -C)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --node)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -n)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --output)
+                    COMPREPLY=($(compgen -W "table json plain" -- "${cur}"))
+                    return 0
+                    ;;
+                -o)
+                    COMPREPLY=($(compgen -W "table json plain" -- "${cur}"))
+                    return 0
+                    ;;
+                --concurrency)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --timeout)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                -t)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                *)
+                    COMPREPLY=()
+                    ;;
+            esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        pvectl__subcmd__templates__subcmd__upload)
+            opts="-C -n -o -t -k -h --all --storage --config --node --output --concurrency --timeout --insecure --help"
+            if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
+                COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+                return 0
+            fi
+            case "${prev}" in
+                --storage)
+                    COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
                 --config)

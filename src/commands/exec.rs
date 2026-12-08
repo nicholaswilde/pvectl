@@ -15,7 +15,9 @@ use crate::pve::client::ProxmoxClient;
 use crate::pve::models::{GuestInfo, GuestKind};
 use crate::pve::{resolve_target_with, MultiNodeCoordinator, TargetResolveOptions};
 use crate::ssh::{
-    run_pct_exec, run_pct_exec_stream, run_ssh, run_ssh_stream, shell_escape, SshOptions,
+    run_pct_exec, run_pct_exec_stream, run_pct_exec_stream_with_input, run_pct_exec_with_input,
+    run_ssh, run_ssh_stream, run_ssh_stream_with_input, run_ssh_with_input, shell_escape,
+    SshOptions,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -71,56 +73,125 @@ pub fn parse_env_vars(raw: &[String]) -> Result<Vec<(String, String)>> {
     Ok(vars)
 }
 
-/// Construct the guest argv, wrapping in `sh -c` when `--cwd`, `--env`, or `--script` is used.
-pub fn build_guest_command(
+/// Built guest command argv plus optional stdin payload (used for `--script`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestCommand {
+    pub argv: Vec<String>,
+    pub stdin_payload: Option<String>,
+}
+
+/// Validate script content (reject NUL bytes) and normalize CRLF (`\r\n`) to LF (`\n`).
+pub fn normalize_script_content(script: &str) -> Result<String> {
+    if script.contains('\0') {
+        return Err(PvectlError::InvalidInput(
+            "script cannot contain NUL bytes".to_string(),
+        ));
+    }
+    Ok(script.replace("\r\n", "\n"))
+}
+
+fn append_script_cleanup_traps(lines: &mut Vec<String>) {
+    lines.push("trap 'rm -f \"$_pvectl_tmp\"' EXIT".to_string());
+    lines.push("trap 'rm -f \"$_pvectl_tmp\"; exit 130' INT".to_string());
+    lines.push("trap 'rm -f \"$_pvectl_tmp\"; exit 143' TERM".to_string());
+    lines.push("trap 'rm -f \"$_pvectl_tmp\"; exit 129' HUP".to_string());
+}
+
+fn append_script_exec_lines(
+    lines: &mut Vec<String>,
+    has_shebang: bool,
+    cwd: Option<&str>,
+    envs: &[(String, String)],
+    redirect_dev_null: bool,
+) {
+    if let Some(dir) = cwd {
+        lines.push(format!("cd -- {} || exit 1", shell_escape(dir)));
+    }
+    if !envs.is_empty() {
+        let assignments: Vec<String> = envs
+            .iter()
+            .map(|(k, v)| format!("{k}={}", shell_escape(v)))
+            .collect();
+        lines.push(format!("export {} || exit 1", assignments.join(" ")));
+    }
+    let suffix = if redirect_dev_null { " </dev/null" } else { "" };
+    if has_shebang {
+        lines.push(format!("\"$_pvectl_tmp\" \"$@\"{suffix}"));
+    } else {
+        lines.push(format!("sh \"$_pvectl_tmp\" \"$@\"{suffix}"));
+    }
+}
+
+/// Build the remote shell command that stages a script from stdin into a temp file and prints its path.
+pub fn build_stage_script_command(has_shebang: bool) -> Vec<String> {
+    let mut lines = vec![
+        "_pvectl_tmp=$(mktemp /tmp/pvectl-script.XXXXXX) || exit 1".to_string(),
+        "cat > \"$_pvectl_tmp\" || { rm -f \"$_pvectl_tmp\"; exit 1; }".to_string(),
+    ];
+    if has_shebang {
+        lines
+            .push("chmod 0700 \"$_pvectl_tmp\" || { rm -f \"$_pvectl_tmp\"; exit 1; }".to_string());
+    }
+    lines.push("printf '%s' \"$_pvectl_tmp\"".to_string());
+    vec!["sh".to_string(), "-c".to_string(), lines.join("\n")]
+}
+
+/// Build the remote shell command that executes an already-staged temp script while inheriting stdin.
+pub fn build_staged_script_exec_command(
+    remote_path: &str,
+    has_shebang: bool,
     cmd: &[String],
     cwd: Option<&str>,
     envs: &[(String, String)],
-    script_content: Option<&str>,
 ) -> Result<Vec<String>> {
     if cwd == Some("") {
         return Err(PvectlError::InvalidInput(
             "--cwd cannot be empty".to_string(),
         ));
     }
+    if remote_path.trim().is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "staged script path cannot be empty".to_string(),
+        ));
+    }
+    let mut lines = vec![format!("_pvectl_tmp={}", shell_escape(remote_path))];
+    append_script_cleanup_traps(&mut lines);
+    append_script_exec_lines(&mut lines, has_shebang, cwd, envs, false);
 
-    if let Some(script) = script_content {
-        if script.contains('\0') {
-            return Err(PvectlError::InvalidInput(
-                "script cannot contain NUL bytes".to_string(),
-            ));
-        }
+    let mut argv = vec![
+        "sh".to_string(),
+        "-c".to_string(),
+        lines.join("\n"),
+        "pvectl".to_string(),
+    ];
+    argv.extend(cmd.iter().cloned());
+    Ok(argv)
+}
 
-        let has_shebang = script.starts_with("#!");
-        let mut lines = vec![
-            "_pvectl_tmp=$(mktemp /tmp/pvectl-script.XXXXXX) || exit 1".to_string(),
-            "trap 'rm -f \"$_pvectl_tmp\"' EXIT".to_string(),
-            "trap 'rm -f \"$_pvectl_tmp\"; exit 130' INT".to_string(),
-            "trap 'rm -f \"$_pvectl_tmp\"; exit 143' TERM".to_string(),
-            "trap 'rm -f \"$_pvectl_tmp\"; exit 129' HUP".to_string(),
-            format!(
-                "printf '%s' {} > \"$_pvectl_tmp\" || exit 1",
-                shell_escape(script)
-            ),
-        ];
+/// Construct the guest command, wrapping in `sh -c` when `--cwd`, `--env`, or `--script` is used.
+pub fn build_guest_command(
+    cmd: &[String],
+    cwd: Option<&str>,
+    envs: &[(String, String)],
+    script_content: Option<&str>,
+) -> Result<GuestCommand> {
+    if cwd == Some("") {
+        return Err(PvectlError::InvalidInput(
+            "--cwd cannot be empty".to_string(),
+        ));
+    }
+
+    if let Some(raw_script) = script_content {
+        let normalized = normalize_script_content(raw_script)?;
+        let has_shebang = normalized.starts_with("#!");
+        let mut lines =
+            vec!["_pvectl_tmp=$(mktemp /tmp/pvectl-script.XXXXXX) || exit 1".to_string()];
+        append_script_cleanup_traps(&mut lines);
+        lines.push("cat > \"$_pvectl_tmp\" || exit 1".to_string());
         if has_shebang {
             lines.push("chmod 0700 \"$_pvectl_tmp\" || exit 1".to_string());
         }
-        if let Some(dir) = cwd {
-            lines.push(format!("cd -- {} || exit 1", shell_escape(dir)));
-        }
-        if !envs.is_empty() {
-            let assignments: Vec<String> = envs
-                .iter()
-                .map(|(k, v)| format!("{k}={}", shell_escape(v)))
-                .collect();
-            lines.push(format!("export {} || exit 1", assignments.join(" ")));
-        }
-        if has_shebang {
-            lines.push("\"$_pvectl_tmp\" \"$@\"".to_string());
-        } else {
-            lines.push("sh \"$_pvectl_tmp\" \"$@\"".to_string());
-        }
+        append_script_exec_lines(&mut lines, has_shebang, cwd, envs, true);
 
         let mut argv = vec![
             "sh".to_string(),
@@ -129,7 +200,10 @@ pub fn build_guest_command(
             "pvectl".to_string(),
         ];
         argv.extend(cmd.iter().cloned());
-        return Ok(argv);
+        return Ok(GuestCommand {
+            argv,
+            stdin_payload: Some(normalized),
+        });
     }
 
     if cmd.is_empty() {
@@ -139,7 +213,10 @@ pub fn build_guest_command(
     }
 
     if cwd.is_none() && envs.is_empty() {
-        return Ok(cmd.to_vec());
+        return Ok(GuestCommand {
+            argv: cmd.to_vec(),
+            stdin_payload: None,
+        });
     }
 
     let mut parts = Vec::new();
@@ -162,7 +239,10 @@ pub fn build_guest_command(
         "pvectl".to_string(),
     ];
     argv.extend(cmd.iter().cloned());
-    Ok(argv)
+    Ok(GuestCommand {
+        argv,
+        stdin_payload: None,
+    })
 }
 
 pub async fn run(
@@ -212,7 +292,7 @@ pub async fn run(
             })
         })
         .transpose()?;
-    let effective_cmd = build_guest_command(
+    let mut effective_cmd = build_guest_command(
         &args.cmd,
         args.cwd.as_deref(),
         &envs,
@@ -281,6 +361,33 @@ pub async fn run(
     let global_insecure = cfg.insecure;
     let ssh_opts = SshOptions::from_config(cfg, timeout_secs, args.stdin);
 
+    if args.stdin {
+        if let Some(normalized) = effective_cmd.stdin_payload.take() {
+            let guest = &targets[0];
+            let node_cfg = cfg
+                .nodes
+                .iter()
+                .find(|n| n.name == guest.node)
+                .ok_or_else(|| PvectlError::NotFound {
+                    target: guest.node.clone(),
+                })?;
+            let has_shebang = normalized.starts_with("#!");
+            let remote_tmp =
+                stage_script_on_guest(guest, node_cfg, &normalized, has_shebang, &ssh_opts).await?;
+            let staged_argv = build_staged_script_exec_command(
+                &remote_tmp,
+                has_shebang,
+                &args.cmd,
+                args.cwd.as_deref(),
+                &envs,
+            )?;
+            effective_cmd = GuestCommand {
+                argv: staged_argv,
+                stdin_payload: None,
+            };
+        }
+    }
+
     if args.stream {
         let guest = &targets[0];
         let node_cfg = cfg
@@ -293,7 +400,8 @@ pub async fn run(
         let exit_code = exec_on_guest_stream(
             guest,
             node_cfg,
-            &effective_cmd,
+            &effective_cmd.argv,
+            effective_cmd.stdin_payload.as_deref(),
             timeout_secs,
             global_insecure,
             &ssh_opts,
@@ -310,11 +418,13 @@ pub async fn run(
     }
 
     let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
-    let cmd = effective_cmd;
+    let cmd = effective_cmd.argv;
+    let stdin_payload = effective_cmd.stdin_payload;
 
     let futures = targets.into_iter().map(|guest| {
         let sem = Arc::clone(&sem);
         let cmd = cmd.clone();
+        let stdin_payload = stdin_payload.clone();
         let ssh_opts = ssh_opts.clone();
         let node_cfg = cfg.nodes.iter().find(|n| n.name == guest.node).cloned();
         async move {
@@ -329,6 +439,7 @@ pub async fn run(
                 &guest,
                 &node_cfg,
                 &cmd,
+                stdin_payload.as_deref(),
                 timeout_secs,
                 global_insecure,
                 &ssh_opts,
@@ -433,25 +544,98 @@ async fn poll_qemu_agent_exec(
     }
 }
 
+async fn stage_script_on_guest(
+    guest: &GuestInfo,
+    node_cfg: &NodeConfig,
+    normalized_script: &str,
+    has_shebang: bool,
+    ssh_opts: &SshOptions,
+) -> Result<String> {
+    let stage_cmd = build_stage_script_command(has_shebang);
+    let stage_opts = SshOptions {
+        inherit_stdin: false,
+        ..ssh_opts.clone()
+    };
+    let output = match guest.kind {
+        GuestKind::Lxc => {
+            run_pct_exec_with_input(
+                node_cfg.effective_ssh_host(),
+                guest.vmid,
+                &stage_cmd,
+                normalized_script.as_bytes(),
+                &stage_opts,
+            )
+            .await?
+        }
+        GuestKind::Qemu => {
+            run_ssh_with_input(
+                &guest.name,
+                &stage_cmd,
+                normalized_script.as_bytes(),
+                &stage_opts,
+            )
+            .await?
+        }
+    };
+    if output.exit_code != 0 {
+        return Err(PvectlError::ExecFailed {
+            exit_code: output.exit_code,
+            message: if output.stderr.trim().is_empty() {
+                format!(
+                    "failed staging script on {}/{} (exit {})",
+                    guest.node, guest.name, output.exit_code
+                )
+            } else {
+                output.stderr.trim().to_string()
+            },
+        });
+    }
+    let path = output.stdout.trim().to_string();
+    if path.is_empty() {
+        return Err(PvectlError::Other(format!(
+            "failed staging script on {}/{}: empty temp path",
+            guest.node, guest.name
+        )));
+    }
+    Ok(path)
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn exec_on_guest_stream(
     guest: &GuestInfo,
     node_cfg: &NodeConfig,
     cmd: &[String],
+    stdin_payload: Option<&str>,
     timeout_secs: u64,
     global_insecure: bool,
     ssh_opts: &SshOptions,
     out: &mut dyn Write,
 ) -> Result<i32> {
     match guest.kind {
-        GuestKind::Lxc => {
-            run_pct_exec_stream(node_cfg.effective_ssh_host(), guest.vmid, cmd, ssh_opts).await
-        }
+        GuestKind::Lxc => match stdin_payload {
+            Some(payload) => {
+                run_pct_exec_stream_with_input(
+                    node_cfg.effective_ssh_host(),
+                    guest.vmid,
+                    cmd,
+                    payload.as_bytes(),
+                    ssh_opts,
+                )
+                .await
+            }
+            None => {
+                run_pct_exec_stream(node_cfg.effective_ssh_host(), guest.vmid, cmd, ssh_opts).await
+            }
+        },
         GuestKind::Qemu => {
             if ssh_opts.inherit_stdin {
                 return run_ssh_stream(&guest.name, cmd, ssh_opts).await;
             }
             let client = single_node_client(node_cfg, timeout_secs, global_insecure)?;
-            match client.agent_exec(&guest.node, guest.vmid, cmd).await {
+            match client
+                .agent_exec_with_input(&guest.node, guest.vmid, cmd, stdin_payload)
+                .await
+            {
                 Ok(started) => {
                     let result =
                         poll_qemu_agent_exec(&client, guest, started.pid, timeout_secs).await?;
@@ -464,7 +648,18 @@ async fn exec_on_guest_stream(
                 }
                 Err(_) => {
                     // Fallback to SSH directly to guest hostname when QEMU guest-agent is unavailable.
-                    run_ssh_stream(&guest.name, cmd, ssh_opts).await
+                    match stdin_payload {
+                        Some(payload) => {
+                            run_ssh_stream_with_input(
+                                &guest.name,
+                                cmd,
+                                payload.as_bytes(),
+                                ssh_opts,
+                            )
+                            .await
+                        }
+                        None => run_ssh_stream(&guest.name, cmd, ssh_opts).await,
+                    }
                 }
             }
         }
@@ -475,14 +670,28 @@ async fn exec_on_guest(
     guest: &GuestInfo,
     node_cfg: &NodeConfig,
     cmd: &[String],
+    stdin_payload: Option<&str>,
     timeout_secs: u64,
     global_insecure: bool,
     ssh_opts: &SshOptions,
 ) -> Result<ExecResult> {
     match guest.kind {
         GuestKind::Lxc => {
-            let output =
-                run_pct_exec(node_cfg.effective_ssh_host(), guest.vmid, cmd, ssh_opts).await?;
+            let output = match stdin_payload {
+                Some(payload) => {
+                    run_pct_exec_with_input(
+                        node_cfg.effective_ssh_host(),
+                        guest.vmid,
+                        cmd,
+                        payload.as_bytes(),
+                        ssh_opts,
+                    )
+                    .await?
+                }
+                None => {
+                    run_pct_exec(node_cfg.effective_ssh_host(), guest.vmid, cmd, ssh_opts).await?
+                }
+            };
             Ok(ExecResult {
                 node: guest.node.clone(),
                 vmid: guest.vmid,
@@ -506,13 +715,22 @@ async fn exec_on_guest(
             }
             let client = single_node_client(node_cfg, timeout_secs, global_insecure)?;
 
-            match client.agent_exec(&guest.node, guest.vmid, cmd).await {
+            match client
+                .agent_exec_with_input(&guest.node, guest.vmid, cmd, stdin_payload)
+                .await
+            {
                 Ok(started) => {
                     poll_qemu_agent_exec(&client, guest, started.pid, timeout_secs).await
                 }
                 Err(_) => {
                     // Fallback to SSH directly to guest hostname when QEMU guest-agent is unavailable.
-                    let output = run_ssh(&guest.name, cmd, ssh_opts).await?;
+                    let output = match stdin_payload {
+                        Some(payload) => {
+                            run_ssh_with_input(&guest.name, cmd, payload.as_bytes(), ssh_opts)
+                                .await?
+                        }
+                        None => run_ssh(&guest.name, cmd, ssh_opts).await?,
+                    };
                     Ok(ExecResult {
                         node: guest.node.clone(),
                         vmid: guest.vmid,
@@ -622,19 +840,28 @@ mod tests {
     fn test_build_guest_command_variants() {
         // Passthrough when no cwd/env/script
         let plain = build_guest_command(&["uname".into(), "-a".into()], None, &[], None).unwrap();
-        assert_eq!(plain, vec!["uname", "-a"]);
+        assert_eq!(
+            plain,
+            GuestCommand {
+                argv: vec!["uname".into(), "-a".into()],
+                stdin_payload: None,
+            }
+        );
 
         // --cwd only
         let cwd_only = build_guest_command(&["ls".into()], Some("/opt/my app"), &[], None).unwrap();
         assert_eq!(
             cwd_only,
-            vec![
-                "sh",
-                "-c",
-                "cd -- '/opt/my app' && exec \"$@\"",
-                "pvectl",
-                "ls"
-            ]
+            GuestCommand {
+                argv: vec![
+                    "sh".into(),
+                    "-c".into(),
+                    "cd -- '/opt/my app' && exec \"$@\"".into(),
+                    "pvectl".into(),
+                    "ls".into(),
+                ],
+                stdin_payload: None,
+            }
         );
 
         // --env only
@@ -642,48 +869,99 @@ mod tests {
         let env_only = build_guest_command(&["env".into()], None, &envs, None).unwrap();
         assert_eq!(
             env_only,
-            vec![
-                "sh",
-                "-c",
-                "export FOO='bar baz' && exec \"$@\"",
-                "pvectl",
-                "env"
-            ]
+            GuestCommand {
+                argv: vec![
+                    "sh".into(),
+                    "-c".into(),
+                    "export FOO='bar baz' && exec \"$@\"".into(),
+                    "pvectl".into(),
+                    "env".into(),
+                ],
+                stdin_payload: None,
+            }
         );
 
         // --cwd + --env combined
         let both = build_guest_command(&["pwd".into()], Some("/srv"), &envs, None).unwrap();
         assert_eq!(
             both,
-            vec![
-                "sh",
-                "-c",
-                "cd -- /srv && export FOO='bar baz' && exec \"$@\"",
-                "pvectl",
-                "pwd"
-            ]
+            GuestCommand {
+                argv: vec![
+                    "sh".into(),
+                    "-c".into(),
+                    "cd -- /srv && export FOO='bar baz' && exec \"$@\"".into(),
+                    "pvectl".into(),
+                    "pwd".into(),
+                ],
+                stdin_payload: None,
+            }
         );
 
-        // --script without shebang uses sh
+        // --script without shebang uses stdin_payload + cat > temp + sh
         let script_plain =
             build_guest_command(&["arg1".into()], Some("/tmp"), &envs, Some("echo \"$1\""))
                 .unwrap();
-        assert_eq!(&script_plain[..2], &["sh", "-c"]);
-        assert_eq!(&script_plain[3..], &["pvectl", "arg1"]);
-        assert!(script_plain[2].contains("sh \"$_pvectl_tmp\" \"$@\""));
-        assert!(!script_plain[2].contains("chmod 0700"));
+        assert_eq!(&script_plain.argv[..2], &["sh", "-c"]);
+        assert_eq!(&script_plain.argv[3..], &["pvectl", "arg1"]);
+        assert!(script_plain.argv[2].contains("cat > \"$_pvectl_tmp\" || exit 1"));
+        assert!(script_plain.argv[2].contains("sh \"$_pvectl_tmp\" \"$@\" </dev/null"));
+        assert!(!script_plain.argv[2].contains("chmod 0700"));
+        assert!(!script_plain.argv[2].contains("echo \"$1\""));
+        assert_eq!(script_plain.stdin_payload.as_deref(), Some("echo \"$1\""));
 
-        // --script with shebang uses chmod + direct exec (not shell exec)
+        // --script with CRLF shebang normalizes CRLF, uses chmod + direct exec, keeps body out of argv
         let script_shebang =
-            build_guest_command(&[], None, &[], Some("#!/bin/sh\necho hi\n")).unwrap();
-        assert!(script_shebang[2].contains("chmod 0700 \"$_pvectl_tmp\" || exit 1"));
-        assert!(script_shebang[2].contains("\"$_pvectl_tmp\" \"$@\""));
-        assert!(!script_shebang[2].contains("exec \"$_pvectl_tmp\""));
+            build_guest_command(&[], None, &[], Some("#!/bin/sh\r\necho hi\r\n")).unwrap();
+        assert!(script_shebang.argv[2].contains("chmod 0700 \"$_pvectl_tmp\" || exit 1"));
+        assert!(script_shebang.argv[2].contains("\"$_pvectl_tmp\" \"$@\" </dev/null"));
+        assert!(!script_shebang.argv[2].contains("exec \"$_pvectl_tmp\""));
+        assert!(!script_shebang.argv[2].contains("echo hi"));
+        assert_eq!(
+            script_shebang.stdin_payload.as_deref(),
+            Some("#!/bin/sh\necho hi\n")
+        );
 
         // Error cases
         assert!(build_guest_command(&["ls".into()], Some(""), &[], None).is_err());
         assert!(build_guest_command(&[], None, &[], None).is_err());
         assert!(build_guest_command(&[], None, &[], Some("a\0b")).is_err());
+    }
+
+    #[cfg(unix)]
+    fn run_guest_cmd_with_sh(
+        cmd: &GuestCommand,
+        extra_stdin: Option<&[u8]>,
+    ) -> std::process::Output {
+        use std::io::Write;
+        use std::process::Stdio;
+
+        let mut proc_cmd = std::process::Command::new(&cmd.argv[0]);
+        proc_cmd
+            .args(&cmd.argv[1..])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let stdin_bytes: Option<Vec<u8>> = cmd
+            .stdin_payload
+            .as_ref()
+            .map(|s| s.as_bytes().to_vec())
+            .or_else(|| extra_stdin.map(|b| b.to_vec()));
+        if stdin_bytes.is_some() {
+            proc_cmd.stdin(Stdio::piped());
+        } else {
+            proc_cmd.stdin(Stdio::null());
+        }
+        let mut child = proc_cmd.spawn().unwrap();
+        let writer_handle = stdin_bytes.map(|bytes| {
+            let mut stdin = child.stdin.take().unwrap();
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(&bytes);
+            })
+        });
+        let output = child.wait_with_output().unwrap();
+        if let Some(handle) = writer_handle {
+            handle.join().unwrap();
+        }
+        output
     }
 
     #[cfg(unix)]
@@ -700,7 +978,7 @@ mod tests {
         ];
 
         // 1. --cwd + --env preserves literal values and cwd
-        let cmd_argv = build_guest_command(
+        let cmd_built = build_guest_command(
             &[
                 "sh".into(),
                 "-c".into(),
@@ -711,10 +989,7 @@ mod tests {
             None,
         )
         .unwrap();
-        let out = std::process::Command::new(&cmd_argv[0])
-            .args(&cmd_argv[1..])
-            .output()
-            .unwrap();
+        let out = run_guest_cmd_with_sh(&cmd_built, None);
         assert!(out.status.success(), "{:?}", out);
         assert_eq!(
             String::from_utf8_lossy(&out.stdout),
@@ -728,17 +1003,14 @@ mod tests {
             "printf '%s' \"$0\" > {m}\nprintf '%s|%s|%s' \"$PWD\" \"$MSG\" \"$1\"\nexit 42\n",
             m = shell_escape(marker_str)
         );
-        let script_argv = build_guest_command(
+        let script_built = build_guest_command(
             &["hello world".into()],
             Some(target_str),
             &envs,
             Some(&script),
         )
         .unwrap();
-        let out = std::process::Command::new(&script_argv[0])
-            .args(&script_argv[1..])
-            .output()
-            .unwrap();
+        let out = run_guest_cmd_with_sh(&script_built, None);
         assert_eq!(out.status.code(), Some(42));
         assert_eq!(
             String::from_utf8_lossy(&out.stdout),
@@ -750,25 +1022,69 @@ mod tests {
             "temp script {tmp_created} was not cleaned up"
         );
 
-        // 3. Shebang --script cleans up temp file and passes args
+        // 3. CRLF shebang --script runs cleanly on Linux and cleans up temp file
         let marker2 = dir.path().join("tmp_path2.txt");
         let marker2_str = marker2.to_str().unwrap();
         let shebang_script = format!(
-            "#!/bin/sh\nprintf '%s' \"$0\" > {m}\nprintf '%s' \"$1\"\n",
+            "#!/bin/sh\r\nprintf '%s' \"$0\" > {m}\r\nprintf '%s' \"$1\"\r\n",
             m = shell_escape(marker2_str)
         );
-        let shebang_argv =
+        let shebang_built =
             build_guest_command(&["pos1".into()], None, &[], Some(&shebang_script)).unwrap();
-        let out2 = std::process::Command::new(&shebang_argv[0])
-            .args(&shebang_argv[1..])
-            .output()
-            .unwrap();
+        let out2 = run_guest_cmd_with_sh(&shebang_built, None);
         assert!(out2.status.success(), "{:?}", out2);
         assert_eq!(String::from_utf8_lossy(&out2.stdout), "pos1");
         let tmp_created2 = std::fs::read_to_string(&marker2).unwrap();
         assert!(
             !std::path::Path::new(&tmp_created2).exists(),
             "temp script {tmp_created2} was not cleaned up"
+        );
+
+        // 4. Large script (>200 KiB) stays below 1 KiB in argv and executes cleanly
+        let padding = "# ".to_string() + &"x".repeat(220 * 1024) + "\n";
+        let big_script = format!("#!/bin/sh\n{padding}printf '%s' \"big-$1\"\n");
+        let big_built = build_guest_command(&["ok".into()], None, &[], Some(&big_script)).unwrap();
+        let total_argv_bytes: usize = big_built.argv.iter().map(String::len).sum();
+        assert!(
+            total_argv_bytes < 1024,
+            "expected small argv, got {total_argv_bytes} bytes"
+        );
+        let out3 = run_guest_cmd_with_sh(&big_built, None);
+        assert!(out3.status.success(), "{:?}", out3);
+        assert_eq!(String::from_utf8_lossy(&out3.stdout), "big-ok");
+
+        // 5. Staged script helpers preserve user stdin on execution and clean up temp file
+        let marker3 = dir.path().join("tmp_path3.txt");
+        let marker3_str = marker3.to_str().unwrap();
+        let staged_script = format!(
+            "#!/bin/sh\r\nprintf '%s' \"$0\" > {m}\r\ncat\r\n",
+            m = shell_escape(marker3_str)
+        );
+        let normalized_staged = normalize_script_content(&staged_script).unwrap();
+        let stage_cmd = GuestCommand {
+            argv: build_stage_script_command(true),
+            stdin_payload: Some(normalized_staged),
+        };
+        let stage_out = run_guest_cmd_with_sh(&stage_cmd, None);
+        assert!(stage_out.status.success(), "{:?}", stage_out);
+        let staged_path = String::from_utf8_lossy(&stage_out.stdout)
+            .trim()
+            .to_string();
+        assert!(!staged_path.is_empty());
+
+        let exec_staged_argv =
+            build_staged_script_exec_command(&staged_path, true, &[], None, &[]).unwrap();
+        let exec_staged = GuestCommand {
+            argv: exec_staged_argv,
+            stdin_payload: None,
+        };
+        let out4 = run_guest_cmd_with_sh(&exec_staged, Some(b"user-stdin-data"));
+        assert!(out4.status.success(), "{:?}", out4);
+        assert_eq!(String::from_utf8_lossy(&out4.stdout), "user-stdin-data");
+        let tmp_created3 = std::fs::read_to_string(&marker3).unwrap();
+        assert!(
+            !std::path::Path::new(&tmp_created3).exists(),
+            "staged temp script {tmp_created3} was not cleaned up"
         );
     }
 

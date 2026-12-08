@@ -226,6 +226,14 @@ pub struct PushArgs {
     /// Copy directories recursively
     #[arg(short = 'r', long)]
     pub recursive: bool,
+
+    /// Restrict target resolution to running guests
+    #[arg(long)]
+    pub running: bool,
+
+    /// Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)
+    #[arg(long)]
+    pub fuzzy: bool,
 }
 
 impl PushArgs {
@@ -253,6 +261,14 @@ pub struct PullArgs {
     /// Copy directories recursively
     #[arg(short = 'r', long)]
     pub recursive: bool,
+
+    /// Restrict target resolution to running guests
+    #[arg(long)]
+    pub running: bool,
+
+    /// Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)
+    #[arg(long)]
+    pub fuzzy: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1302,6 +1318,8 @@ mod tests {
                 assert!(args.mode.is_none());
                 assert!(!args.mkdir);
                 assert!(!args.recursive);
+                assert!(!args.running);
+                assert!(!args.fuzzy);
                 let (sources, remote) = args.split_sources_and_remote().unwrap();
                 assert_eq!(sources, &["./update.sh".to_string()]);
                 assert_eq!(remote, "caddy:/usr/local/bin/update.sh");
@@ -1337,6 +1355,42 @@ mod tests {
                 assert_eq!(args.remote, "caddy:/etc/webhook/hooks.json");
                 assert_eq!(args.local, PathBuf::from("./hooks.json"));
                 assert!(!args.recursive);
+                assert!(!args.running);
+                assert!(!args.fuzzy);
+            }
+            _ => panic!("expected pull"),
+        }
+
+        let push_flags = Cli::try_parse_from([
+            "pvectl",
+            "push",
+            "--running",
+            "--fuzzy",
+            "./update.sh",
+            "cad:/tmp/update.sh",
+        ])
+        .unwrap();
+        match push_flags.command {
+            Commands::Push(args) => {
+                assert!(args.running);
+                assert!(args.fuzzy);
+            }
+            _ => panic!("expected push"),
+        }
+
+        let pull_flags = Cli::try_parse_from([
+            "pvectl",
+            "pull",
+            "--running",
+            "--fuzzy",
+            "cad:/tmp/update.sh",
+            "./update.sh",
+        ])
+        .unwrap();
+        match pull_flags.command {
+            Commands::Pull(args) => {
+                assert!(args.running);
+                assert!(args.fuzzy);
             }
             _ => panic!("expected pull"),
         }

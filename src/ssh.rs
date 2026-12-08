@@ -214,6 +214,26 @@ pub async fn run_ssh(host: &str, remote_cmd: &[String], opts: &SshOptions) -> Re
     })
 }
 
+async fn write_stdin_all(
+    stdin: Option<tokio::process::ChildStdin>,
+    input: &[u8],
+) -> std::io::Result<()> {
+    if let Some(mut stdin) = stdin {
+        if let Err(e) = stdin.write_all(input).await {
+            if e.kind() != ErrorKind::BrokenPipe {
+                return Err(e);
+            }
+            return Ok(());
+        }
+        if let Err(e) = stdin.shutdown().await {
+            if e.kind() != ErrorKind::BrokenPipe {
+                return Err(e);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Run a command on `ssh_host` over `ssh`, writing `input` to stdin concurrently with output collection.
 pub async fn run_ssh_with_input(
     host: &str,
@@ -232,25 +252,9 @@ pub async fn run_ssh_with_input(
     })?;
 
     let stdin = child.stdin.take();
-    let write_fut = async move {
-        if let Some(mut stdin) = stdin {
-            if let Err(e) = stdin.write_all(input).await {
-                if e.kind() != ErrorKind::BrokenPipe {
-                    return Err(e);
-                }
-                return Ok(());
-            }
-            if let Err(e) = stdin.shutdown().await {
-                if e.kind() != ErrorKind::BrokenPipe {
-                    return Err(e);
-                }
-            }
-        }
-        Ok(())
-    };
-
     let (write_res, output) = await_ssh(host, opts.timeout_secs, async {
-        let (write_res, out_res) = tokio::join!(write_fut, child.wait_with_output());
+        let (write_res, out_res) =
+            tokio::join!(write_stdin_all(stdin, input), child.wait_with_output());
         let output = out_res?;
         Ok((write_res, output))
     })
@@ -270,6 +274,43 @@ pub async fn run_ssh_with_input(
         stdout: String::from_utf8_lossy(&output.stdout).to_string(),
         stderr: String::from_utf8_lossy(&output.stderr).to_string(),
     })
+}
+
+/// Run a command on `ssh_host` over `ssh`, writing `input` to stdin and inheriting stdout/stderr for live streaming.
+pub async fn run_ssh_stream_with_input(
+    host: &str,
+    remote_cmd: &[String],
+    input: &[u8],
+    opts: &SshOptions,
+) -> Result<i32> {
+    let mut cmd = build_ssh_command(host, remote_cmd, opts);
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
+
+    let mut child = cmd.spawn().map_err(|e| PvectlError::Ssh {
+        host: host.to_string(),
+        message: format!("failed spawning ssh: {e}"),
+    })?;
+
+    let stdin = child.stdin.take();
+    let (write_res, status) = await_ssh(host, opts.timeout_secs, async {
+        let (write_res, status_res) = tokio::join!(write_stdin_all(stdin, input), child.wait());
+        let status = status_res?;
+        Ok((write_res, status))
+    })
+    .await?;
+
+    if status.success() {
+        if let Err(e) = write_res {
+            return Err(PvectlError::Ssh {
+                host: host.to_string(),
+                message: format!("failed writing ssh stdin: {e}"),
+            });
+        }
+    }
+
+    Ok(status.code().unwrap_or(1))
 }
 
 /// Run a command on `ssh_host` over `ssh`, inheriting stdout/stderr for live streaming.
@@ -307,6 +348,30 @@ pub async fn run_pct_exec_stream(
 ) -> Result<i32> {
     let remote = pct_exec_remote_cmd(vmid, guest_cmd);
     run_ssh_stream(host, &remote, opts).await
+}
+
+/// Execute a command inside an LXC container, writing `input` to stdin.
+pub async fn run_pct_exec_with_input(
+    host: &str,
+    vmid: u64,
+    guest_cmd: &[String],
+    input: &[u8],
+    opts: &SshOptions,
+) -> Result<SshOutput> {
+    let remote = pct_exec_remote_cmd(vmid, guest_cmd);
+    run_ssh_with_input(host, &remote, input, opts).await
+}
+
+/// Execute a command inside an LXC container with live stdout/stderr streaming and `input` on stdin.
+pub async fn run_pct_exec_stream_with_input(
+    host: &str,
+    vmid: u64,
+    guest_cmd: &[String],
+    input: &[u8],
+    opts: &SshOptions,
+) -> Result<i32> {
+    let remote = pct_exec_remote_cmd(vmid, guest_cmd);
+    run_ssh_stream_with_input(host, &remote, input, opts).await
 }
 
 /// Quick SSH connectivity check (`ssh <host> true`).

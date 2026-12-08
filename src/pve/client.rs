@@ -715,8 +715,21 @@ impl ProxmoxClient {
         vmid: u64,
         command: &[String],
     ) -> Result<AgentExecStart> {
+        self.agent_exec_with_input(node, vmid, command, None).await
+    }
+
+    pub async fn agent_exec_with_input(
+        &self,
+        node: &str,
+        vmid: u64,
+        command: &[String],
+        input_data: Option<&str>,
+    ) -> Result<AgentExecStart> {
         let path = format!("nodes/{node}/qemu/{vmid}/agent/exec");
-        let payload = json!({ "command": command });
+        let payload = match input_data {
+            Some(data) => json!({ "command": command, "input-data": data }),
+            None => json!({ "command": command }),
+        };
         self.request(Method::POST, &path, Some(&payload)).await
     }
 

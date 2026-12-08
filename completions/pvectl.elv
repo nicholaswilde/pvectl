@@ -48,7 +48,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand tasks 'List recent, running, or failed node tasks'
             cand storage 'Inspect node storage pools and capacity across configured nodes'
             cand wake 'Wake an offline node via Wake-on-LAN and poll readiness'
-            cand templates 'List or refresh LXC OS templates across nodes and storages'
+            cand templates 'List, upload, prune, or refresh LXC OS templates across nodes and storages'
             cand init 'Write a starter .pvectl.toml configuration file'
             cand auth 'Manage Proxmox API tokens in the OS keyring'
             cand doctor 'Verify Proxmox API reachability, tokens, and SSH connectivity'
@@ -114,6 +114,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --mkdir 'Create missing remote parent directories before copying'
             cand -r 'Copy directories recursively'
             cand --recursive 'Copy directories recursively'
+            cand --running 'Restrict target resolution to running guests'
+            cand --fuzzy 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -131,6 +133,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
             cand -r 'Copy directories recursively'
             cand --recursive 'Copy directories recursively'
+            cand --running 'Restrict target resolution to running guests'
+            cand --fuzzy 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -197,6 +201,9 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand set 'Update LXC container configuration keys (key=value...)'
             cand clone 'Clone an LXC container or template'
             cand export 'Export an existing LXC container as an OS template (with vzdump lock check)'
+            cand backup 'Create a vzdump backup archive for an LXC container'
+            cand restore 'Restore an LXC container from a vzdump backup archive'
+            cand convert 'Convert an LXC container between privileged and unprivileged modes'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -385,6 +392,65 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
         }
+        &'pvectl;ct;backup'= {
+            cand --storage 'Target backup storage pool (Proxmox default when omitted)'
+            cand --compress 'Compression format passed to vzdump'
+            cand --mode 'Backup mode passed to vzdump'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --wait 'Wait for the Proxmox backup task to complete (bounded by --timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;ct;restore'= {
+            cand --storage 'Target rootfs storage pool'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --privileged 'Restore as a privileged container (unprivileged=0)'
+            cand --unprivileged 'Restore as an unprivileged container (unprivileged=1)'
+            cand --force 'Overwrite an existing container with the same VMID'
+            cand --wait 'Wait for the Proxmox restore task to complete (bounded by --timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;ct;convert'= {
+            cand --backup-storage 'Storage pool used for the temporary vzdump backup archive'
+            cand --target-storage 'Rootfs storage pool for the restored container (defaults to lxc_defaults.storage)'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --privileged 'Convert container to privileged (unprivileged=0)'
+            cand --unprivileged 'Convert container to unprivileged (unprivileged=1)'
+            cand --dry-run 'Preview conversion plan without mutating the container'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
         &'pvectl;ct;rm'= {
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
@@ -417,6 +483,9 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand set 'Update LXC container configuration keys (key=value...)'
             cand clone 'Clone an LXC container or template'
             cand export 'Export an existing LXC container as an OS template (with vzdump lock check)'
+            cand backup 'Create a vzdump backup archive for an LXC container'
+            cand restore 'Restore an LXC container from a vzdump backup archive'
+            cand convert 'Convert an LXC container between privileged and unprivileged modes'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -439,6 +508,12 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;ct;help;clone'= {
         }
         &'pvectl;ct;help;export'= {
+        }
+        &'pvectl;ct;help;backup'= {
+        }
+        &'pvectl;ct;help;restore'= {
+        }
+        &'pvectl;ct;help;convert'= {
         }
         &'pvectl;ct;help;rm'= {
         }
@@ -991,6 +1066,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
             cand ls 'List available LXC OS templates across nodes and storages'
+            cand upload 'Upload a local LXC template archive (.tar.zst/.tar.xz/...) to node storage'
+            cand prune 'Prune older LXC templates while keeping the newest N per node/storage'
             cand refresh 'Rebuild and sanitize an updated LXC OS template using a temporary builder container'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -1005,6 +1082,42 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds (0 disables timeout)'
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;templates;upload'= {
+            cand --storage 'Destination Proxmox template storage name'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --all 'Upload to all configured Proxmox nodes'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;templates;prune'= {
+            cand --keep 'Number of newest matching templates to keep per node and storage'
+            cand --match 'Filter templates by substring or glob pattern (e.g. ''debian-13-*'')'
+            cand --storage 'Restrict pruning to a specific template storage name'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --dry-run 'Preview templates that would be deleted without removing them'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -1037,10 +1150,16 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;templates;help'= {
             cand ls 'List available LXC OS templates across nodes and storages'
+            cand upload 'Upload a local LXC template archive (.tar.zst/.tar.xz/...) to node storage'
+            cand prune 'Prune older LXC templates while keeping the newest N per node/storage'
             cand refresh 'Rebuild and sanitize an updated LXC OS template using a temporary builder container'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;templates;help;ls'= {
+        }
+        &'pvectl;templates;help;upload'= {
+        }
+        &'pvectl;templates;help;prune'= {
         }
         &'pvectl;templates;help;refresh'= {
         }
@@ -1213,7 +1332,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand tasks 'List recent, running, or failed node tasks'
             cand storage 'Inspect node storage pools and capacity across configured nodes'
             cand wake 'Wake an offline node via Wake-on-LAN and poll readiness'
-            cand templates 'List or refresh LXC OS templates across nodes and storages'
+            cand templates 'List, upload, prune, or refresh LXC OS templates across nodes and storages'
             cand init 'Write a starter .pvectl.toml configuration file'
             cand auth 'Manage Proxmox API tokens in the OS keyring'
             cand doctor 'Verify Proxmox API reachability, tokens, and SSH connectivity'
@@ -1245,6 +1364,9 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand set 'Update LXC container configuration keys (key=value...)'
             cand clone 'Clone an LXC container or template'
             cand export 'Export an existing LXC container as an OS template (with vzdump lock check)'
+            cand backup 'Create a vzdump backup archive for an LXC container'
+            cand restore 'Restore an LXC container from a vzdump backup archive'
+            cand convert 'Convert an LXC container between privileged and unprivileged modes'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
         }
         &'pvectl;help;ct;create'= {
@@ -1266,6 +1388,12 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;help;ct;clone'= {
         }
         &'pvectl;help;ct;export'= {
+        }
+        &'pvectl;help;ct;backup'= {
+        }
+        &'pvectl;help;ct;restore'= {
+        }
+        &'pvectl;help;ct;convert'= {
         }
         &'pvectl;help;ct;rm'= {
         }
@@ -1341,9 +1469,15 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;help;templates'= {
             cand ls 'List available LXC OS templates across nodes and storages'
+            cand upload 'Upload a local LXC template archive (.tar.zst/.tar.xz/...) to node storage'
+            cand prune 'Prune older LXC templates while keeping the newest N per node/storage'
             cand refresh 'Rebuild and sanitize an updated LXC OS template using a temporary builder container'
         }
         &'pvectl;help;templates;ls'= {
+        }
+        &'pvectl;help;templates;upload'= {
+        }
+        &'pvectl;help;templates;prune'= {
         }
         &'pvectl;help;templates;refresh'= {
         }

@@ -2188,6 +2188,210 @@ async fn cli_push_mkdir_multi_recursive_and_pull_recursive() {
     assert!(!failed_rec_dest.exists());
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_mock_ssh_qemu_push_pull_resolves_agent_ip_and_fuzzy_running() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 201, "name": "k3s-node1", "status": "running" },
+                { "vmid": 202, "name": "k3s_node2", "status": "stopped" },
+                { "vmid": 203, "name": "k3s_node2", "status": "running" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/201/agent/network-get-interfaces",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "result": [
+                    {
+                        "name": "lo",
+                        "ip-addresses": [{ "ip-address": "127.0.0.1", "ip-address-type": "ipv4" }]
+                    },
+                    {
+                        "name": "eth0",
+                        "ip-addresses": [{ "ip-address": "10.0.0.42", "ip-address-type": "ipv4" }]
+                    }
+                ]
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/203/agent/network-get-interfaces",
+        ))
+        .respond_with(ResponseTemplate::new(500).set_body_string("guest agent unavailable"))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = write_mock_config(dir.path(), &server.uri());
+    let mock_path = install_mock_ssh(dir.path());
+
+    let local_file = dir.path().join("app.conf");
+    fs::write(&local_file, b"key=val\n").unwrap();
+    let batch_dir = dir.path().join("conf.d");
+    fs::create_dir_all(&batch_dir).unwrap();
+    fs::write(batch_dir.join("a.conf"), b"a=1\n").unwrap();
+
+    let captured_args = dir.path().join("qemu_ip_args.txt");
+
+    // 1. Single-file QEMU push uses resolved Guest Agent IP (10.0.0.42)
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &captured_args)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "push",
+            local_file.to_str().unwrap(),
+            "k3s-node1:/tmp/app.conf",
+        ])
+        .assert()
+        .success();
+    let push_args = fs::read_to_string(&captured_args).unwrap();
+    assert!(push_args.contains("10.0.0.42"), "{push_args}");
+    assert!(!push_args.contains("k3s-node1"), "{push_args}");
+
+    // 2. Recursive QEMU push uses resolved Guest Agent IP for mkdir + upload
+    let append_args = dir.path().join("qemu_rec_args.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_APPEND_ARGS", &append_args)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "push",
+            "-r",
+            batch_dir.to_str().unwrap(),
+            "k3s-node1:/etc/myapp/",
+        ])
+        .assert()
+        .success();
+    let rec_push_args = fs::read_to_string(&append_args).unwrap();
+    assert!(
+        rec_push_args.lines().all(|l| l.contains("10.0.0.42")),
+        "{rec_push_args}"
+    );
+
+    // 3. Single-file QEMU pull uses resolved Guest Agent IP
+    let pulled = dir.path().join("pulled.conf");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &captured_args)
+        .env("MOCK_SSH_STDOUT", "pulled-ok")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "pull",
+            "k3s-node1:/tmp/app.conf",
+            pulled.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+    let pull_args = fs::read_to_string(&captured_args).unwrap();
+    assert!(pull_args.contains("10.0.0.42"), "{pull_args}");
+
+    // 4. Recursive QEMU pull uses resolved Guest Agent IP
+    let mut tar_buf = Vec::new();
+    {
+        let mut builder = tar::Builder::new(&mut tar_buf);
+        let data = b"port: 8080\n";
+        let mut header = tar::Header::new_gnu();
+        header.set_size(data.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder
+            .append_data(&mut header, "config.yml", &data[..])
+            .unwrap();
+        builder.finish().unwrap();
+    }
+    let tar_fixture = dir.path().join("qemu.tar");
+    fs::write(&tar_fixture, &tar_buf).unwrap();
+
+    let rec_pull_dir = dir.path().join("pulled-dir");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_STDOUT_FILE", &tar_fixture)
+        .env("MOCK_SSH_CAPTURE_ARGS", &captured_args)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "pull",
+            "-r",
+            "k3s-node1:/etc/myapp/",
+            rec_pull_dir.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+    let rec_pull_args = fs::read_to_string(&captured_args).unwrap();
+    assert!(rec_pull_args.contains("10.0.0.42"), "{rec_pull_args}");
+
+    // 5. --fuzzy + --running resolves running k3s_node2 (vmid 203) and falls back to guest.name on agent error
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &captured_args)
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "push",
+            "--fuzzy",
+            "--running",
+            local_file.to_str().unwrap(),
+            "k3s-node2:/tmp/app.conf",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"vmid\": 203"));
+    let fallback_args = fs::read_to_string(&captured_args).unwrap();
+    assert!(fallback_args.contains("k3s_node2"), "{fallback_args}");
+
+    let pulled2 = dir.path().join("pulled2.conf");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &captured_args)
+        .env("MOCK_SSH_STDOUT", "ok2")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "pull",
+            "--fuzzy",
+            "--running",
+            "k3s-node2:/tmp/app.conf",
+            pulled2.to_str().unwrap(),
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"vmid\": 203"));
+    let pull_fallback_args = fs::read_to_string(&captured_args).unwrap();
+    assert!(
+        pull_fallback_args.contains("k3s_node2"),
+        "{pull_fallback_args}"
+    );
+}
+
 #[tokio::test]
 async fn cli_logs_default_since_and_tail_first() {
     if !can_execute_binary() {
@@ -3680,14 +3884,16 @@ async fn cli_mock_ssh_exec_cwd_env_script_and_stream_timeout() {
     assert!(captured.contains("cd -- /opt/app && export K1=v1 K2="));
     assert!(captured.contains("a b"));
 
-    // 2. --script without `-- <cmd>`
+    // 2. --script without `-- <cmd>` streams normalized script via stdin, not argv
     let script_path = dir.path().join("run.sh");
-    fs::write(&script_path, "#!/bin/sh\necho script-ran\n").unwrap();
+    fs::write(&script_path, "#!/bin/sh\r\necho script-ran\r\n").unwrap();
     let script_capture = dir.path().join("ssh_args_script.txt");
+    let script_stdin_capture = dir.path().join("ssh_stdin_script.txt");
     pvectl_bare(dir.path())
         .env("PATH", &mock_path)
         .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
         .env("MOCK_SSH_CAPTURE_ARGS", &script_capture)
+        .env("MOCK_SSH_CAPTURE_STDIN", &script_stdin_capture)
         .env("MOCK_SSH_STDOUT", "script-ok")
         .args([
             "--config",
@@ -3701,8 +3907,13 @@ async fn cli_mock_ssh_exec_cwd_env_script_and_stream_timeout() {
         .success()
         .stdout(predicate::str::contains("script-ok"));
     let script_captured = fs::read_to_string(&script_capture).unwrap();
+    let script_stdin = fs::read_to_string(&script_stdin_capture).unwrap();
     assert!(script_captured.contains("pct"));
-    assert!(script_captured.contains("echo script-ran"));
+    assert!(
+        !script_captured.contains("echo script-ran"),
+        "{script_captured}"
+    );
+    assert_eq!(script_stdin, "#!/bin/sh\necho script-ran\n");
 
     // 3. --stream defaults timeout to 0 (unbounded), bypassing config timeout_secs = 1
     pvectl_bare(dir.path())
@@ -4317,7 +4528,8 @@ async fn cli_mock_ssh_ct_convert_happy_and_failure_preservation() {
     let ok_log_txt = fs::read_to_string(&ok_log).unwrap();
     assert!(ok_log_txt.contains("pct stop 101"));
     assert!(ok_log_txt.contains("vzdump 101"));
-    assert!(ok_log_txt.contains("pct destroy 101 --purge"));
+    assert!(ok_log_txt.contains("pct destroy 101"));
+    assert!(!ok_log_txt.contains("pct destroy 101 --purge"));
     assert!(ok_log_txt.contains("pct restore 101"));
     assert!(ok_log_txt.contains("pct start 101"));
     assert!(ok_log_txt.contains("rm -f -- /var/lib/vz/dump/vzdump-lxc-101-mock.tar.zst"));
@@ -4348,4 +4560,95 @@ async fn cli_mock_ssh_ct_convert_happy_and_failure_preservation() {
     let fail_log_txt = fs::read_to_string(&fail_log).unwrap();
     assert!(fail_log_txt.contains("pct restore 101"));
     assert!(!fail_log_txt.contains("rm -f"), "{fail_log_txt}");
+}
+
+#[tokio::test]
+async fn cli_templates_upload_all_partial_failure_warns_and_node_conflict() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let srv_ok = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/storage/local/upload"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "UPID:pve04:00001001:00000001:67521000:imgcopy::root@pam:"
+        })))
+        .mount(&srv_ok)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/tasks/UPID:pve04:00001001:00000001:67521000:imgcopy::root@pam:/status",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "stopped", "exitstatus": "OK" }
+        })))
+        .mount(&srv_ok)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage/local/content"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv_ok)
+        .await;
+
+    let srv_fail = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve03/storage/local/upload"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("upload failed"))
+        .mount(&srv_fail)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg,
+        format!(
+            "[defaults]\noutput = \"json\"\nconcurrency = 2\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n\
+             [[nodes]]\nname = \"pve03\"\napi_url = \"{}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n",
+            srv_ok.uri(),
+            srv_fail.uri()
+        ),
+    )
+    .unwrap();
+
+    let tpl = dir.path().join("debian-13-custom_13.4-1_amd64.tar.xz");
+    fs::write(&tpl, b"xz-archive-bytes").unwrap();
+
+    // 1. templates upload --all with 1 failing node succeeds and warns on stderr
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "templates",
+            "upload",
+            tpl.to_str().unwrap(),
+            "--all",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"node\": \"pve04\""))
+        .stderr(predicate::str::contains(
+            "warning: upload to 'pve03' failed:",
+        ));
+
+    // 2. -n pve04 templates upload --all fails cleanly
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config",
+            cfg.to_str().unwrap(),
+            "-n",
+            "pve04",
+            "templates",
+            "upload",
+            tpl.to_str().unwrap(),
+            "--all",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "cannot specify both --node and --all",
+        ));
 }

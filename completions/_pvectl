@@ -103,6 +103,8 @@ _arguments "${_arguments_options[@]}" : \
 '--mkdir[Create missing remote parent directories before copying]' \
 '-r[Copy directories recursively]' \
 '--recursive[Copy directories recursively]' \
+'--running[Restrict target resolution to running guests]' \
+'--fuzzy[Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -123,6 +125,8 @@ _arguments "${_arguments_options[@]}" : \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '-r[Copy directories recursively]' \
 '--recursive[Copy directories recursively]' \
+'--running[Restrict target resolution to running guests]' \
+'--fuzzy[Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -415,6 +419,75 @@ _arguments "${_arguments_options[@]}" : \
 ':target -- Container hostname or VMID:_default' \
 && ret=0
 ;;
+(backup)
+_arguments "${_arguments_options[@]}" : \
+'--storage=[Target backup storage pool (Proxmox default when omitted)]:STORAGE:_default' \
+'--compress=[Compression format passed to vzdump]:COMPRESS:(zstd gzip lzo none)' \
+'--mode=[Backup mode passed to vzdump]:MODE:(snapshot suspend stop)' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--wait[Wait for the Proxmox backup task to complete (bounded by --timeout)]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Container hostname, VMID, or alias:_default' \
+&& ret=0
+;;
+(restore)
+_arguments "${_arguments_options[@]}" : \
+'--storage=[Target rootfs storage pool]:STORAGE:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'(--unprivileged)--privileged[Restore as a privileged container (unprivileged=0)]' \
+'(--privileged)--unprivileged[Restore as an unprivileged container (unprivileged=1)]' \
+'--force[Overwrite an existing container with the same VMID]' \
+'--wait[Wait for the Proxmox restore task to complete (bounded by --timeout)]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':vmid -- Destination container VMID:_default' \
+':archive -- Backup archive volume ID or path (e.g. local\:backup/vzdump-lxc-101-...tar.zst):_default' \
+&& ret=0
+;;
+(convert)
+_arguments "${_arguments_options[@]}" : \
+'--backup-storage=[Storage pool used for the temporary vzdump backup archive]:STORAGE:_default' \
+'--target-storage=[Rootfs storage pool for the restored container (defaults to lxc_defaults.storage)]:STORAGE:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--privileged[Convert container to privileged (unprivileged=0)]' \
+'--unprivileged[Convert container to unprivileged (unprivileged=1)]' \
+'--dry-run[Preview conversion plan without mutating the container]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Container hostname, VMID, or alias:_default' \
+&& ret=0
+;;
 (rm)
 _arguments "${_arguments_options[@]}" : \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -488,6 +561,18 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (export)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(backup)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(restore)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(convert)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1262,6 +1347,47 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(upload)
+_arguments "${_arguments_options[@]}" : \
+'--storage=[Destination Proxmox template storage name]:STORAGE:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Upload to all configured Proxmox nodes]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':file -- Local template archive file path (.tar.zst, .tar.xz, .tar.gz, etc.):_files' \
+&& ret=0
+;;
+(prune)
+_arguments "${_arguments_options[@]}" : \
+'--keep=[Number of newest matching templates to keep per node and storage]:N:_default' \
+'--match=[Filter templates by substring or glob pattern (e.g. '\''debian-13-*'\'')]:PATTERN:_default' \
+'--storage=[Restrict pruning to a specific template storage name]:STORAGE:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--dry-run[Preview templates that would be deleted without removing them]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
 (refresh)
 _arguments "${_arguments_options[@]}" : \
 '--base=[Base template volid or partial match (defaults to lxc_defaults.template_match)]:VOLID:_default' \
@@ -1302,6 +1428,14 @@ _arguments "${_arguments_options[@]}" : \
         curcontext="${curcontext%:*:*}:pvectl-templates-help-command-$line[1]:"
         case $line[1] in
             (ls)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(upload)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(prune)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1607,6 +1741,18 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(backup)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(restore)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(convert)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (rm)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1783,6 +1929,14 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(upload)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(prune)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (refresh)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1870,7 +2024,7 @@ _pvectl_commands() {
 'tasks:List recent, running, or failed node tasks' \
 'storage:Inspect node storage pools and capacity across configured nodes' \
 'wake:Wake an offline node via Wake-on-LAN and poll readiness' \
-'templates:List or refresh LXC OS templates across nodes and storages' \
+'templates:List, upload, prune, or refresh LXC OS templates across nodes and storages' \
 'init:Write a starter .pvectl.toml configuration file' \
 'auth:Manage Proxmox API tokens in the OS keyring' \
 'doctor:Verify Proxmox API reachability, tokens, and SSH connectivity' \
@@ -1985,10 +2139,18 @@ _pvectl__subcmd__ct_commands() {
 'set:Update LXC container configuration keys (key=value...)' \
 'clone:Clone an LXC container or template' \
 'export:Export an existing LXC container as an OS template (with vzdump lock check)' \
+'backup:Create a vzdump backup archive for an LXC container' \
+'restore:Restore an LXC container from a vzdump backup archive' \
+'convert:Convert an LXC container between privileged and unprivileged modes' \
 'rm:Destroy (remove) an LXC container (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'pvectl ct commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__backup_commands] )) ||
+_pvectl__subcmd__ct__subcmd__backup_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct backup commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__ct__subcmd__clone_commands] )) ||
 _pvectl__subcmd__ct__subcmd__clone_commands() {
@@ -1999,6 +2161,11 @@ _pvectl__subcmd__ct__subcmd__clone_commands() {
 _pvectl__subcmd__ct__subcmd__config_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct config commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__convert_commands] )) ||
+_pvectl__subcmd__ct__subcmd__convert_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct convert commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__ct__subcmd__create_commands] )) ||
 _pvectl__subcmd__ct__subcmd__create_commands() {
@@ -2023,10 +2190,18 @@ _pvectl__subcmd__ct__subcmd__help_commands() {
 'set:Update LXC container configuration keys (key=value...)' \
 'clone:Clone an LXC container or template' \
 'export:Export an existing LXC container as an OS template (with vzdump lock check)' \
+'backup:Create a vzdump backup archive for an LXC container' \
+'restore:Restore an LXC container from a vzdump backup archive' \
+'convert:Convert an LXC container between privileged and unprivileged modes' \
 'rm:Destroy (remove) an LXC container (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'pvectl ct help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__backup_commands] )) ||
+_pvectl__subcmd__ct__subcmd__help__subcmd__backup_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct help backup commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__clone_commands] )) ||
 _pvectl__subcmd__ct__subcmd__help__subcmd__clone_commands() {
@@ -2037,6 +2212,11 @@ _pvectl__subcmd__ct__subcmd__help__subcmd__clone_commands() {
 _pvectl__subcmd__ct__subcmd__help__subcmd__config_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct help config commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__convert_commands] )) ||
+_pvectl__subcmd__ct__subcmd__help__subcmd__convert_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct help convert commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__create_commands] )) ||
 _pvectl__subcmd__ct__subcmd__help__subcmd__create_commands() {
@@ -2057,6 +2237,11 @@ _pvectl__subcmd__ct__subcmd__help__subcmd__help_commands() {
 _pvectl__subcmd__ct__subcmd__help__subcmd__restart_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct help restart commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__restore_commands] )) ||
+_pvectl__subcmd__ct__subcmd__help__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct help restore commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__rm_commands] )) ||
 _pvectl__subcmd__ct__subcmd__help__subcmd__rm_commands() {
@@ -2092,6 +2277,11 @@ _pvectl__subcmd__ct__subcmd__help__subcmd__stop_commands() {
 _pvectl__subcmd__ct__subcmd__restart_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct restart commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__restore_commands] )) ||
+_pvectl__subcmd__ct__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct restore commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__ct__subcmd__rm_commands] )) ||
 _pvectl__subcmd__ct__subcmd__rm_commands() {
@@ -2151,7 +2341,7 @@ _pvectl__subcmd__help_commands() {
 'tasks:List recent, running, or failed node tasks' \
 'storage:Inspect node storage pools and capacity across configured nodes' \
 'wake:Wake an offline node via Wake-on-LAN and poll readiness' \
-'templates:List or refresh LXC OS templates across nodes and storages' \
+'templates:List, upload, prune, or refresh LXC OS templates across nodes and storages' \
 'init:Write a starter .pvectl.toml configuration file' \
 'auth:Manage Proxmox API tokens in the OS keyring' \
 'doctor:Verify Proxmox API reachability, tokens, and SSH connectivity' \
@@ -2216,9 +2406,17 @@ _pvectl__subcmd__help__subcmd__ct_commands() {
 'set:Update LXC container configuration keys (key=value...)' \
 'clone:Clone an LXC container or template' \
 'export:Export an existing LXC container as an OS template (with vzdump lock check)' \
+'backup:Create a vzdump backup archive for an LXC container' \
+'restore:Restore an LXC container from a vzdump backup archive' \
+'convert:Convert an LXC container between privileged and unprivileged modes' \
 'rm:Destroy (remove) an LXC container (requires --force/--yes)' \
     )
     _describe -t commands 'pvectl help ct commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__backup_commands] )) ||
+_pvectl__subcmd__help__subcmd__ct__subcmd__backup_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help ct backup commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__clone_commands] )) ||
 _pvectl__subcmd__help__subcmd__ct__subcmd__clone_commands() {
@@ -2229,6 +2427,11 @@ _pvectl__subcmd__help__subcmd__ct__subcmd__clone_commands() {
 _pvectl__subcmd__help__subcmd__ct__subcmd__config_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help ct config commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__convert_commands] )) ||
+_pvectl__subcmd__help__subcmd__ct__subcmd__convert_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help ct convert commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__create_commands] )) ||
 _pvectl__subcmd__help__subcmd__ct__subcmd__create_commands() {
@@ -2244,6 +2447,11 @@ _pvectl__subcmd__help__subcmd__ct__subcmd__export_commands() {
 _pvectl__subcmd__help__subcmd__ct__subcmd__restart_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help ct restart commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__restore_commands] )) ||
+_pvectl__subcmd__help__subcmd__ct__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help ct restore commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__rm_commands] )) ||
 _pvectl__subcmd__help__subcmd__ct__subcmd__rm_commands() {
@@ -2404,6 +2612,8 @@ _pvectl__subcmd__help__subcmd__tasks_commands() {
 _pvectl__subcmd__help__subcmd__templates_commands() {
     local commands; commands=(
 'ls:List available LXC OS templates across nodes and storages' \
+'upload:Upload a local LXC template archive (.tar.zst/.tar.xz/...) to node storage' \
+'prune:Prune older LXC templates while keeping the newest N per node/storage' \
 'refresh:Rebuild and sanitize an updated LXC OS template using a temporary builder container' \
     )
     _describe -t commands 'pvectl help templates commands' commands "$@"
@@ -2413,10 +2623,20 @@ _pvectl__subcmd__help__subcmd__templates__subcmd__ls_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help templates ls commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__help__subcmd__templates__subcmd__prune_commands] )) ||
+_pvectl__subcmd__help__subcmd__templates__subcmd__prune_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help templates prune commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__help__subcmd__templates__subcmd__refresh_commands] )) ||
 _pvectl__subcmd__help__subcmd__templates__subcmd__refresh_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help templates refresh commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__templates__subcmd__upload_commands] )) ||
+_pvectl__subcmd__help__subcmd__templates__subcmd__upload_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help templates upload commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__update_commands] )) ||
 _pvectl__subcmd__help__subcmd__update_commands() {
@@ -2676,6 +2896,8 @@ _pvectl__subcmd__tasks_commands() {
 _pvectl__subcmd__templates_commands() {
     local commands; commands=(
 'ls:List available LXC OS templates across nodes and storages' \
+'upload:Upload a local LXC template archive (.tar.zst/.tar.xz/...) to node storage' \
+'prune:Prune older LXC templates while keeping the newest N per node/storage' \
 'refresh:Rebuild and sanitize an updated LXC OS template using a temporary builder container' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2685,6 +2907,8 @@ _pvectl__subcmd__templates_commands() {
 _pvectl__subcmd__templates__subcmd__help_commands() {
     local commands; commands=(
 'ls:List available LXC OS templates across nodes and storages' \
+'upload:Upload a local LXC template archive (.tar.zst/.tar.xz/...) to node storage' \
+'prune:Prune older LXC templates while keeping the newest N per node/storage' \
 'refresh:Rebuild and sanitize an updated LXC OS template using a temporary builder container' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2700,20 +2924,40 @@ _pvectl__subcmd__templates__subcmd__help__subcmd__ls_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl templates help ls commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__templates__subcmd__help__subcmd__prune_commands] )) ||
+_pvectl__subcmd__templates__subcmd__help__subcmd__prune_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl templates help prune commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__templates__subcmd__help__subcmd__refresh_commands] )) ||
 _pvectl__subcmd__templates__subcmd__help__subcmd__refresh_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl templates help refresh commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__templates__subcmd__help__subcmd__upload_commands] )) ||
+_pvectl__subcmd__templates__subcmd__help__subcmd__upload_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl templates help upload commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__templates__subcmd__ls_commands] )) ||
 _pvectl__subcmd__templates__subcmd__ls_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl templates ls commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__templates__subcmd__prune_commands] )) ||
+_pvectl__subcmd__templates__subcmd__prune_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl templates prune commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__templates__subcmd__refresh_commands] )) ||
 _pvectl__subcmd__templates__subcmd__refresh_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl templates refresh commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__templates__subcmd__upload_commands] )) ||
+_pvectl__subcmd__templates__subcmd__upload_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl templates upload commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__update_commands] )) ||
 _pvectl__subcmd__update_commands() {

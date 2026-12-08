@@ -1904,7 +1904,7 @@ pub fn build_ct_convert_dry_run_commands(
             .collect::<Vec<_>>()
             .join(" "),
     );
-    cmds.push(format!("pct destroy {vmid} --purge"));
+    cmds.push(format!("pct destroy {vmid}"));
     cmds.push(
         build_ct_convert_restore_cmd(
             vmid,
@@ -1974,12 +1974,7 @@ pub(crate) async fn execute_ct_convert_lifecycle<R: RemoteRunner>(
             ))
         })?;
 
-    let destroy_cmd = vec![
-        "pct".to_string(),
-        "destroy".to_string(),
-        vmid_str.clone(),
-        "--purge".to_string(),
-    ];
+    let destroy_cmd = vec!["pct".to_string(), "destroy".to_string(), vmid_str.clone()];
     match runner.exec(ssh_host, &destroy_cmd, None, opts).await {
         Ok(out) if out.exit_code == 0 => {}
         Ok(out) => {
@@ -3047,7 +3042,8 @@ mod tests {
         let dry_running = build_ct_convert_dry_run_commands(101, true, "local", "local-lvm", false);
         assert_eq!(dry_running[0], "pct stop 101");
         assert!(dry_running[1].contains("vzdump"));
-        assert_eq!(dry_running[2], "pct destroy 101 --purge");
+        assert_eq!(dry_running[2], "pct destroy 101");
+        assert!(!dry_running[2].contains("--purge"));
         assert!(dry_running[3].contains("pct"));
         assert!(dry_running[3].contains("--unprivileged"));
         assert_eq!(dry_running[4], "pct start 101");
@@ -3098,7 +3094,7 @@ mod tests {
             .collect();
         assert_eq!(cmds[0], vec!["pct", "stop", "101"]);
         assert_eq!(cmds[1][0], "vzdump");
-        assert_eq!(cmds[2], vec!["pct", "destroy", "101", "--purge"]);
+        assert_eq!(cmds[2], vec!["pct", "destroy", "101"]);
         assert_eq!(
             cmds[3],
             vec![

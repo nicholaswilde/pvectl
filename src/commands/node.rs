@@ -118,12 +118,14 @@ async fn run_exec(
             "cannot specify both <NODE> and --all".to_string(),
         ));
     }
+    if args.all && cfg.default_node.is_some() {
+        return Err(PvectlError::InvalidInput(
+            "cannot specify both --node and --all".to_string(),
+        ));
+    }
 
     let targets: Vec<NodeConfig> = if args.all {
-        select_nodes(cfg, cfg.default_node.as_deref())?
-            .into_iter()
-            .cloned()
-            .collect()
+        select_nodes(cfg, None)?.into_iter().cloned().collect()
     } else {
         let name = args
             .node
@@ -254,6 +256,11 @@ async fn push_node_files(
 async fn run_push(args: NodePushArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     let (sources, remote_spec) = args.split_sources_and_remote()?;
     let (targets, remote_path): (Vec<NodeConfig>, &str) = if args.all {
+        if cfg.default_node.is_some() {
+            return Err(PvectlError::InvalidInput(
+                "cannot specify both --node and --all".to_string(),
+            ));
+        }
         if remote_spec.trim().is_empty() {
             return Err(PvectlError::InvalidInput(
                 "remote path cannot be empty".to_string(),
@@ -264,10 +271,7 @@ async fn run_push(args: NodePushArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
                 "with --all, specify a remote path without a <node>: prefix".to_string(),
             ));
         }
-        let selected = select_nodes(cfg, cfg.default_node.as_deref())?
-            .into_iter()
-            .cloned()
-            .collect();
+        let selected = select_nodes(cfg, None)?.into_iter().cloned().collect();
         (selected, remote_spec)
     } else {
         let (node_name, rp) = parse_remote_spec(remote_spec)?;

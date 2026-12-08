@@ -5,11 +5,13 @@ use std::path::{Component, Path, PathBuf};
 use serde::Serialize;
 
 use crate::cli::{PullArgs, PushArgs};
+use crate::commands::ip::select_primary_ip;
 use crate::config::{resolve_alias, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::write_output;
+use crate::pve::client::ProxmoxClient;
 use crate::pve::models::{GuestInfo, GuestKind};
-use crate::pve::{resolve_target, MultiNodeCoordinator};
+use crate::pve::{resolve_target_with, MultiNodeCoordinator, TargetResolveOptions};
 use crate::ssh::{run_ssh, run_ssh_raw, run_ssh_with_input, shell_escape, SshOptions};
 
 #[derive(Debug, Clone, Serialize)]
@@ -483,7 +485,9 @@ pub fn extract_tar_to_dir(
 async fn resolve_guest_and_node<'a>(
     target: &str,
     cfg: &'a ResolvedConfig,
-) -> Result<(GuestInfo, &'a crate::config::NodeConfig)> {
+    running: bool,
+    fuzzy: bool,
+) -> Result<(GuestInfo, &'a crate::config::NodeConfig, ProxmoxClient)> {
     let coord = MultiNodeCoordinator::from_config(cfg);
     let node_filter = cfg.default_node.as_deref();
     let (effective_node, effective_target) = resolve_alias(&cfg.aliases, target, node_filter)?;
@@ -491,7 +495,16 @@ async fn resolve_guest_and_node<'a>(
     for warn in warnings {
         eprintln!("warning: {warn}");
     }
-    let guest = resolve_target(effective_target, effective_node, &all_guests)?;
+    let guest = resolve_target_with(
+        effective_target,
+        effective_node,
+        &all_guests,
+        TargetResolveOptions {
+            running_only: running,
+            fuzzy,
+            kind: None,
+        },
+    )?;
     let node_cfg = cfg
         .nodes
         .iter()
@@ -499,7 +512,19 @@ async fn resolve_guest_and_node<'a>(
         .ok_or_else(|| PvectlError::NotFound {
             target: guest.node.clone(),
         })?;
-    Ok((guest, node_cfg))
+    let client = coord.client_for_node(node_cfg)?;
+    Ok((guest, node_cfg, client))
+}
+
+/// Resolve the SSH host for a QEMU VM via Guest Agent primary IP (IPv4 preferred, then IPv6),
+/// falling back to `guest.name`.
+pub async fn resolve_qemu_ssh_host(guest: &GuestInfo, client: &ProxmoxClient) -> String {
+    match client.get_qemu_interfaces(&guest.node, guest.vmid).await {
+        Ok(ifaces) => select_primary_ip(&ifaces, false)
+            .or_else(|| select_primary_ip(&ifaces, true))
+            .unwrap_or_else(|| guest.name.clone()),
+        Err(_) => guest.name.clone(),
+    }
 }
 
 fn check_ssh_exit(
@@ -525,7 +550,7 @@ fn check_ssh_exit(
 
 async fn push_single_file(
     guest: &GuestInfo,
-    node_cfg: &crate::config::NodeConfig,
+    ssh_host: &str,
     target: &str,
     file: &PlannedPushFile,
     mkdir: bool,
@@ -540,18 +565,12 @@ async fn push_single_file(
                 file.mode.as_deref(),
                 mkdir,
             );
-            run_ssh_with_input(
-                node_cfg.effective_ssh_host(),
-                &remote_cmd,
-                &payload,
-                ssh_opts,
-            )
-            .await?
+            run_ssh_with_input(ssh_host, &remote_cmd, &payload, ssh_opts).await?
         }
         GuestKind::Qemu => {
             let remote_cmd =
                 build_qemu_push_remote_cmd(&file.remote_path, file.mode.as_deref(), mkdir);
-            run_ssh_with_input(&guest.name, &remote_cmd, &payload, ssh_opts).await?
+            run_ssh_with_input(ssh_host, &remote_cmd, &payload, ssh_opts).await?
         }
     };
 
@@ -586,13 +605,18 @@ pub async fn run_push(args: PushArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
         args.mkdir,
     )?;
 
-    let (guest, node_cfg) = resolve_guest_and_node(target, cfg).await?;
+    let (guest, node_cfg, client) =
+        resolve_guest_and_node(target, cfg, args.running, args.fuzzy).await?;
+    let ssh_host = match guest.kind {
+        GuestKind::Lxc => node_cfg.effective_ssh_host().to_string(),
+        GuestKind::Qemu => resolve_qemu_ssh_host(&guest, &client).await,
+    };
     let ssh_opts = SshOptions::from_config(cfg, cfg.timeout_secs, false);
 
     if !plan.is_batch {
         let result = push_single_file(
             &guest,
-            node_cfg,
+            &ssh_host,
             target,
             &plan.files[0],
             args.mkdir,
@@ -604,14 +628,11 @@ pub async fn run_push(args: PushArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
 
     if !plan.remote_dirs.is_empty() {
         for chunk in plan.remote_dirs.chunks(100) {
-            let (host, cmd) = match guest.kind {
-                GuestKind::Lxc => (
-                    node_cfg.effective_ssh_host(),
-                    build_lxc_mkdir_remote_cmd(guest.vmid, chunk),
-                ),
-                GuestKind::Qemu => (guest.name.as_str(), build_qemu_mkdir_remote_cmd(chunk)),
+            let cmd = match guest.kind {
+                GuestKind::Lxc => build_lxc_mkdir_remote_cmd(guest.vmid, chunk),
+                GuestKind::Qemu => build_qemu_mkdir_remote_cmd(chunk),
             };
-            let mkdir_out = run_ssh(host, &cmd, &ssh_opts).await?;
+            let mkdir_out = run_ssh(&ssh_host, &cmd, &ssh_opts).await?;
             check_ssh_exit(
                 mkdir_out.exit_code,
                 &mkdir_out.stderr,
@@ -624,7 +645,7 @@ pub async fn run_push(args: PushArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
 
     let mut results = Vec::with_capacity(plan.files.len());
     for file in &plan.files {
-        results.push(push_single_file(&guest, node_cfg, target, file, false, &ssh_opts).await?);
+        results.push(push_single_file(&guest, &ssh_host, target, file, false, &ssh_opts).await?);
     }
     render_transfer_results(&results, cfg.output, out)
 }
@@ -638,18 +659,18 @@ pub async fn run_pull(args: PullArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
                 args.local.display()
             )));
         }
-        let (guest, node_cfg) = resolve_guest_and_node(target, cfg).await?;
-        let ssh_opts = SshOptions::from_config(cfg, cfg.timeout_secs, false);
-        let raw = match guest.kind {
-            GuestKind::Lxc => {
-                let remote_cmd = build_lxc_pull_recursive_remote_cmd(guest.vmid, remote_path);
-                run_ssh_raw(node_cfg.effective_ssh_host(), &remote_cmd, &ssh_opts).await?
-            }
-            GuestKind::Qemu => {
-                let remote_cmd = build_qemu_pull_recursive_remote_cmd(remote_path);
-                run_ssh_raw(&guest.name, &remote_cmd, &ssh_opts).await?
-            }
+        let (guest, node_cfg, client) =
+            resolve_guest_and_node(target, cfg, args.running, args.fuzzy).await?;
+        let ssh_host = match guest.kind {
+            GuestKind::Lxc => node_cfg.effective_ssh_host().to_string(),
+            GuestKind::Qemu => resolve_qemu_ssh_host(&guest, &client).await,
         };
+        let ssh_opts = SshOptions::from_config(cfg, cfg.timeout_secs, false);
+        let remote_cmd = match guest.kind {
+            GuestKind::Lxc => build_lxc_pull_recursive_remote_cmd(guest.vmid, remote_path),
+            GuestKind::Qemu => build_qemu_pull_recursive_remote_cmd(remote_path),
+        };
+        let raw = run_ssh_raw(&ssh_host, &remote_cmd, &ssh_opts).await?;
         check_ssh_exit(
             raw.exit_code,
             &raw.stderr,
@@ -670,19 +691,19 @@ pub async fn run_pull(args: PullArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
     }
 
     let dest_path = resolve_pull_dest(&args.local, remote_path)?;
-    let (guest, node_cfg) = resolve_guest_and_node(target, cfg).await?;
+    let (guest, node_cfg, client) =
+        resolve_guest_and_node(target, cfg, args.running, args.fuzzy).await?;
+    let ssh_host = match guest.kind {
+        GuestKind::Lxc => node_cfg.effective_ssh_host().to_string(),
+        GuestKind::Qemu => resolve_qemu_ssh_host(&guest, &client).await,
+    };
     let ssh_opts = SshOptions::from_config(cfg, cfg.timeout_secs, false);
 
-    let raw = match guest.kind {
-        GuestKind::Lxc => {
-            let remote_cmd = build_lxc_pull_remote_cmd(guest.vmid, remote_path);
-            run_ssh_raw(node_cfg.effective_ssh_host(), &remote_cmd, &ssh_opts).await?
-        }
-        GuestKind::Qemu => {
-            let remote_cmd = build_qemu_pull_remote_cmd(remote_path);
-            run_ssh_raw(&guest.name, &remote_cmd, &ssh_opts).await?
-        }
+    let remote_cmd = match guest.kind {
+        GuestKind::Lxc => build_lxc_pull_remote_cmd(guest.vmid, remote_path),
+        GuestKind::Qemu => build_qemu_pull_remote_cmd(remote_path),
     };
+    let raw = run_ssh_raw(&ssh_host, &remote_cmd, &ssh_opts).await?;
 
     check_ssh_exit(
         raw.exit_code,
