@@ -1105,7 +1105,7 @@ omv = "pve04/omv"
         let (ok_cmd, empty_cmd, ws_cmd, fail_cmd) = (
             "echo root@pam!tok=sec& echo secondline",
             "rem",
-            "echo    ",
+            "echo.   & echo.",
             "echo bad secret cmd 1>&2 & exit /b 2",
         );
 
