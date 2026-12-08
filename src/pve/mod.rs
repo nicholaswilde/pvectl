@@ -2,21 +2,224 @@ pub mod client;
 pub mod models;
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use directories::ProjectDirs;
 use futures::future::join_all;
+use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 
 use crate::config::{resolve_alias, resolve_node_token, select_nodes, NodeConfig, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use client::ProxmoxClient;
-use models::{ClusterMember, ClusterStatus, GuestInfo, GuestKind, NodeInfo};
+use models::{ClusterMember, ClusterStatus, GuestInfo, GuestKind, GuestSummary, NodeInfo};
+
+static CACHE_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Serialize, Deserialize)]
+struct GuestCacheFile {
+    fetched_at_unix_secs: u64,
+    guests: Vec<GuestInfo>,
+}
+
+/// Return the directory used for short-TTL guest metadata cache files.
+pub fn guest_cache_dir() -> PathBuf {
+    if let Ok(xdg) = std::env::var("XDG_CACHE_HOME") {
+        if !xdg.trim().is_empty() {
+            return PathBuf::from(xdg).join("pvectl");
+        }
+    }
+    if let Some(dirs) = ProjectDirs::from("", "", "pvectl") {
+        return dirs.cache_dir().to_path_buf();
+    }
+    let user: String = std::env::var("USER")
+        .ok()
+        .map(|u| {
+            u.chars()
+                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+                .take(24)
+                .collect::<String>()
+        })
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| "user".to_string());
+    std::env::temp_dir().join(format!("pvectl-cache-{user}"))
+}
+
+fn guest_cache_key_hash(node: &NodeConfig, kind: GuestKind) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for part in [
+        node.name.as_bytes(),
+        b"\0",
+        node.api_url.as_bytes(),
+        b"\0",
+        kind.api_segment().as_bytes(),
+    ] {
+        for &b in part {
+            hash ^= b as u64;
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+    }
+    hash
+}
+
+fn guest_cache_file_path(dir: &Path, node: &NodeConfig, kind: GuestKind) -> PathBuf {
+    dir.join(format!(
+        "guests-{:016x}.json",
+        guest_cache_key_hash(node, kind)
+    ))
+}
+
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn read_guest_cache(
+    dir: &Path,
+    node: &NodeConfig,
+    kind: GuestKind,
+    ttl_secs: u64,
+) -> Option<Vec<GuestInfo>> {
+    if ttl_secs == 0 {
+        return None;
+    }
+    let path = guest_cache_file_path(dir, node, kind);
+    let raw = std::fs::read_to_string(&path).ok()?;
+    let parsed: GuestCacheFile = serde_json::from_str(&raw).ok()?;
+    let now = now_unix_secs();
+    if parsed.fetched_at_unix_secs > now || now - parsed.fetched_at_unix_secs > ttl_secs {
+        return None;
+    }
+    Some(parsed.guests)
+}
+
+fn write_guest_cache(dir: &Path, node: &NodeConfig, kind: GuestKind, guests: &[GuestInfo]) {
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let payload = GuestCacheFile {
+        fetched_at_unix_secs: now_unix_secs(),
+        guests: guests.to_vec(),
+    };
+    let Ok(bytes) = serde_json::to_vec(&payload) else {
+        return;
+    };
+    let path = guest_cache_file_path(dir, node, kind);
+    let seq = CACHE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!(
+        "guests-{:016x}.{}.{}.tmp",
+        guest_cache_key_hash(node, kind),
+        std::process::id(),
+        seq
+    ));
+    if std::fs::write(&tmp, &bytes).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return;
+    }
+    #[cfg(windows)]
+    if path.exists() {
+        let _ = std::fs::remove_file(&path);
+    }
+    if std::fs::rename(&tmp, &path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
+
+/// Best-effort removal of cached guest metadata files for `node` in `dir`.
+pub fn invalidate_guest_cache_in(dir: &Path, node: &NodeConfig) {
+    for kind in [GuestKind::Lxc, GuestKind::Qemu] {
+        let _ = std::fs::remove_file(guest_cache_file_path(dir, node, kind));
+    }
+}
+
+/// Best-effort removal of cached guest metadata files for `node` in the default cache directory.
+pub fn invalidate_guest_cache(node: &NodeConfig) {
+    invalidate_guest_cache_in(&guest_cache_dir(), node);
+}
+
+fn summaries_to_guest_info(
+    node_name: &str,
+    kind: GuestKind,
+    items: Vec<GuestSummary>,
+) -> Vec<GuestInfo> {
+    let prefix = match kind {
+        GuestKind::Lxc => "ct",
+        GuestKind::Qemu => "vm",
+    };
+    items
+        .into_iter()
+        .map(|item| GuestInfo {
+            node: node_name.to_string(),
+            vmid: item.vmid,
+            name: item
+                .name
+                .unwrap_or_else(|| format!("{prefix}-{}", item.vmid)),
+            kind,
+            status: item.status,
+            cpus: item.cpus,
+            mem: item.mem,
+            maxmem: item.maxmem,
+            uptime: item.uptime,
+        })
+        .collect()
+}
+
+/// Zero-API LXC fast-path when `--type lxc`, an explicit or aliased node, numeric `<vmid>`,
+/// and `!running_only` are all satisfied.
+pub fn try_fast_path_lxc<'a>(
+    cfg: &'a ResolvedConfig,
+    effective_node: Option<&str>,
+    effective_target: &str,
+    kind: Option<GuestKind>,
+    running_only: bool,
+) -> Result<Option<(GuestInfo, &'a NodeConfig)>> {
+    if kind != Some(GuestKind::Lxc) || running_only {
+        return Ok(None);
+    }
+    let Some(node_name) = effective_node else {
+        return Ok(None);
+    };
+    let Ok(vmid) = effective_target.trim().parse::<u64>() else {
+        return Ok(None);
+    };
+    let node_cfg = cfg
+        .nodes
+        .iter()
+        .find(|n| n.name == node_name)
+        .ok_or_else(|| PvectlError::NotFound {
+            target: format!("node '{node_name}' in config"),
+        })?;
+    let guest = GuestInfo {
+        node: node_cfg.name.clone(),
+        vmid,
+        name: format!("ct-{vmid}"),
+        kind: GuestKind::Lxc,
+        status: "unknown".to_string(),
+        cpus: None,
+        mem: None,
+        maxmem: None,
+        uptime: None,
+    };
+    Ok(Some((guest, node_cfg)))
+}
 
 /// Coordinates concurrent Proxmox VE API queries across standalone or clustered nodes.
 pub struct MultiNodeCoordinator {
     semaphore: Arc<Semaphore>,
     timeout_secs: u64,
     global_insecure: bool,
+    guest_cache_ttl: u64,
+    cache_dir: Option<PathBuf>,
 }
 
 impl MultiNodeCoordinator {
@@ -25,11 +228,27 @@ impl MultiNodeCoordinator {
             semaphore: Arc::new(Semaphore::new(cfg.concurrency.max(1))),
             timeout_secs: cfg.timeout_secs,
             global_insecure: cfg.insecure,
+            guest_cache_ttl: cfg.guest_cache_ttl,
+            cache_dir: None,
         }
     }
 
-    pub fn client_for_node(&self, node: &NodeConfig) -> Result<ProxmoxClient> {
-        let token = resolve_node_token(node)?;
+    /// Override the directory used for guest metadata caching (primarily for tests).
+    pub fn with_cache_dir(mut self, dir: PathBuf) -> Self {
+        self.cache_dir = Some(dir);
+        self
+    }
+
+    fn effective_cache_dir(&self) -> PathBuf {
+        self.cache_dir.clone().unwrap_or_else(guest_cache_dir)
+    }
+
+    /// Construct a `ProxmoxClient` for `node` using an already-resolved API token.
+    pub fn client_for_node_with_token(
+        &self,
+        node: &NodeConfig,
+        token: String,
+    ) -> Result<ProxmoxClient> {
         let client = ProxmoxClient::new(
             &node.name,
             &node.api_url,
@@ -38,6 +257,11 @@ impl MultiNodeCoordinator {
         )?
         .with_api_token(token);
         Ok(client)
+    }
+
+    pub fn client_for_node(&self, node: &NodeConfig) -> Result<ProxmoxClient> {
+        let token = resolve_node_token(node)?;
+        self.client_for_node_with_token(node, token)
     }
 
     async fn query_nodes_with<T, F, Fut>(
@@ -107,54 +331,84 @@ impl MultiNodeCoordinator {
         Ok((nodes, warnings))
     }
 
-    /// Fetch all LXC and QEMU guests across configured nodes concurrently.
-    pub async fn list_guests(
+    async fn fetch_guests_internal(
         &self,
         cfg: &ResolvedConfig,
         node_filter: Option<&str>,
-    ) -> Result<(Vec<GuestInfo>, Vec<String>)> {
+        kind: Option<GuestKind>,
+        use_cache: bool,
+    ) -> Result<(Vec<GuestInfo>, Vec<String>, bool)> {
         let targets = select_nodes(cfg, node_filter)?;
+        let need_lxc = kind != Some(GuestKind::Qemu);
+        let need_qemu = kind != Some(GuestKind::Lxc);
+        let ttl = self.guest_cache_ttl;
+        let cache_dir = self.effective_cache_dir();
+
         let tasks = targets.into_iter().map(|node_cfg| {
             let sem = Arc::clone(&self.semaphore);
             let node_cfg = node_cfg.clone();
+            let cache_dir = cache_dir.clone();
             async move {
-                let _permit = sem
-                    .acquire()
-                    .await
-                    .map_err(|e| PvectlError::Other(e.to_string()))?;
-                let client = self.client_for_node(&node_cfg)?;
-                let lxc_fut = client.get_lxc_list(&node_cfg.name);
-                let qemu_fut = client.get_qemu_list(&node_cfg.name);
-                let (lxc_res, qemu_res) = tokio::join!(lxc_fut, qemu_fut);
+                let cached_lxc = if use_cache && need_lxc {
+                    read_guest_cache(&cache_dir, &node_cfg, GuestKind::Lxc, ttl)
+                } else {
+                    None
+                };
+                let cached_qemu = if use_cache && need_qemu {
+                    read_guest_cache(&cache_dir, &node_cfg, GuestKind::Qemu, ttl)
+                } else {
+                    None
+                };
+
+                let fetch_lxc = need_lxc && cached_lxc.is_none();
+                let fetch_qemu = need_qemu && cached_qemu.is_none();
+                let used_cache = cached_lxc.is_some() || cached_qemu.is_some();
 
                 let mut guests = Vec::new();
-                for item in lxc_res? {
-                    guests.push(GuestInfo {
-                        node: node_cfg.name.clone(),
-                        vmid: item.vmid,
-                        name: item.name.unwrap_or_else(|| format!("ct-{}", item.vmid)),
-                        kind: GuestKind::Lxc,
-                        status: item.status,
-                        cpus: item.cpus,
-                        mem: item.mem,
-                        maxmem: item.maxmem,
-                        uptime: item.uptime,
-                    });
+                if let Some(list) = cached_lxc {
+                    guests.extend(list);
                 }
-                for item in qemu_res? {
-                    guests.push(GuestInfo {
-                        node: node_cfg.name.clone(),
-                        vmid: item.vmid,
-                        name: item.name.unwrap_or_else(|| format!("vm-{}", item.vmid)),
-                        kind: GuestKind::Qemu,
-                        status: item.status,
-                        cpus: item.cpus,
-                        mem: item.mem,
-                        maxmem: item.maxmem,
-                        uptime: item.uptime,
-                    });
+                if let Some(list) = cached_qemu {
+                    guests.extend(list);
                 }
-                Ok::<Vec<GuestInfo>, PvectlError>(guests)
+
+                if fetch_lxc || fetch_qemu {
+                    let _permit = sem
+                        .acquire()
+                        .await
+                        .map_err(|e| PvectlError::Other(e.to_string()))?;
+                    let client = self.client_for_node(&node_cfg)?;
+
+                    let (lxc_res, qemu_res) = match (fetch_lxc, fetch_qemu) {
+                        (true, true) => {
+                            let (l, q) = tokio::join!(
+                                client.get_lxc_list(&node_cfg.name),
+                                client.get_qemu_list(&node_cfg.name)
+                            );
+                            (Some(l), Some(q))
+                        }
+                        (true, false) => (Some(client.get_lxc_list(&node_cfg.name).await), None),
+                        (false, true) => (None, Some(client.get_qemu_list(&node_cfg.name).await)),
+                        (false, false) => (None, None),
+                    };
+
+                    if let Some(res) = lxc_res {
+                        let items = summaries_to_guest_info(&node_cfg.name, GuestKind::Lxc, res?);
+                        if ttl > 0 {
+                            write_guest_cache(&cache_dir, &node_cfg, GuestKind::Lxc, &items);
+                        }
+                        guests.extend(items);
+                    }
+                    if let Some(res) = qemu_res {
+                        let items = summaries_to_guest_info(&node_cfg.name, GuestKind::Qemu, res?);
+                        if ttl > 0 {
+                            write_guest_cache(&cache_dir, &node_cfg, GuestKind::Qemu, &items);
+                        }
+                        guests.extend(items);
+                    }
+                }
+
+                Ok::<(Vec<GuestInfo>, bool), PvectlError>((guests, used_cache))
             }
         });
 
@@ -162,10 +416,12 @@ impl MultiNodeCoordinator {
         let mut seen: HashSet<(String, u64)> = HashSet::new();
         let mut guests = Vec::new();
         let mut errors = Vec::new();
+        let mut any_from_cache = false;
 
         for res in results {
             match res {
-                Ok(list) => {
+                Ok((list, used_cache)) => {
+                    any_from_cache |= used_cache;
                     for g in list {
                         if seen.insert((g.node.clone(), g.vmid)) {
                             guests.push(g);
@@ -182,7 +438,43 @@ impl MultiNodeCoordinator {
 
         guests.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.vmid.cmp(&b.vmid)));
         let warnings = errors.into_iter().map(|e| e.to_string()).collect();
+        Ok((guests, warnings, any_from_cache))
+    }
+
+    /// Fetch all LXC and QEMU guests across configured nodes concurrently (live API, write-through cache).
+    pub async fn list_guests(
+        &self,
+        cfg: &ResolvedConfig,
+        node_filter: Option<&str>,
+    ) -> Result<(Vec<GuestInfo>, Vec<String>)> {
+        let (guests, warnings, _) = self
+            .fetch_guests_internal(cfg, node_filter, None, false)
+            .await?;
         Ok((guests, warnings))
+    }
+
+    /// Fetch guests filtered by optional `GuestKind` from live API (write-through cache).
+    pub async fn list_guests_by_kind(
+        &self,
+        cfg: &ResolvedConfig,
+        node_filter: Option<&str>,
+        kind: Option<GuestKind>,
+    ) -> Result<(Vec<GuestInfo>, Vec<String>)> {
+        let (guests, warnings, _) = self
+            .fetch_guests_internal(cfg, node_filter, kind, false)
+            .await?;
+        Ok((guests, warnings))
+    }
+
+    /// Fetch guests filtered by optional `GuestKind`, reading from short-TTL local cache when fresh.
+    pub async fn list_guests_cached(
+        &self,
+        cfg: &ResolvedConfig,
+        node_filter: Option<&str>,
+        kind: Option<GuestKind>,
+    ) -> Result<(Vec<GuestInfo>, Vec<String>, bool)> {
+        self.fetch_guests_internal(cfg, node_filter, kind, true)
+            .await
     }
 
     /// Resolve a guest (`vmid` or `name`) across nodes and return `(GuestInfo, NodeConfig, ProxmoxClient)`.
@@ -207,8 +499,19 @@ impl MultiNodeCoordinator {
         let explicit_node = node_filter.or(cfg.default_node.as_deref());
         let (effective_node, effective_target) =
             resolve_alias(&cfg.aliases, target, explicit_node)?;
-        let (guests, _) = self.list_guests(cfg, effective_node).await?;
-        let guest = resolve_target_with(effective_target, effective_node, &guests, opts)?;
+        let (guests, _, from_cache) = self
+            .list_guests_cached(cfg, effective_node, opts.kind)
+            .await?;
+        let guest = match resolve_target_with(effective_target, effective_node, &guests, opts) {
+            Ok(g) => g,
+            Err(PvectlError::NotFound { .. }) if from_cache => {
+                let (fresh_guests, _) = self
+                    .list_guests_by_kind(cfg, effective_node, opts.kind)
+                    .await?;
+                resolve_target_with(effective_target, effective_node, &fresh_guests, opts)?
+            }
+            Err(err) => return Err(err),
+        };
         let node_cfg = cfg
             .nodes
             .iter()
@@ -797,5 +1100,207 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["pve03", "pve04"]
         );
+    }
+
+    fn test_resolved_cfg(node_name: &str, api_url: &str, ttl: u64) -> ResolvedConfig {
+        ResolvedConfig {
+            output: crate::config::OutputFormat::Json,
+            concurrency: 4,
+            timeout_secs: 5,
+            insecure: true,
+            logs_since: crate::config::DEFAULT_LOGS_SINCE.to_string(),
+            ssh_control_master: crate::config::DEFAULT_SSH_CONTROL_MASTER,
+            ssh_control_persist: crate::config::DEFAULT_SSH_CONTROL_PERSIST_SECS,
+            guest_cache_ttl: ttl,
+            default_node: None,
+            lxc_defaults: crate::config::ResolvedLxcDefaults::default(),
+            nodes: vec![NodeConfig {
+                name: node_name.to_string(),
+                api_url: api_url.to_string(),
+                ssh_host: Some(node_name.to_string()),
+                token_env: Some("PVECTL_PVE_MOD_TEST_TOK".to_string()),
+                token_cmd: None,
+                keyring_user: None,
+                mac: None,
+                broadcast: None,
+                wol_relay: None,
+                insecure: Some(true),
+            }],
+            aliases: Default::default(),
+            loaded_paths: vec![],
+        }
+    }
+
+    #[test]
+    fn test_try_fast_path_lxc() {
+        let cfg = test_resolved_cfg("pve04", "https://192.0.2.10:8006", 0);
+
+        let hit = try_fast_path_lxc(&cfg, Some("pve04"), " 101 ", Some(GuestKind::Lxc), false)
+            .unwrap()
+            .expect("expected fast-path hit");
+        assert_eq!(hit.0.node, "pve04");
+        assert_eq!(hit.0.vmid, 101);
+        assert_eq!(hit.0.name, "ct-101");
+        assert_eq!(hit.0.kind, GuestKind::Lxc);
+        assert_eq!(hit.1.name, "pve04");
+
+        // Misses fall back to discovery
+        assert!(
+            try_fast_path_lxc(&cfg, None, "101", Some(GuestKind::Lxc), false)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            try_fast_path_lxc(&cfg, Some("pve04"), "caddy", Some(GuestKind::Lxc), false)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            try_fast_path_lxc(&cfg, Some("pve04"), "101", Some(GuestKind::Qemu), false)
+                .unwrap()
+                .is_none()
+        );
+        assert!(try_fast_path_lxc(&cfg, Some("pve04"), "101", None, false)
+            .unwrap()
+            .is_none());
+        assert!(
+            try_fast_path_lxc(&cfg, Some("pve04"), "101", Some(GuestKind::Lxc), true)
+                .unwrap()
+                .is_none()
+        );
+
+        // Unknown node errors cleanly
+        let err = try_fast_path_lxc(&cfg, Some("missing"), "101", Some(GuestKind::Lxc), false)
+            .unwrap_err();
+        assert!(matches!(err, PvectlError::NotFound { .. }));
+    }
+
+    #[tokio::test]
+    async fn test_guest_metadata_cache_hit_kind_filter_miss_retry_and_invalidation() {
+        use serde_json::json;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let env_name = "PVECTL_TEST_PVE_CACHE_TOK";
+        std::env::set_var(env_name, "root@pam!pvectl=secret");
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/lxc"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [{ "vmid": 101, "name": "caddy", "status": "running" }]
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/qemu"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [{ "vmid": 201, "name": "omv", "status": "running" }]
+            })))
+            .expect(0)
+            .mount(&server)
+            .await;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = test_resolved_cfg("pve04", &server.uri(), 30);
+        cfg.nodes[0].token_env = Some(env_name.to_string());
+
+        let coord =
+            MultiNodeCoordinator::from_config(&cfg).with_cache_dir(dir.path().to_path_buf());
+
+        // 1. First cached LXC query fetches /lxc once and skips /qemu
+        let (first, _, from_cache_1) = coord
+            .list_guests_cached(&cfg, Some("pve04"), Some(GuestKind::Lxc))
+            .await
+            .unwrap();
+        assert!(!from_cache_1);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].name, "caddy");
+
+        // 2. Second cached LXC query hits cache with zero HTTP calls (even without API token!)
+        let mut no_tok_cfg = cfg.clone();
+        no_tok_cfg.nodes[0].token_env = Some("PVECTL_UNSET_CACHE_HIT_TOK".to_string());
+        let coord_no_tok =
+            MultiNodeCoordinator::from_config(&no_tok_cfg).with_cache_dir(dir.path().to_path_buf());
+        let (second, _, from_cache_2) = coord_no_tok
+            .list_guests_cached(&no_tok_cfg, Some("pve04"), Some(GuestKind::Lxc))
+            .await
+            .unwrap();
+        assert!(from_cache_2);
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].vmid, 101);
+
+        // Verify wiremock expect(1) on /lxc and expect(0) on /qemu
+        drop(server);
+
+        // 3. TTL=0 bypasses cache and hits live API; resolve_guest_with retries on stale cache miss;
+        //    invalidate_guest_cache_in clears cached files.
+        let srv2 = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/lxc"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [{ "vmid": 101, "name": "caddy", "status": "running" }]
+            })))
+            .up_to_n_times(1)
+            .mount(&srv2)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/lxc"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [
+                    { "vmid": 101, "name": "caddy", "status": "running" },
+                    { "vmid": 102, "name": "new-ct", "status": "running" }
+                ]
+            })))
+            .mount(&srv2)
+            .await;
+
+        let dir2 = tempfile::tempdir().unwrap();
+        let mut cfg2 = test_resolved_cfg("pve04", &srv2.uri(), 30);
+        cfg2.nodes[0].token_env = Some(env_name.to_string());
+        let coord2 =
+            MultiNodeCoordinator::from_config(&cfg2).with_cache_dir(dir2.path().to_path_buf());
+
+        // Populate stale cache (only 101)
+        let _ = coord2
+            .list_guests_cached(&cfg2, Some("pve04"), Some(GuestKind::Lxc))
+            .await
+            .unwrap();
+
+        // Resolving 102 hits stale cache -> NotFound -> refreshes live API -> finds 102
+        let (found, _, _) = coord2
+            .resolve_guest_with(
+                &cfg2,
+                "new-ct",
+                Some("pve04"),
+                TargetResolveOptions {
+                    kind: Some(GuestKind::Lxc),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(found.vmid, 102);
+
+        // Invalidate cache and verify next cached call goes to live API (from_cache == false)
+        invalidate_guest_cache_in(dir2.path(), &cfg2.nodes[0]);
+        let (after_inv, _, from_cache_after_inv) = coord2
+            .list_guests_cached(&cfg2, Some("pve04"), Some(GuestKind::Lxc))
+            .await
+            .unwrap();
+        assert!(!from_cache_after_inv);
+        assert_eq!(after_inv.len(), 2);
+
+        // TTL = 0 bypasses cache even though cache files exist on disk
+        let mut zero_cfg = cfg2.clone();
+        zero_cfg.guest_cache_ttl = 0;
+        let coord_zero =
+            MultiNodeCoordinator::from_config(&zero_cfg).with_cache_dir(dir2.path().to_path_buf());
+        let (_, _, from_cache_zero) = coord_zero
+            .list_guests_cached(&zero_cfg, Some("pve04"), Some(GuestKind::Lxc))
+            .await
+            .unwrap();
+        assert!(!from_cache_zero);
     }
 }

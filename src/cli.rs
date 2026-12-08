@@ -56,6 +56,7 @@ impl Cli {
             insecure: self.insecure,
             ssh_control_master: None,
             ssh_control_persist: None,
+            guest_cache_ttl: None,
         }
     }
 }
@@ -139,6 +140,16 @@ pub enum GuestTypeFilter {
     Vm,
 }
 
+impl GuestTypeFilter {
+    /// Convert CLI guest type filter into `GuestKind`.
+    pub fn into_guest_kind(self) -> crate::pve::models::GuestKind {
+        match self {
+            Self::Lxc => crate::pve::models::GuestKind::Lxc,
+            Self::Vm => crate::pve::models::GuestKind::Qemu,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ResourceTypeFilter {
     Lxc,
@@ -179,6 +190,10 @@ pub struct ExecArgs {
     /// Restrict target resolution or fan-out to running guests
     #[arg(long)]
     pub running: bool,
+
+    /// Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)
+    #[arg(long = "type", value_enum)]
+    pub guest_type: Option<GuestTypeFilter>,
 
     /// Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)
     #[arg(long)]
@@ -231,6 +246,10 @@ pub struct PushArgs {
     #[arg(long)]
     pub running: bool,
 
+    /// Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)
+    #[arg(long = "type", value_enum)]
+    pub guest_type: Option<GuestTypeFilter>,
+
     /// Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)
     #[arg(long)]
     pub fuzzy: bool,
@@ -265,6 +284,10 @@ pub struct PullArgs {
     /// Restrict target resolution to running guests
     #[arg(long)]
     pub running: bool,
+
+    /// Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)
+    #[arg(long = "type", value_enum)]
+    pub guest_type: Option<GuestTypeFilter>,
 
     /// Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)
     #[arg(long)]
@@ -2634,5 +2657,52 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(stream_after.timeout, Some(60));
+    }
+
+    #[test]
+    fn test_parse_guest_type_on_exec_push_pull() {
+        let exec_lxc =
+            Cli::try_parse_from(["pvectl", "exec", "--type", "lxc", "101", "--", "id"]).unwrap();
+        match exec_lxc.command {
+            Commands::Exec(a) => {
+                assert_eq!(a.guest_type, Some(GuestTypeFilter::Lxc));
+                assert_eq!(a.target.as_deref(), Some("101"));
+            }
+            _ => panic!("expected exec"),
+        }
+
+        let push_vm = Cli::try_parse_from([
+            "pvectl",
+            "push",
+            "--type",
+            "vm",
+            "./local.txt",
+            "201:/tmp/remote.txt",
+        ])
+        .unwrap();
+        match push_vm.command {
+            Commands::Push(a) => assert_eq!(a.guest_type, Some(GuestTypeFilter::Vm)),
+            _ => panic!("expected push"),
+        }
+
+        let pull_lxc = Cli::try_parse_from([
+            "pvectl",
+            "pull",
+            "--type",
+            "lxc",
+            "101:/etc/hosts",
+            "./hosts",
+        ])
+        .unwrap();
+        match pull_lxc.command {
+            Commands::Pull(a) => assert_eq!(a.guest_type, Some(GuestTypeFilter::Lxc)),
+            _ => panic!("expected pull"),
+        }
+
+        assert!(
+            Cli::try_parse_from(["pvectl", "exec", "--type", "node", "pve04", "--", "id"]).is_err()
+        );
+        assert!(Cli::try_parse_from(["pvectl", "push", "--type", "node", "a", "1:/b"]).is_err());
+        assert!(Cli::try_parse_from(["pvectl", "pull", "--type", "node", "1:/b", "a"]).is_err());
     }
 }

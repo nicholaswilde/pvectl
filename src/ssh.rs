@@ -511,6 +511,7 @@ mod tests {
             logs_since: crate::config::DEFAULT_LOGS_SINCE.to_string(),
             ssh_control_master: false,
             ssh_control_persist: 120,
+            guest_cache_ttl: crate::config::DEFAULT_GUEST_CACHE_TTL_SECS,
             default_node: None,
             lxc_defaults: Default::default(),
             nodes: vec![],

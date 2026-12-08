@@ -3,7 +3,8 @@ use std::io::Write;
 use serde::Serialize;
 
 use crate::config::{
-    parse_alias_target, resolve_node_token, validate_alias_name, OutputFormat, ResolvedConfig,
+    parse_alias_target, resolve_node_token_with_origin, validate_alias_name, OutputFormat,
+    ResolvedConfig, TokenOrigin,
 };
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
@@ -109,14 +110,21 @@ pub async fn run(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
 
     let coord = MultiNodeCoordinator::from_config(cfg);
     for node in &cfg.nodes {
-        match resolve_node_token(node) {
-            Ok(_) => {
+        match resolve_node_token_with_origin(node) {
+            Ok((token, origin)) => {
+                let token_detail = match origin {
+                    TokenOrigin::Env(var) => format!("API token resolved (env '{var}')"),
+                    TokenOrigin::Keyring(acct) => {
+                        format!("API token resolved (keyring '{acct}')")
+                    }
+                    TokenOrigin::Cmd => "API token resolved (token_cmd)".to_string(),
+                };
                 checks.push(DoctorCheck {
                     component: format!("{}:token", node.name),
                     status: "ok".to_string(),
-                    detail: "API token resolved".to_string(),
+                    detail: token_detail,
                 });
-                match coord.client_for_node(node) {
+                match coord.client_for_node_with_token(node, token) {
                     Ok(client) => match client.get_version().await {
                         Ok(v) => checks.push(DoctorCheck {
                             component: format!("{}:api", node.name),
@@ -219,6 +227,7 @@ mod tests {
             logs_since: DEFAULT_LOGS_SINCE.to_string(),
             ssh_control_master: DEFAULT_SSH_CONTROL_MASTER,
             ssh_control_persist: DEFAULT_SSH_CONTROL_PERSIST_SECS,
+            guest_cache_ttl: crate::config::DEFAULT_GUEST_CACHE_TTL_SECS,
             default_node: None,
             lxc_defaults: ResolvedLxcDefaults::default(),
             nodes: vec![NodeConfig {
@@ -226,6 +235,7 @@ mod tests {
                 api_url: "https://192.0.2.10:8006".to_string(),
                 ssh_host: Some("pve04".to_string()),
                 token_env: Some("PVE04_API_TOKEN".to_string()),
+                token_cmd: None,
                 keyring_user: None,
                 mac: None,
                 broadcast: None,

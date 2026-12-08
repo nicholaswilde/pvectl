@@ -20,7 +20,7 @@ pub const MOCHA_SUBTEXT: Rgb = Rgb(166, 173, 200);
 pub fn style_status(status: &str) -> String {
     let lower = status.to_ascii_lowercase();
     match lower.as_str() {
-        "running" | "online" | "ok" | "active" | "env" | "keyring" | "quorate" => {
+        "running" | "online" | "ok" | "active" | "env" | "keyring" | "cmd" | "quorate" => {
             format!(
                 "{}",
                 status.if_supports_color(Stream::Stdout, |t| t.color(MOCHA_GREEN))

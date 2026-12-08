@@ -4,12 +4,10 @@ use std::future::Future;
 use std::io::Write;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
-use tokio::process::Command;
 
 use crate::cli::{
     BackupMode, CtArgs, CtBackupArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtRestoreArgs,
@@ -315,7 +313,7 @@ async fn run_create(args: CtCreateArgs, cfg: &ResolvedConfig, out: &mut dyn Writ
         build_pct_create_args(&vmid_str, &template_volid, &args, &cfg.lxc_defaults);
     let pct_cmd_str = format_pct_display(&display_pct_args);
 
-    let pinned_ip = execute_create_lifecycle(
+    let lifecycle_res = execute_create_lifecycle(
         &runner,
         ssh_host,
         &ssh_opts,
@@ -328,7 +326,9 @@ async fn run_create(args: CtCreateArgs, cfg: &ResolvedConfig, out: &mut dyn Writ
         DHCP_POLL_ATTEMPTS,
         DHCP_POLL_INTERVAL,
     )
-    .await?;
+    .await;
+    crate::pve::invalidate_guest_cache(&node_cfg);
+    let pinned_ip = lifecycle_res?;
 
     let plan = CtPlan {
         node: target_node.to_string(),
@@ -711,57 +711,10 @@ fn has_multiple_candidate_arches(templates: &[TemplateInfo], pattern: &str) -> b
 
 /// Execute `--password-cmd` locally and return the first stdout line without trailing CR/LF.
 pub async fn resolve_password_cmd(cmd: &str) -> Result<String> {
-    let trimmed = cmd.trim();
-    if trimmed.is_empty() {
-        return Err(PvectlError::InvalidInput(
-            "--password-cmd must not be empty".to_string(),
-        ));
-    }
-
-    #[cfg(unix)]
-    let mut proc_cmd = {
-        let mut c = Command::new("sh");
-        c.arg("-c").arg(trimmed);
-        c
-    };
-    #[cfg(windows)]
-    let mut proc_cmd = {
-        let mut c = Command::new("cmd");
-        c.arg("/C").arg(trimmed);
-        c
-    };
-
-    let output = proc_cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
+    let owned = cmd.to_string();
+    tokio::task::spawn_blocking(move || crate::config::run_secret_cmd(&owned, "--password-cmd"))
         .await
-        .map_err(|e| PvectlError::Other(format!("failed executing --password-cmd: {e}")))?;
-
-    if !output.status.success() {
-        let code = output.status.code().unwrap_or(1);
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(PvectlError::Other(if stderr.is_empty() {
-            format!("--password-cmd failed with exit code {code}")
-        } else {
-            format!("--password-cmd failed with exit code {code}: {stderr}")
-        }));
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let first_line = stdout
-        .lines()
-        .next()
-        .unwrap_or("")
-        .trim_end_matches('\r')
-        .to_string();
-    if first_line.is_empty() {
-        return Err(PvectlError::InvalidInput(
-            "--password-cmd produced empty output".to_string(),
-        ));
-    }
-    Ok(first_line)
+        .map_err(|e| PvectlError::Other(format!("failed joining --password-cmd task: {e}")))?
 }
 
 fn effective_ssh_public_keys_path(
@@ -1119,7 +1072,7 @@ pub(crate) async fn run_guest_power(
     out: &mut dyn Write,
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, _node, client) = coord
+    let (guest, node_cfg, client) = coord
         .resolve_guest(cfg, target, cfg.default_node.as_deref())
         .await?;
 
@@ -1137,6 +1090,7 @@ pub(crate) async fn run_guest_power(
     } else {
         None
     };
+    crate::pve::invalidate_guest_cache(&node_cfg);
 
     #[derive(Serialize)]
     struct PowerResult {
@@ -1241,7 +1195,7 @@ pub(crate) async fn run_guest_clone(
     out: &mut dyn Write,
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, _node, client) = coord
+    let (guest, node_cfg, client) = coord
         .resolve_guest(cfg, &args.source, cfg.default_node.as_deref())
         .await?;
 
@@ -1272,6 +1226,12 @@ pub(crate) async fn run_guest_clone(
     } else {
         None
     };
+    crate::pve::invalidate_guest_cache(&node_cfg);
+    if let Some(ref target_node) = args.target_node {
+        if let Some(target_cfg) = cfg.nodes.iter().find(|n| n.name == *target_node) {
+            crate::pve::invalidate_guest_cache(target_cfg);
+        }
+    }
 
     #[derive(Serialize)]
     struct CloneResult {
@@ -1363,7 +1323,7 @@ pub(crate) async fn run_guest_rm(
     }
 
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, _node, client) = coord
+    let (guest, node_cfg, client) = coord
         .resolve_guest(cfg, &args.target, cfg.default_node.as_deref())
         .await?;
 
@@ -1381,6 +1341,7 @@ pub(crate) async fn run_guest_rm(
     } else {
         None
     };
+    crate::pve::invalidate_guest_cache(&node_cfg);
 
     #[derive(Serialize)]
     struct RmResult {
@@ -1742,6 +1703,7 @@ async fn run_ct_restore(
     } else {
         None
     };
+    crate::pve::invalidate_guest_cache(&node_cfg);
 
     let res = CtRestoreResult {
         node: target_node.to_string(),
@@ -2204,7 +2166,7 @@ async fn run_ct_convert(
     let ssh_opts = SshOptions::from_config(cfg, ssh_timeout, false);
     let runner = SshRunner;
 
-    let outcome = execute_ct_convert_lifecycle(
+    let convert_res = execute_ct_convert_lifecycle(
         &runner,
         node_cfg.effective_ssh_host(),
         &ssh_opts,
@@ -2214,7 +2176,9 @@ async fn run_ct_convert(
         &target_storage,
         target_unprivileged,
     )
-    .await?;
+    .await;
+    crate::pve::invalidate_guest_cache(&node_cfg);
+    let outcome = convert_res?;
 
     let res = CtConvertResult {
         node: guest.node,

@@ -82,6 +82,7 @@ impl KeyringStore for OsKeyringStore {
 pub enum TokenSource {
     Env,
     Keyring,
+    Cmd,
     Invalid,
     Missing,
 }
@@ -91,6 +92,7 @@ impl TokenSource {
         match self {
             Self::Env => "env",
             Self::Keyring => "keyring",
+            Self::Cmd => "cmd",
             Self::Invalid => "invalid",
             Self::Missing => "missing",
         }
@@ -248,6 +250,9 @@ pub fn inspect_node_auth(
             detail: format!("keyring ({KEYRING_SERVICE}/{account}) has invalid token format"),
         },
         KeyringProbe::Missing => {
+            if let Some(cmd) = &node.token_cmd {
+                return inspect_token_cmd(node, account, cmd);
+            }
             let detail = match &node.token_env {
                 Some(var) => format!("env '{var}' unset; no keyring entry"),
                 None => "no token_env configured; no keyring entry".to_string(),
@@ -259,11 +264,39 @@ pub fn inspect_node_auth(
                 detail,
             }
         }
-        KeyringProbe::Unavailable(reason) => AuthNodeStatus {
+        KeyringProbe::Unavailable(reason) => {
+            if let Some(cmd) = &node.token_cmd {
+                return inspect_token_cmd(node, account, cmd);
+            }
+            AuthNodeStatus {
+                node: node.name.clone(),
+                source: TokenSource::Missing,
+                account,
+                detail: format!("keyring unavailable: {reason}"),
+            }
+        }
+    }
+}
+
+fn inspect_token_cmd(node: &NodeConfig, account: String, cmd: &str) -> AuthNodeStatus {
+    match crate::config::run_secret_cmd(cmd, "token_cmd") {
+        Ok(raw) if normalize_api_token(&raw).is_ok() => AuthNodeStatus {
+            node: node.name.clone(),
+            source: TokenSource::Cmd,
+            account,
+            detail: "token_cmd".to_string(),
+        },
+        Ok(_) => AuthNodeStatus {
+            node: node.name.clone(),
+            source: TokenSource::Invalid,
+            account,
+            detail: "token_cmd returned invalid token format".to_string(),
+        },
+        Err(e) => AuthNodeStatus {
             node: node.name.clone(),
             source: TokenSource::Missing,
             account,
-            detail: format!("keyring unavailable: {reason}"),
+            detail: e.to_string(),
         },
     }
 }
@@ -400,6 +433,7 @@ mod tests {
             api_url: "https://192.0.2.10:8006".to_string(),
             ssh_host: None,
             token_env: token_env.map(str::to_string),
+            token_cmd: None,
             keyring_user: keyring_user.map(str::to_string),
             mac: None,
             broadcast: None,
@@ -417,6 +451,7 @@ mod tests {
             logs_since: crate::config::DEFAULT_LOGS_SINCE.to_string(),
             ssh_control_master: crate::config::DEFAULT_SSH_CONTROL_MASTER,
             ssh_control_persist: crate::config::DEFAULT_SSH_CONTROL_PERSIST_SECS,
+            guest_cache_ttl: crate::config::DEFAULT_GUEST_CACHE_TTL_SECS,
             default_node: None,
             lxc_defaults: ResolvedLxcDefaults::default(),
             nodes,
@@ -783,5 +818,44 @@ mod tests {
             .unwrap_err(),
             PvectlError::Config(_)
         ));
+    }
+
+    #[test]
+    fn test_auth_status_token_cmd_sources() {
+        #[cfg(unix)]
+        let (ok_cmd, bad_cmd, fail_cmd) = (
+            "printf 'root@pam!cmd=sec-123\\n'",
+            "printf 'bad-token-format\\n'",
+            "exit 4",
+        );
+        #[cfg(windows)]
+        let (ok_cmd, bad_cmd, fail_cmd) = (
+            "echo root@pam!cmd=sec-123",
+            "echo bad-token-format",
+            "exit /b 4",
+        );
+
+        let miss_store = MockKeyring::new();
+        let unavail_store = MockKeyring::unavailable("dbus offline");
+
+        let mut ok_node = node("pve04", Some("ENV_UNSET"), None);
+        ok_node.token_cmd = Some(ok_cmd.to_string());
+        for store in [&miss_store, &unavail_store] {
+            let st = inspect_node_auth(&ok_node, store, |_| None);
+            assert_eq!(st.source, TokenSource::Cmd);
+            assert_eq!(st.detail, "token_cmd");
+        }
+
+        let mut bad_node = node("pve04", None, None);
+        bad_node.token_cmd = Some(bad_cmd.to_string());
+        let st_bad = inspect_node_auth(&bad_node, &miss_store, |_| None);
+        assert_eq!(st_bad.source, TokenSource::Invalid);
+        assert!(st_bad.detail.contains("invalid token format"));
+
+        let mut fail_node = node("pve04", None, None);
+        fail_node.token_cmd = Some(fail_cmd.to_string());
+        let st_fail = inspect_node_auth(&fail_node, &unavail_store, |_| None);
+        assert_eq!(st_fail.source, TokenSource::Missing);
+        assert!(st_fail.detail.contains("exit code 4"));
     }
 }

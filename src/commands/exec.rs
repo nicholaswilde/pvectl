@@ -7,13 +7,15 @@ use globset::Glob;
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-use crate::cli::ExecArgs;
+use crate::cli::{ExecArgs, GuestTypeFilter};
 use crate::config::{resolve_alias, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::style_prefix;
 use crate::pve::client::ProxmoxClient;
 use crate::pve::models::{GuestInfo, GuestKind};
-use crate::pve::{resolve_target_with, MultiNodeCoordinator, TargetResolveOptions};
+use crate::pve::{
+    resolve_target_with, try_fast_path_lxc, MultiNodeCoordinator, TargetResolveOptions,
+};
 use crate::ssh::{
     run_pct_exec, run_pct_exec_stream, run_pct_exec_stream_with_input, run_pct_exec_with_input,
     run_ssh, run_ssh_stream, run_ssh_stream_with_input, run_ssh_with_input, shell_escape,
@@ -301,19 +303,15 @@ pub async fn run(
 
     let coord = MultiNodeCoordinator::from_config(cfg);
     let node_filter = cfg.default_node.as_deref();
-    let (effective_node, effective_target) = if is_fanout {
-        (node_filter, None)
-    } else {
-        let t = args.target.as_deref().unwrap_or_default();
-        let (n, tgt) = resolve_alias(&cfg.aliases, t, node_filter)?;
-        (n, Some(tgt))
-    };
-    let (all_guests, warnings) = coord.list_guests(cfg, effective_node).await?;
-    for warn in warnings {
-        eprintln!("warning: {warn}");
-    }
+    let guest_kind = args.guest_type.map(GuestTypeFilter::into_guest_kind);
 
     let targets: Vec<GuestInfo> = if is_fanout {
+        let (all_guests, warnings, _) = coord
+            .list_guests_cached(cfg, node_filter, guest_kind)
+            .await?;
+        for warn in warnings {
+            eprintln!("warning: {warn}");
+        }
         let matcher = args
             .match_glob
             .as_deref()
@@ -339,16 +337,44 @@ pub async fn run(
             })
             .collect()
     } else {
-        vec![resolve_target_with(
-            effective_target.unwrap_or_default(),
+        let t = args.target.as_deref().unwrap_or_default();
+        let (effective_node, effective_target) = resolve_alias(&cfg.aliases, t, node_filter)?;
+        if let Some((guest, _)) = try_fast_path_lxc(
+            cfg,
             effective_node,
-            &all_guests,
-            TargetResolveOptions {
+            effective_target,
+            guest_kind,
+            args.running,
+        )? {
+            vec![guest]
+        } else {
+            let (all_guests, warnings, from_cache) = coord
+                .list_guests_cached(cfg, effective_node, guest_kind)
+                .await?;
+            for warn in warnings {
+                eprintln!("warning: {warn}");
+            }
+            let opts = TargetResolveOptions {
                 running_only: args.running,
                 fuzzy: args.fuzzy,
-                kind: None,
-            },
-        )?]
+                kind: guest_kind,
+            };
+            let guest =
+                match resolve_target_with(effective_target, effective_node, &all_guests, opts) {
+                    Ok(g) => g,
+                    Err(PvectlError::NotFound { .. }) if from_cache => {
+                        let (fresh_guests, fresh_warnings) = coord
+                            .list_guests_by_kind(cfg, effective_node, guest_kind)
+                            .await?;
+                        for warn in fresh_warnings {
+                            eprintln!("warning: {warn}");
+                        }
+                        resolve_target_with(effective_target, effective_node, &fresh_guests, opts)?
+                    }
+                    Err(err) => return Err(err),
+                };
+            vec![guest]
+        }
     };
 
     if targets.is_empty() {
@@ -491,6 +517,7 @@ fn single_node_client(
         logs_since: crate::config::DEFAULT_LOGS_SINCE.to_string(),
         ssh_control_master: crate::config::DEFAULT_SSH_CONTROL_MASTER,
         ssh_control_persist: crate::config::DEFAULT_SSH_CONTROL_PERSIST_SECS,
+        guest_cache_ttl: crate::config::DEFAULT_GUEST_CACHE_TTL_SECS,
         default_node: None,
         lxc_defaults: Default::default(),
         nodes: vec![node_cfg.clone()],

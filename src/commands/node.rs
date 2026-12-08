@@ -578,6 +578,7 @@ mod tests {
             api_url: format!("https://{name}.lan:8006"),
             ssh_host: Some(format!("root@{name}.lan")),
             token_env: Some("PVECTL_TEST_TOK".to_string()),
+            token_cmd: None,
             keyring_user: None,
             mac: None,
             broadcast: None,

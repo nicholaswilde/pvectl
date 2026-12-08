@@ -20,9 +20,9 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | Command | Description | Example |
 | :--- | :--- | :--- |
 | `ls` | List nodes, LXCs, and VMs | `pvectl ls --type lxc --status running` |
-| `exec` | Execute commands or local scripts on one or more guests (`--cwd`, `--env`, `--script`, `--running` for single-target or fan-out, `--fuzzy` for single-target, `--stream` with unbounded default timeout unless `-t`/`--timeout` is set, `--stdin`) | `pvectl exec --cwd /opt/app --env FOO=bar --stream home_assistant -- make build` |
-| `push` | Copy local file(s) or directories into a guest (`--mkdir`, `-r`/`--recursive`, `--mode`/`--perms` octal permissions) | `pvectl push -r --mkdir ./conf.d/ caddy:/etc/traefik/conf.d/` |
-| `pull` | Copy a file or directory (`-r`/`--recursive`) from a guest to the local machine | `pvectl pull -r caddy:/etc/traefik/conf.d ./conf.d` |
+| `exec` | Execute commands or local scripts on one or more guests (`--type lxc\|vm`, `--cwd`, `--env`, `--script`, `--running` for single-target or fan-out, `--fuzzy` for single-target, `--stream` with unbounded default timeout unless `-t`/`--timeout` is set, `--stdin`) | `pvectl exec --cwd /opt/app --env FOO=bar --stream home_assistant -- make build` |
+| `push` | Copy local file(s) or directories into a guest (`--type lxc\|vm`, `--mkdir`, `-r`/`--recursive`, `--mode`/`--perms` octal permissions) | `pvectl push -r --mkdir ./conf.d/ caddy:/etc/traefik/conf.d/` |
+| `pull` | Copy a file or directory (`-r`/`--recursive`) from a guest to the local machine (`--type lxc\|vm`) | `pvectl pull -r caddy:/etc/traefik/conf.d ./conf.d` |
 | `ip` | Resolve primary IPv4/IPv6 address (`--running`, `--fuzzy`) | `pvectl ip caddy --ipv6` |
 | `resolve` | Resolve a guest target (VMID or hostname) to its owning node and metadata (`--type lxc\|vm`, `--running`, `--fuzzy`, `--with-ip`) | `pvectl resolve --type lxc --running --fuzzy --with-ip home_assistant -o json` |
 | `ct` | Create, clone, export, backup, restore, convert, destroy, configure, and manage LXC containers (`create`, `clone`, `export`, `backup`, `restore`, `convert`, `rm`, `config`, `set`, `start`, `stop`, `shutdown`, `restart`, `status`; `--wait`, `--force`/`--yes`, `--purge`; `ct create` supports auto-VMID, arch-aware template resolution, `--nameserver`/`--ip`/`--gw`/`--pin-dhcp`, `--password-cmd`/`--ssh-public-keys`, `--packages`, `--bootstrap`, `--no-rollback`; `ct export`/`backup`/`restore` check active `vzdump`/VMID tasks; `ct convert --privileged\|--unprivileged` supports `--dry-run` and preserves temp backup archive on restore failure) | `pvectl -n pve04 ct create web01 --pin-dhcp --bootstrap` |
@@ -46,11 +46,15 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 Single-target `pvectl exec` provides a uniform probe contract for both LXC containers (`pct exec`) and QEMU VMs (`qemu-guest-agent` with SSH fallback), suitable as a `relwatch` `pve_exec = "pvectl"` backend:
 
 ```bash
+# Zero-API LXC fast-path (skips Proxmox API discovery & token resolution)
+pvectl -n pve04 -t 10 exec --type lxc 101 -- <cmd...>
+# Generic target lookup (API discovery or [aliases] in config.toml)
 pvectl -n pve04 -t 10 exec <target> -- <cmd...>
-# Or with [aliases] configured in config.toml:
 pvectl -t 10 exec homepage -- <cmd...>
 ```
 
+- **Zero-API LXC fast-path**: Passing `--type lxc` with `-n <node>` (or an `[aliases]` entry) and a numeric `<vmid>` (without `--running`) skips Proxmox API guest discovery and token resolution, invoking `ssh <node> pct exec <vmid>` directly.
+- **Short-TTL guest cache**: For hostname-based batches, set `guest_cache_ttl = 15` (or `PVECTL_GUEST_CACHE_TTL=15`) to reuse discovered guest lists across rapid consecutive runs.
 - **Raw stdout on exit 0**: Single-target execution (`table` or `plain`) writes guest `stdout` verbatim with zero table/tag framing and forwards guest `stderr` to `stderr`.
 - **Exit code propagation**: Non-zero guest exit codes (and signaled QEMU guest-agent processes as `128 + signal`) propagate directly as `pvectl`'s process exit code after flushing output.
 - **Connection reuse**: SSH `ControlMaster` multiplexing (`ssh_control_master = true`, `ssh_control_persist = 60`) reuses master sockets across concurrent/bursty probe batches on Unix hosts.

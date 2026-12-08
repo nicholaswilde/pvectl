@@ -38,10 +38,12 @@ fn pvectl_bare(xdg_dir: &Path) -> Command {
         "PVECTL_INSECURE",
         "PVECTL_SSH_CONTROL_MASTER",
         "PVECTL_SSH_CONTROL_PERSIST",
+        "PVECTL_GUEST_CACHE_TTL",
     ] {
         cmd.env_remove(var);
     }
     cmd.env("XDG_CONFIG_HOME", xdg_dir);
+    cmd.env("XDG_CACHE_HOME", xdg_dir);
     cmd
 }
 
@@ -3588,10 +3590,12 @@ fn spawn_pvectl_bare_piped(xdg_dir: &Path, args: &[&str]) -> std::process::Child
         "PVECTL_INSECURE",
         "PVECTL_SSH_CONTROL_MASTER",
         "PVECTL_SSH_CONTROL_PERSIST",
+        "PVECTL_GUEST_CACHE_TTL",
     ] {
         cmd.env_remove(var);
     }
     cmd.env("XDG_CONFIG_HOME", xdg_dir)
+        .env("XDG_CACHE_HOME", xdg_dir)
         .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
         .args(args)
         .stdout(Stdio::piped())
@@ -4651,4 +4655,274 @@ async fn cli_templates_upload_all_partial_failure_warns_and_node_conflict() {
         .stderr(predicate::str::contains(
             "cannot specify both --node and --all",
         ));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_token_cmd_doctor_and_exec_fast_path() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/version"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("version.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .expect(0)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let mock_path = install_mock_ssh(dir.path());
+    let cfg_ok = dir.path().join("token-cmd-ok.toml");
+    fs::write(
+        &cfg_ok,
+        format!(
+            r#"[defaults]
+output = "table"
+concurrency = 2
+timeout_secs = 10
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+ssh_host = "pve04"
+token_cmd = "printf 'root@pam!pvectl=from-token-cmd\\n'"
+insecure = true
+
+[aliases]
+homepage = "pve04/110"
+"#,
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    // 1. doctor resolves token via token_cmd without token_env or keyring
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .args(["--config", cfg_ok.to_str().unwrap(), "doctor"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("API token resolved (token_cmd)"))
+        .stdout(predicate::str::contains("Proxmox VE 8.3"));
+
+    // 2. doctor reports failing token_cmd clearly and exits 1
+    let cfg_bad = dir.path().join("token-cmd-fail.toml");
+    fs::write(
+        &cfg_bad,
+        format!(
+            r#"[defaults]
+output = "table"
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+ssh_host = "pve04"
+token_cmd = "printf 'keyring locked\\n' >&2; exit 2"
+insecure = true
+"#,
+            server.uri()
+        ),
+    )
+    .unwrap();
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .args(["--config", cfg_bad.to_str().unwrap(), "doctor"])
+        .assert()
+        .failure()
+        .code(1)
+        .stdout(predicate::str::contains(
+            "token_cmd failed with exit code 2",
+        ));
+
+    // 3. Zero-API LXC fast-path on exec, push, and pull (no token configured on node at all)
+    let cfg_no_tok = dir.path().join("no-token.toml");
+    fs::write(
+        &cfg_no_tok,
+        format!(
+            r#"[defaults]
+output = "plain"
+concurrency = 2
+timeout_secs = 10
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+ssh_host = "pve04"
+insecure = true
+
+[aliases]
+homepage = "pve04/110"
+"#,
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    let cap_exec = dir.path().join("exec-args.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_STDOUT", "ok")
+        .env("MOCK_SSH_CAPTURE_ARGS", &cap_exec)
+        .args([
+            "--config",
+            cfg_no_tok.to_str().unwrap(),
+            "-n",
+            "pve04",
+            "exec",
+            "--type",
+            "lxc",
+            "101",
+            "--",
+            "echo",
+            "ok",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("ok"));
+    let exec_args_txt = fs::read_to_string(&cap_exec).unwrap();
+    assert!(
+        exec_args_txt.contains("pct\nexec\n101\n--\necho\nok"),
+        "{exec_args_txt}"
+    );
+
+    let cap_alias = dir.path().join("alias-args.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_STDOUT", "alias-ok")
+        .env("MOCK_SSH_CAPTURE_ARGS", &cap_alias)
+        .args([
+            "--config",
+            cfg_no_tok.to_str().unwrap(),
+            "exec",
+            "--type",
+            "lxc",
+            "homepage",
+            "--",
+            "echo",
+            "ok",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("alias-ok"));
+    let alias_args_txt = fs::read_to_string(&cap_alias).unwrap();
+    assert!(
+        alias_args_txt.contains("pct\nexec\n110\n--\necho\nok"),
+        "{alias_args_txt}"
+    );
+
+    let src_file = dir.path().join("upload.txt");
+    fs::write(&src_file, "hello fast-path\n").unwrap();
+    let cap_push_in = dir.path().join("push-stdin.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_CAPTURE_STDIN", &cap_push_in)
+        .args([
+            "--config",
+            cfg_no_tok.to_str().unwrap(),
+            "-n",
+            "pve04",
+            "push",
+            "--type",
+            "lxc",
+            src_file.to_str().unwrap(),
+            "101:/tmp/f.txt",
+        ])
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read_to_string(&cap_push_in).unwrap(),
+        "hello fast-path\n"
+    );
+
+    let pulled_file = dir.path().join("pulled.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_STDOUT", "pulled-fast-path")
+        .args([
+            "--config",
+            cfg_no_tok.to_str().unwrap(),
+            "-n",
+            "pve04",
+            "pull",
+            "--type",
+            "lxc",
+            "101:/tmp/f.txt",
+            pulled_file.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read_to_string(&pulled_file).unwrap(),
+        "pulled-fast-path\n"
+    );
+
+    // Explicitly drop `server` so its expect(0) assertions on /lxc and /qemu are verified now.
+    drop(server);
+
+    // 4. PVECTL_GUEST_CACHE_TTL=30 caches across sequential CLI resolve calls
+    let cache_srv = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .expect(1)
+        .mount(&cache_srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .expect(1)
+        .mount(&cache_srv)
+        .await;
+
+    let cache_cfg = dir.path().join("cache.toml");
+    fs::write(
+        &cache_cfg,
+        format!(
+            r#"[defaults]
+output = "json"
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+token_env = "PVECTL_TEST_TOKEN"
+insecure = true
+"#,
+            cache_srv.uri()
+        ),
+    )
+    .unwrap();
+
+    for _ in 0..2 {
+        pvectl_bare(dir.path())
+            .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+            .env("PVECTL_GUEST_CACHE_TTL", "30")
+            .args([
+                "--config",
+                cache_cfg.to_str().unwrap(),
+                "-n",
+                "pve04",
+                "resolve",
+                "caddy",
+            ])
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("\"vmid\": 101"));
+    }
 }

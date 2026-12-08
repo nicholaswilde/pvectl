@@ -1,6 +1,6 @@
 # pvectl configuration example
 # Copy to ~/.config/pvectl/config.toml or .pvectl.toml in your project directory.
-# Never store plaintext API tokens in config files; use `token_env` or OS keyring.
+# Never store plaintext API tokens in config files; use `token_env`, `token_cmd`, or OS keyring.
 
 [defaults]
 output = "table"
@@ -10,6 +10,7 @@ insecure = true
 logs_since = "1h"
 # ssh_control_master = true
 # ssh_control_persist = 60
+# guest_cache_ttl = 15
 
 [lxc_defaults]
 unprivileged = false
@@ -28,6 +29,7 @@ name = "pve04"
 api_url = "https://192.0.2.10:8006"
 ssh_host = "pve04"
 token_env = "PVE04_API_TOKEN"
+# token_cmd = "pass show proxmox/pve04-api-token"
 insecure = true
 
 [[nodes]]

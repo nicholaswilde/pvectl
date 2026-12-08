@@ -39,6 +39,9 @@ pub const DEFAULT_SSH_CONTROL_MASTER: bool = true;
 /// Built-in default SSH ControlPersist lifetime in seconds.
 pub const DEFAULT_SSH_CONTROL_PERSIST_SECS: u64 = 60;
 
+/// Built-in default TTL in seconds for local guest metadata cache (`0` disables caching).
+pub const DEFAULT_GUEST_CACHE_TTL_SECS: u64 = 0;
+
 /// Global defaults section (`[defaults]`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct DefaultsConfig {
@@ -49,6 +52,7 @@ pub struct DefaultsConfig {
     pub logs_since: Option<String>,
     pub ssh_control_master: Option<bool>,
     pub ssh_control_persist: Option<u64>,
+    pub guest_cache_ttl: Option<u64>,
 }
 
 /// LXC creation defaults (`[lxc_defaults]`).
@@ -117,6 +121,7 @@ pub struct NodeConfig {
     pub api_url: String,
     pub ssh_host: Option<String>,
     pub token_env: Option<String>,
+    pub token_cmd: Option<String>,
     pub keyring_user: Option<String>,
     pub mac: Option<String>,
     pub broadcast: Option<String>,
@@ -152,6 +157,7 @@ pub struct CliOverrides {
     pub insecure: bool,
     pub ssh_control_master: Option<bool>,
     pub ssh_control_persist: Option<u64>,
+    pub guest_cache_ttl: Option<u64>,
 }
 
 /// Fully resolved runtime configuration.
@@ -164,6 +170,7 @@ pub struct ResolvedConfig {
     pub logs_since: String,
     pub ssh_control_master: bool,
     pub ssh_control_persist: u64,
+    pub guest_cache_ttl: u64,
     pub default_node: Option<String>,
     pub lxc_defaults: ResolvedLxcDefaults,
     pub nodes: Vec<NodeConfig>,
@@ -173,7 +180,7 @@ pub struct ResolvedConfig {
 
 /// Starter `.pvectl.toml` template written by `pvectl init`.
 pub const STARTER_CONFIG: &str = r#"# pvectl configuration
-# Never store plaintext API tokens in this file; use `token_env` or OS keyring.
+# Never store plaintext API tokens in this file; use `token_env`, `token_cmd`, or OS keyring.
 
 [defaults]
 output = "table"
@@ -280,6 +287,14 @@ pub fn load_config(overrides: &CliOverrides) -> Result<ResolvedConfig> {
             }
         }
     }
+    if effective_overrides.guest_cache_ttl.is_none() {
+        if let Ok(raw) = std::env::var("PVECTL_GUEST_CACHE_TTL") {
+            if !raw.trim().is_empty() {
+                effective_overrides.guest_cache_ttl =
+                    Some(parse_env_u64("PVECTL_GUEST_CACHE_TTL", &raw)?);
+            }
+        }
+    }
 
     resolve_config_layers(
         user_cfg.as_ref(),
@@ -328,6 +343,7 @@ pub fn resolve_config_layers(
     let mut logs_since = DEFAULT_LOGS_SINCE.to_string();
     let mut ssh_control_master = DEFAULT_SSH_CONTROL_MASTER;
     let mut ssh_control_persist = DEFAULT_SSH_CONTROL_PERSIST_SECS;
+    let mut guest_cache_ttl = DEFAULT_GUEST_CACHE_TTL_SECS;
     let mut lxc = ResolvedLxcDefaults::default();
     let mut nodes: Vec<NodeConfig> = Vec::new();
     let mut aliases: BTreeMap<String, String> = BTreeMap::new();
@@ -353,6 +369,9 @@ pub fn resolve_config_layers(
         }
         if let Some(cp) = layer.defaults.ssh_control_persist {
             ssh_control_persist = cp;
+        }
+        if let Some(ttl) = layer.defaults.guest_cache_ttl {
+            guest_cache_ttl = ttl;
         }
         merge_lxc_defaults(&mut lxc, &layer.lxc_defaults);
         for node in &layer.nodes {
@@ -385,6 +404,9 @@ pub fn resolve_config_layers(
     if let Some(cp) = overrides.ssh_control_persist {
         ssh_control_persist = cp;
     }
+    if let Some(ttl) = overrides.guest_cache_ttl {
+        guest_cache_ttl = ttl;
+    }
 
     if concurrency == 0 {
         return Err(PvectlError::Config(
@@ -400,6 +422,7 @@ pub fn resolve_config_layers(
         logs_since,
         ssh_control_master,
         ssh_control_persist,
+        guest_cache_ttl,
         default_node: overrides.node.clone(),
         lxc_defaults: lxc,
         nodes,
@@ -573,12 +596,71 @@ pub fn normalize_api_token(raw: &str) -> Result<String> {
     }
 }
 
-/// Resolve a node's API token from `token_env` environment variable or OS keyring (`service = "pvectl"`).
-pub fn resolve_node_token(node: &NodeConfig) -> Result<String> {
+/// Source that resolved a node's Proxmox API token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TokenOrigin {
+    Env(String),
+    Keyring(String),
+    Cmd,
+}
+
+/// Execute a local shell command and return the first non-empty stdout line (without trailing CR/LF).
+pub fn run_secret_cmd(cmd: &str, label: &str) -> Result<String> {
+    let trimmed = cmd.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(format!(
+            "{label} must not be empty"
+        )));
+    }
+
+    #[cfg(unix)]
+    let mut proc_cmd = {
+        let mut c = std::process::Command::new("sh");
+        c.arg("-c").arg(trimmed);
+        c
+    };
+    #[cfg(windows)]
+    let mut proc_cmd = {
+        let mut c = std::process::Command::new("cmd");
+        c.arg("/C").arg(trimmed);
+        c
+    };
+
+    let output = proc_cmd
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .map_err(|e| PvectlError::Other(format!("failed executing {label}: {e}")))?;
+
+    if !output.status.success() {
+        let code = output.status.code().unwrap_or(1);
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(PvectlError::Other(if stderr.is_empty() {
+            format!("{label} failed with exit code {code}")
+        } else {
+            format!("{label} failed with exit code {code}: {stderr}")
+        }));
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let first_line = stdout
+        .lines()
+        .map(|l| l.trim_end_matches('\r'))
+        .find(|l| !l.trim().is_empty())
+        .ok_or_else(|| PvectlError::InvalidInput(format!("{label} produced empty output")))?;
+    Ok(first_line.to_string())
+}
+
+/// Resolve a node's API token and report its origin (`token_env` -> OS keyring -> `token_cmd`).
+pub fn resolve_node_token_with_origin(node: &NodeConfig) -> Result<(String, TokenOrigin)> {
     if let Some(env_name) = &node.token_env {
         if let Ok(val) = std::env::var(env_name) {
             if !val.trim().is_empty() {
-                return normalize_api_token(&val);
+                return Ok((
+                    normalize_api_token(&val)?,
+                    TokenOrigin::Env(env_name.clone()),
+                ));
             }
         }
     }
@@ -587,17 +669,32 @@ pub fn resolve_node_token(node: &NodeConfig) -> Result<String> {
     if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, account) {
         if let Ok(secret) = entry.get_password() {
             if !secret.trim().is_empty() {
-                return normalize_api_token(&secret);
+                return Ok((
+                    normalize_api_token(&secret)?,
+                    TokenOrigin::Keyring(account.to_string()),
+                ));
+            }
+        }
+    }
+
+    if let Some(cmd) = &node.token_cmd {
+        match run_secret_cmd(cmd, "token_cmd") {
+            Ok(raw) => return Ok((normalize_api_token(&raw)?, TokenOrigin::Cmd)),
+            Err(e) => {
+                return Err(PvectlError::MissingToken {
+                    node: node.name.clone(),
+                    reason: e.to_string(),
+                });
             }
         }
     }
 
     let hint = match &node.token_env {
         Some(var) => format!(
-            "set environment variable '{var}' or store secret in OS keyring (service='{KEYRING_SERVICE}', user='{account}')"
+            "set environment variable '{var}', configure 'token_cmd', or store secret in OS keyring (service='{KEYRING_SERVICE}', user='{account}')"
         ),
         None => format!(
-            "configure 'token_env' on node '{}' or store secret in OS keyring (service='{KEYRING_SERVICE}', user='{account}')",
+            "configure 'token_env' or 'token_cmd' on node '{}', or store secret in OS keyring (service='{KEYRING_SERVICE}', user='{account}')",
             node.name
         ),
     };
@@ -605,6 +702,11 @@ pub fn resolve_node_token(node: &NodeConfig) -> Result<String> {
         node: node.name.clone(),
         reason: hint,
     })
+}
+
+/// Resolve a node's API token from `token_env`, OS keyring (`service = "pvectl"`), or `token_cmd`.
+pub fn resolve_node_token(node: &NodeConfig) -> Result<String> {
+    resolve_node_token_with_origin(node).map(|(tok, _)| tok)
 }
 
 #[cfg(test)]
@@ -617,6 +719,7 @@ mod tests {
             api_url: url.to_string(),
             ssh_host: Some(name.to_string()),
             token_env: Some(format!("{}_API_TOKEN", name.to_uppercase())),
+            token_cmd: None,
             keyring_user: None,
             mac: None,
             broadcast: None,
@@ -987,5 +1090,155 @@ omv = "pve04/omv"
         let example = include_str!("../assets/config.example.toml");
         let parsed_example: ConfigFile = toml::from_str(example).expect("example config parses");
         assert_eq!(parsed_example.nodes.len(), 2);
+    }
+
+    #[test]
+    fn test_run_secret_cmd() {
+        #[cfg(unix)]
+        let (ok_cmd, empty_cmd, ws_cmd, fail_cmd) = (
+            "printf '\\n  \\nroot@pam!tok=sec\\r\\nsecondline\\n'",
+            "printf ''",
+            "printf '   \\n\\t\\n'",
+            "printf 'bad secret cmd\\n' >&2; exit 2",
+        );
+        #[cfg(windows)]
+        let (ok_cmd, empty_cmd, ws_cmd, fail_cmd) = (
+            "echo root@pam!tok=sec& echo secondline",
+            "rem",
+            "echo    ",
+            "echo bad secret cmd 1>&2 & exit /b 2",
+        );
+
+        let val = run_secret_cmd(ok_cmd, "token_cmd").unwrap();
+        assert_eq!(val, "root@pam!tok=sec");
+
+        assert!(matches!(
+            run_secret_cmd("   ", "token_cmd").unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
+        assert!(matches!(
+            run_secret_cmd(empty_cmd, "token_cmd").unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
+        assert!(matches!(
+            run_secret_cmd(ws_cmd, "token_cmd").unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
+        let err = run_secret_cmd(fail_cmd, "token_cmd").unwrap_err();
+        assert!(err.to_string().contains("exit code 2"));
+        assert!(err.to_string().contains("bad secret cmd"));
+    }
+
+    #[test]
+    fn test_resolve_node_token_with_origin_and_token_cmd() {
+        #[cfg(unix)]
+        let (ok_cmd, bad_fmt_cmd, fail_cmd, touch_fail_cmd) = (
+            "printf 'root@pam!cmd=from-cmd\\n'",
+            "printf 'not-a-valid-token\\n'",
+            "printf 'boom\\n' >&2; exit 3",
+            "exit 9",
+        );
+        #[cfg(windows)]
+        let (ok_cmd, bad_fmt_cmd, fail_cmd, touch_fail_cmd) = (
+            "echo root@pam!cmd=from-cmd",
+            "echo not-a-valid-token",
+            "echo boom 1>&2 & exit /b 3",
+            "exit /b 9",
+        );
+
+        // 1. token_env wins over token_cmd (failing token_cmd is never executed)
+        let env_name = "PVECTL_TEST_ENV_OVER_TOKEN_CMD";
+        std::env::set_var(env_name, "user@pam!env=from-env");
+        let mut node_both = sample_node("pve04-test-both", "https://192.0.2.10:8006");
+        node_both.token_env = Some(env_name.to_string());
+        node_both.token_cmd = Some(touch_fail_cmd.to_string());
+        let (tok, origin) = resolve_node_token_with_origin(&node_both).unwrap();
+        assert_eq!(tok, "PVEAPIToken=user@pam!env=from-env");
+        assert_eq!(origin, TokenOrigin::Env(env_name.to_string()));
+        std::env::remove_var(env_name);
+
+        // 2. Fallback to token_cmd when env and keyring are absent
+        let mut node_cmd = sample_node("pve04-test-cmd-only", "https://192.0.2.10:8006");
+        node_cmd.token_env = Some("PVECTL_TEST_UNSET_FOR_CMD_999".to_string());
+        node_cmd.token_cmd = Some(ok_cmd.to_string());
+        let (tok, origin) = resolve_node_token_with_origin(&node_cmd).unwrap();
+        assert_eq!(tok, "PVEAPIToken=root@pam!cmd=from-cmd");
+        assert_eq!(origin, TokenOrigin::Cmd);
+        assert_eq!(
+            resolve_node_token(&node_cmd).unwrap(),
+            "PVEAPIToken=root@pam!cmd=from-cmd"
+        );
+
+        // 3. Failing token_cmd returns MissingToken with failure reason
+        node_cmd.token_cmd = Some(fail_cmd.to_string());
+        let err = resolve_node_token_with_origin(&node_cmd).unwrap_err();
+        assert!(matches!(err, PvectlError::MissingToken { .. }), "{err:?}");
+        assert!(err.to_string().contains("exit code 3"));
+        assert!(err.to_string().contains("boom"));
+
+        // 4. Invalid token format from token_cmd returns InvalidInput
+        node_cmd.token_cmd = Some(bad_fmt_cmd.to_string());
+        let err = resolve_node_token_with_origin(&node_cmd).unwrap_err();
+        assert!(matches!(err, PvectlError::InvalidInput(_)), "{err:?}");
+
+        // 5. Missing all sources produces hint mentioning token_cmd
+        node_cmd.token_cmd = None;
+        let err = resolve_node_token_with_origin(&node_cmd).unwrap_err();
+        assert!(matches!(err, PvectlError::MissingToken { .. }));
+        assert!(err.to_string().contains("token_cmd"));
+    }
+
+    #[test]
+    fn test_guest_cache_ttl_precedence_and_toml() {
+        let bare = resolve_config_layers(None, None, &CliOverrides::default(), vec![]).unwrap();
+        assert_eq!(bare.guest_cache_ttl, DEFAULT_GUEST_CACHE_TTL_SECS);
+        assert_eq!(bare.guest_cache_ttl, 0);
+
+        let user_cfg: ConfigFile = toml::from_str(
+            r#"
+[defaults]
+guest_cache_ttl = 15
+
+[[nodes]]
+name = "pve04"
+api_url = "https://192.0.2.10:8006"
+token_cmd = "pass show proxmox/pve04-api-token"
+"#,
+        )
+        .unwrap();
+        assert_eq!(user_cfg.defaults.guest_cache_ttl, Some(15));
+        assert_eq!(
+            user_cfg.nodes[0].token_cmd.as_deref(),
+            Some("pass show proxmox/pve04-api-token")
+        );
+
+        let local_cfg = ConfigFile {
+            defaults: DefaultsConfig {
+                guest_cache_ttl: Some(45),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let merged = resolve_config_layers(
+            Some(&user_cfg),
+            Some(&local_cfg),
+            &CliOverrides::default(),
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(merged.guest_cache_ttl, 45);
+
+        let overridden = resolve_config_layers(
+            Some(&user_cfg),
+            Some(&local_cfg),
+            &CliOverrides {
+                guest_cache_ttl: Some(0),
+                ..Default::default()
+            },
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(overridden.guest_cache_ttl, 0);
     }
 }

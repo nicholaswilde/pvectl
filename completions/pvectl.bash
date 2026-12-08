@@ -2190,7 +2190,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__exec)
-            opts="-C -n -o -t -k -h --all --match --running --fuzzy --cwd --env --script --stream --stdin --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --all --match --running --type --fuzzy --cwd --env --script --stream --stdin --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2198,6 +2198,10 @@ _pvectl() {
             case "${prev}" in
                 --match)
                     COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --type)
+                    COMPREPLY=($(compgen -W "lxc vm" -- "${cur}"))
                     return 0
                     ;;
                 --cwd)
@@ -3758,12 +3762,16 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__pull)
-            opts="-r -C -n -o -t -k -h --recursive --running --fuzzy --config --node --output --concurrency --timeout --insecure --help"
+            opts="-r -C -n -o -t -k -h --recursive --running --type --fuzzy --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --type)
+                    COMPREPLY=($(compgen -W "lxc vm" -- "${cur}"))
+                    return 0
+                    ;;
                 --config)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -3808,7 +3816,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__push)
-            opts="-m -r -C -n -o -t -k -h --perms --mode --mkdir --recursive --running --fuzzy --config --node --output --concurrency --timeout --insecure --help"
+            opts="-m -r -C -n -o -t -k -h --perms --mode --mkdir --recursive --running --type --fuzzy --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -3824,6 +3832,10 @@ _pvectl() {
                     ;;
                 -m)
                     COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --type)
+                    COMPREPLY=($(compgen -W "lxc vm" -- "${cur}"))
                     return 0
                     ;;
                 --config)

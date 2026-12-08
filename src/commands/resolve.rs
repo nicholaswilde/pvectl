@@ -24,10 +24,7 @@ pub struct ResolveResult {
 
 /// Resolve a guest target (VMID or hostname) to its owning node and metadata.
 pub async fn run(args: ResolveArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let kind = args.guest_type.map(|t| match t {
-        GuestTypeFilter::Lxc => GuestKind::Lxc,
-        GuestTypeFilter::Vm => GuestKind::Qemu,
-    });
+    let kind = args.guest_type.map(GuestTypeFilter::into_guest_kind);
 
     let coord = MultiNodeCoordinator::from_config(cfg);
     let (guest, _node_cfg, client) = coord
