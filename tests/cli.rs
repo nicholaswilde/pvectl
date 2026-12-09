@@ -4619,7 +4619,7 @@ async fn cli_templates_upload_all_partial_failure_warns_and_node_conflict() {
     let tpl = dir.path().join("debian-13-custom_13.4-1_amd64.tar.xz");
     fs::write(&tpl, b"xz-archive-bytes").unwrap();
 
-    // 1. templates upload --all with 1 failing node succeeds and warns on stderr
+    // 1. templates upload --all with 1 failing node exits non-zero, outputs succeeded node, and warns on stderr
     pvectl_bare(dir.path())
         .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
         .args([
@@ -4631,7 +4631,8 @@ async fn cli_templates_upload_all_partial_failure_warns_and_node_conflict() {
             "--all",
         ])
         .assert()
-        .success()
+        .failure()
+        .code(1)
         .stdout(predicate::str::contains("\"node\": \"pve04\""))
         .stderr(predicate::str::contains(
             "warning: upload to 'pve03' failed:",
@@ -5233,7 +5234,7 @@ async fn cli_mock_ssh_templates_refresh_all_and_prune_keep() {
     assert_eq!(arr[0]["pruned"].as_array().unwrap().len(), 1);
     assert_eq!(arr[1]["pruned"].as_array().unwrap().len(), 1);
 
-    // 3. partial-failure: 1 failing node warns on stderr and still outputs succeeded node JSON array
+    // 3. partial-failure: 1 failing node warns on stderr, outputs succeeded node JSON array, and exits non-zero
     let srv_fail = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/api2/json/nodes/pve03/tasks"))
@@ -5265,7 +5266,8 @@ async fn cli_mock_ssh_templates_refresh_all_and_prune_keep() {
             "1",
         ])
         .assert()
-        .success()
+        .failure()
+        .code(1)
         .stderr(predicate::str::contains(
             "warning: refresh on 'pve03' failed:",
         ));
@@ -5387,4 +5389,126 @@ async fn cli_wiremock_ct_vm_wait_and_ls_aliases() {
         .success()
         .stdout(predicate::str::contains("ALIASES"))
         .stdout(predicate::str::contains("web"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_mock_ssh_qemu_exec_uses_guest_agent_ip() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("agent exec disabled"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/201/agent/network-get-interfaces",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu_interfaces.json")))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            "[defaults]\noutput = \"json\"\nconcurrency = 2\ntimeout_secs = 10\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+    let mock_path = install_mock_ssh(dir.path());
+    let cfg_str = cfg_path.to_str().unwrap();
+
+    // 1. Non-stream exec falls back to SSH against 192.168.1.201 (not k3s-node1)
+    let args_non_stream = dir.path().join("args-non-stream.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &args_non_stream)
+        .env("MOCK_SSH_STDOUT", "Linux k3s-node1")
+        .args(["--config", cfg_str, "exec", "201", "--", "uname", "-a"])
+        .assert()
+        .success();
+    let captured = fs::read_to_string(&args_non_stream).unwrap();
+    assert!(
+        captured.lines().any(|l| l == "192.168.1.201"),
+        "expected SSH host 192.168.1.201 in args:\n{captured}"
+    );
+    assert!(
+        !captured.lines().any(|l| l == "k3s-node1"),
+        "did not expect guest.name k3s-node1 in args:\n{captured}"
+    );
+
+    // 2. --stream exec falls back to SSH against 192.168.1.201
+    let args_stream = dir.path().join("args-stream.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &args_stream)
+        .env("MOCK_SSH_STDOUT", "stream-ok")
+        .args([
+            "--config", cfg_str, "-o", "plain", "exec", "--stream", "201", "--", "uname", "-a",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("stream-ok"));
+    let captured_stream = fs::read_to_string(&args_stream).unwrap();
+    assert!(
+        captured_stream.lines().any(|l| l == "192.168.1.201"),
+        "expected SSH host 192.168.1.201 in stream args:\n{captured_stream}"
+    );
+
+    // 3. --stdin --script stages script on 192.168.1.201 and executes on 192.168.1.201
+    let script_file = dir.path().join("check.sh");
+    fs::write(&script_file, "#!/bin/sh\necho hi\n").unwrap();
+    let args_stdin = dir.path().join("args-stdin.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_APPEND_ARGS", &args_stdin)
+        .env("MOCK_SSH_STDOUT", "/tmp/pvectl-staged.sh")
+        .args([
+            "--config",
+            cfg_str,
+            "exec",
+            "--stdin",
+            "--script",
+            script_file.to_str().unwrap(),
+            "201",
+        ])
+        .assert()
+        .success();
+    let captured_stdin = fs::read_to_string(&args_stdin).unwrap();
+    let invocations: Vec<&str> = captured_stdin
+        .lines()
+        .filter(|l| l.contains("BatchMode=yes"))
+        .collect();
+    assert_eq!(
+        invocations.len(),
+        2,
+        "expected stage + exec calls, got:\n{captured_stdin}"
+    );
+    assert!(
+        invocations
+            .iter()
+            .all(|l| l.contains("192.168.1.201") && !l.contains("k3s-node1")),
+        "expected both stage and exec calls to target 192.168.1.201:\n{captured_stdin}"
+    );
 }

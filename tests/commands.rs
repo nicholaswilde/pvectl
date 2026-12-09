@@ -6761,9 +6761,9 @@ async fn test_templates_upload_all_partial_and_total_failure() {
     let local_tpl = dir.path().join("debian-13-custom_13.4-1_amd64.tar.xz");
     fs::write(&local_tpl, b"xz-archive-bytes").unwrap();
 
-    // 1. One node succeeds, one fails: returns Ok with successful node result
+    // 1. One node succeeds, one fails: renders successful node result AND returns non-zero Err
     let mut out = Vec::new();
-    pvectl::run(
+    let partial_err = pvectl::run(
         sample_cli(
             Commands::Templates(TemplatesArgs {
                 storage: None,
@@ -6780,7 +6780,12 @@ async fn test_templates_upload_all_partial_and_total_failure() {
         &mut out,
     )
     .await
-    .unwrap();
+    .unwrap_err();
+    assert_eq!(partial_err.exit_code(), 1);
+    assert!(
+        partial_err.to_string().contains("pve03"),
+        "expected failed node name in error: {partial_err}"
+    );
     let arr: serde_json::Value = serde_json::from_slice(&out).unwrap();
     assert_eq!(arr.as_array().unwrap().len(), 1);
     assert_eq!(arr[0]["node"], "pve04");
@@ -7290,4 +7295,339 @@ async fn test_ls_surfaces_aliases_when_present_and_omits_when_absent() {
         .unwrap()
         .iter()
         .all(|r| r.get("aliases").is_none()));
+}
+
+#[tokio::test]
+async fn test_templates_refresh_all_vmid_rejection_and_partial_failure() {
+    let dir = tempdir().unwrap();
+    let env_name = "PVECTL_TEST_TPL_REFRESH_PARTIAL_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=secret") };
+
+    let srv_ok = MockServer::start().await;
+    // Active vzdump on pve04 causes refresh_single_node to return Ok(skipped) without SSH
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv_ok)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("source", "active"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "upid": "UPID:pve04:00001234:00000001:67521000:vzdump:101:root@pam:",
+                    "type": "vzdump",
+                    "status": "running",
+                    "node": "pve04",
+                    "starttime": 1700000000
+                }
+            ]
+        })))
+        .mount(&srv_ok)
+        .await;
+
+    let srv_fail = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv_fail)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/tasks"))
+        .and(query_param("source", "active"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("node unreachable"))
+        .mount(&srv_fail)
+        .await;
+
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            "[defaults]\noutput = \"json\"\nconcurrency = 2\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"{env_name}\"\ninsecure = true\n\
+             [[nodes]]\nname = \"pve03\"\napi_url = \"{}\"\ntoken_env = \"{env_name}\"\ninsecure = true\n",
+            srv_ok.uri(),
+            srv_fail.uri()
+        ),
+    )
+    .unwrap();
+
+    // 1. --all combined with --vmid is rejected with InvalidInput
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: Some(TemplatesCommands::Refresh(TemplatesRefreshArgs {
+                    all: true,
+                    vmid: Some(900),
+                    dry_run: true,
+                    ..Default::default()
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)), "got {err:?}");
+
+    // 2. Partial failure under --all renders succeeded/skipped node AND exits non-zero
+    let mut out = Vec::new();
+    let partial_err = pvectl::run(
+        sample_cli(
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: Some(TemplatesCommands::Refresh(TemplatesRefreshArgs {
+                    all: true,
+                    ..Default::default()
+                })),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(partial_err.exit_code(), 1);
+    assert!(
+        partial_err.to_string().contains("pve03"),
+        "expected failed node in error: {partial_err}"
+    );
+    let rendered: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let arr = rendered.as_array().unwrap();
+    assert_eq!(arr.len(), 1);
+    assert_eq!(arr[0]["node"], "pve04");
+    assert_eq!(arr[0]["status"], "skipped");
+}
+
+#[tokio::test]
+async fn test_guest_kind_filtered_api_queries() {
+    let env_name = "PVECTL_TEST_KIND_FILTER_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=secret") };
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 101, "name": "shared-host", "status": "running" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 201, "name": "shared-host", "status": "running" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "uptime": 120 }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "uptime": 240 }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("source", "active"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "upid": "UPID:pve04:00001234:00000001:67521000:vzdump:101:root@pam:",
+                    "type": "vzdump",
+                    "status": "running",
+                    "node": "pve04",
+                    "starttime": 1700000000
+                }
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "json", false);
+
+    let count_endpoint = |reqs: &[wiremock::Request], endpoint: &str| -> usize {
+        reqs.iter().filter(|r| r.url.path() == endpoint).count()
+    };
+
+    // 1. ct status shared-host queries only /lxc and resolves VMID 101 without AmbiguousTarget
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Status {
+                    target: "shared-host".into(),
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let ct_st = String::from_utf8(out).unwrap();
+    assert_eq!(ct_st.trim(), "pve04\t101\tshared-host\trunning");
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/lxc"), 1);
+    assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/qemu"), 0);
+
+    // 2. vm status shared-host queries only /qemu and resolves VMID 201 without AmbiguousTarget
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "vmid": 101, "name": "shared-host", "status": "running" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "vmid": 201, "name": "shared-host", "status": "running" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "uptime": 240 }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("source", "active"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "upid": "UPID:pve04:00001234:00000001:67521000:vzdump:101:root@pam:",
+                    "type": "vzdump",
+                    "status": "running",
+                    "node": "pve04",
+                    "starttime": 1700000000
+                }
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Status {
+                    target: "shared-host".into(),
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let vm_st = String::from_utf8(out).unwrap();
+    assert_eq!(vm_st.trim(), "pve04\t201\tshared-host\trunning");
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/qemu"), 1);
+    assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/lxc"), 0);
+
+    // 3. ls --type lxc queries only /lxc
+    server.received_requests().await.unwrap();
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ls(LsArgs {
+                resource_type: Some(ResourceTypeFilter::Lxc),
+                status: None,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let ls_lxc: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(ls_lxc.as_array().unwrap().len(), 1);
+    assert_eq!(ls_lxc[0]["kind"], "lxc");
+
+    // 4. ls --type vm queries only /qemu
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ls(LsArgs {
+                resource_type: Some(ResourceTypeFilter::Vm),
+                status: None,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let ls_vm: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(ls_vm.as_array().unwrap().len(), 1);
+    assert_eq!(ls_vm[0]["kind"], "vm");
+
+    // 5. ct export shared-host queries only /lxc (skipped cleanly by active vzdump)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Export(CtExportArgs {
+                    target: "shared-host".into(),
+                    dest: "debian-13-custom".into(),
+                    storage: "local".into(),
+                    dumpdir: "/var/lib/vz/template/cache".into(),
+                    compress: ExportCompress::Zstd,
+                    force: false,
+                    dry_run: false,
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let export_res: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(export_res["vmid"], 101);
+    assert_eq!(export_res["status"], "skipped");
+
+    let reqs = server.received_requests().await.unwrap();
+    // Since step 2 reset:
+    // - step 2 (vm status): +1 /qemu, +0 /lxc
+    // - step 3 (ls --type lxc): +1 /lxc, +0 /qemu
+    // - step 4 (ls --type vm): +1 /qemu, +0 /lxc
+    // - step 5 (ct export): +1 /lxc, +0 /qemu
+    assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/lxc"), 2);
+    assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/qemu"), 2);
 }

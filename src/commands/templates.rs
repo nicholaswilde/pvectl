@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
 use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
@@ -18,13 +19,13 @@ use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig, Reso
 use crate::error::{PvectlError, Result};
 use crate::output::{format_bytes, style_status, write_output};
 use crate::pve::client::ProxmoxClient;
-use crate::pve::models::{GuestKind, TaskEntry, TemplateInfo};
+use crate::pve::models::{ClusterStatus, GuestKind, TaskEntry, TemplateInfo};
 use crate::pve::MultiNodeCoordinator;
 use crate::ssh::SshOptions;
 
 use super::ct::{
-    self, build_net0_value, ensure_guest_kind, format_pct_display, natural_cmp, non_empty_ssh_err,
-    pct_exec_vec, poll_dhcp_ipv4, resolve_template_volid, rollback_ct, template_filename,
+    self, build_net0_value, format_pct_display, natural_cmp, non_empty_ssh_err, pct_exec_vec,
+    poll_dhcp_ipv4, resolve_expected_guest, resolve_template_volid, rollback_ct, template_filename,
     RemoteRunner, SshRunner, DHCP_POLL_ATTEMPTS, DHCP_POLL_INTERVAL,
 };
 
@@ -565,11 +566,8 @@ pub async fn run_ct_export(
     let dumpdir = validate_dumpdir(&args.dumpdir)?;
 
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, node_cfg, client) = coord
-        .resolve_guest(cfg, &args.target, cfg.default_node.as_deref())
-        .await?;
-
-    ensure_guest_kind(&guest.name, guest.kind, GuestKind::Lxc)?;
+    let (guest, node_cfg, client) =
+        resolve_expected_guest(&coord, cfg, &args.target, GuestKind::Lxc).await?;
 
     let dest_path = join_dumpdir_file(&dumpdir, &dest_filename);
     let volid = format!("{}:vztmpl/{dest_filename}", args.storage);
@@ -756,6 +754,11 @@ async fn run_refresh(
                 "cannot specify both --node and --all".to_string(),
             ));
         }
+        if args.vmid.is_some() {
+            return Err(PvectlError::InvalidInput(
+                "cannot specify both --vmid and --all".to_string(),
+            ));
+        }
         select_nodes(cfg, None)?.into_iter().cloned().collect()
     } else {
         let target_node = cfg.default_node.as_deref().ok_or_else(|| {
@@ -878,8 +881,9 @@ async fn run_refresh(
     }
 
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let tasks = targets.into_iter().map(|node_cfg| {
-        let sem = Arc::clone(&sem);
+    let cluster_statuses = probe_cluster_statuses(&coord, &targets, &sem).await;
+    let groups = group_nodes_by_cluster(targets, &cluster_statuses);
+    let outcomes = execute_cluster_grouped(groups, Arc::clone(&sem), |node_cfg| {
         let coord = &coord;
         let args = &args;
         let dumpdir = &dumpdir;
@@ -887,45 +891,43 @@ async fn run_refresh(
         let storage = &storage;
         let bridge = &bridge;
         let base_raw = &base_raw;
-        let node_name = node_cfg.name.clone();
         async move {
-            let res = async {
-                let _permit = sem
-                    .acquire()
-                    .await
-                    .map_err(|e| PvectlError::Other(e.to_string()))?;
-                refresh_single_node(
-                    coord,
-                    args,
-                    cfg,
-                    &node_cfg,
-                    dumpdir,
-                    dest_override,
-                    storage,
-                    bridge,
-                    base_raw,
-                )
-                .await
-            }
-            .await;
-            (node_name, res)
+            refresh_single_node(
+                coord,
+                args,
+                cfg,
+                &node_cfg,
+                dumpdir,
+                dest_override,
+                storage,
+                bridge,
+                base_raw,
+            )
+            .await
         }
-    });
+    })
+    .await;
 
     let mut results = Vec::new();
     let mut errors = Vec::new();
-    for (node_name, res) in join_all(tasks).await {
+    for (node_name, res) in outcomes {
         match res {
             Ok(item) => results.push(item),
             Err(err) => errors.push((node_name, err)),
         }
     }
 
+    errors.sort_by(|a, b| a.0.cmp(&b.0));
     if results.is_empty() && !errors.is_empty() {
-        return Err(errors.remove(0).1);
+        if errors.len() == 1 {
+            return Err(errors.remove(0).1);
+        }
+        for (node_name, err) in &errors {
+            eprintln!("warning: refresh on '{node_name}' failed: {err}");
+        }
+        return Err(partial_batch_failure_error("template refresh", 0, &errors));
     }
 
-    errors.sort_by(|a, b| a.0.cmp(&b.0));
     for (node_name, err) in &errors {
         eprintln!("warning: refresh on '{node_name}' failed: {err}");
     }
@@ -937,7 +939,137 @@ async fn run_refresh(
         args.all,
         args.prune_keep.is_some(),
         &results,
-    )
+    )?;
+
+    if !errors.is_empty() {
+        return Err(partial_batch_failure_error(
+            "template refresh",
+            results.len(),
+            &errors,
+        ));
+    }
+    Ok(())
+}
+
+async fn probe_cluster_statuses(
+    coord: &MultiNodeCoordinator,
+    targets: &[NodeConfig],
+    sem: &Arc<Semaphore>,
+) -> HashMap<String, ClusterStatus> {
+    if targets.len() <= 1 {
+        return HashMap::new();
+    }
+    let futs = targets.iter().map(|node_cfg| {
+        let sem = Arc::clone(sem);
+        async move {
+            let _permit = sem.acquire().await.ok()?;
+            let client = coord.client_for_node(node_cfg).ok()?;
+            let entries = client.get_cluster_status().await.ok()?;
+            Some((node_cfg.name.clone(), ClusterStatus::from_entries(&entries)))
+        }
+    });
+    join_all(futs).await.into_iter().flatten().collect()
+}
+
+/// Group nodes by Proxmox cluster membership so clustered peers run sequentially
+/// (preventing concurrent `cluster/nextid` collisions) while standalone/distinct clusters run concurrently.
+fn group_nodes_by_cluster(
+    targets: Vec<NodeConfig>,
+    cluster_statuses: &HashMap<String, ClusterStatus>,
+) -> Vec<Vec<NodeConfig>> {
+    let mut member_to_cluster: HashMap<String, String> = HashMap::new();
+    for (queried_node, status) in cluster_statuses {
+        if !status.clustered {
+            continue;
+        }
+        let cluster_key = match status
+            .cluster_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+        {
+            Some(name) => format!("cluster:{name}"),
+            None => {
+                let mut names: Vec<&str> = status.members.iter().map(|m| m.name.as_str()).collect();
+                if names.is_empty() {
+                    names.push(queried_node.as_str());
+                }
+                names.sort_unstable();
+                names.dedup();
+                format!("cluster:{}", names.join(","))
+            }
+        };
+        member_to_cluster
+            .entry(queried_node.clone())
+            .or_insert_with(|| cluster_key.clone());
+        for member in &status.members {
+            member_to_cluster
+                .entry(member.name.clone())
+                .or_insert_with(|| cluster_key.clone());
+        }
+    }
+
+    let mut groups: Vec<Vec<NodeConfig>> = Vec::new();
+    let mut key_to_idx: HashMap<String, usize> = HashMap::new();
+    for node_cfg in targets {
+        let key = member_to_cluster
+            .get(&node_cfg.name)
+            .cloned()
+            .unwrap_or_else(|| format!("url:{}", node_cfg.api_url.trim_end_matches('/')));
+        if let Some(&idx) = key_to_idx.get(&key) {
+            groups[idx].push(node_cfg);
+        } else {
+            key_to_idx.insert(key, groups.len());
+            groups.push(vec![node_cfg]);
+        }
+    }
+    groups
+}
+
+async fn execute_cluster_grouped<T, F, Fut>(
+    groups: Vec<Vec<NodeConfig>>,
+    sem: Arc<Semaphore>,
+    f: F,
+) -> Vec<(String, Result<T>)>
+where
+    F: Fn(NodeConfig) -> Fut + Sync,
+    Fut: Future<Output = Result<T>>,
+{
+    let group_futs = groups.into_iter().map(|group| {
+        let sem = Arc::clone(&sem);
+        let f = &f;
+        async move {
+            let mut out = Vec::with_capacity(group.len());
+            for node_cfg in group {
+                let node_name = node_cfg.name.clone();
+                let res = async {
+                    let _permit = sem
+                        .acquire()
+                        .await
+                        .map_err(|e| PvectlError::Other(e.to_string()))?;
+                    f(node_cfg).await
+                }
+                .await;
+                out.push((node_name, res));
+            }
+            out
+        }
+    });
+    join_all(group_futs).await.into_iter().flatten().collect()
+}
+
+fn partial_batch_failure_error(
+    action: &str,
+    succeeded: usize,
+    errors: &[(String, PvectlError)],
+) -> PvectlError {
+    let total = succeeded + errors.len();
+    let failed_nodes: Vec<&str> = errors.iter().map(|(node, _)| node.as_str()).collect();
+    PvectlError::Other(format!(
+        "{action} failed on {} of {total} node(s): {}",
+        errors.len(),
+        failed_nodes.join(", ")
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1398,11 +1530,17 @@ async fn run_upload(
         }
     }
 
+    errors.sort_by(|a, b| a.0.cmp(&b.0));
     if results.is_empty() && !errors.is_empty() {
-        return Err(errors.remove(0).1);
+        if errors.len() == 1 {
+            return Err(errors.remove(0).1);
+        }
+        for (node_name, err) in &errors {
+            eprintln!("warning: upload to '{node_name}' failed: {err}");
+        }
+        return Err(partial_batch_failure_error("template upload", 0, &errors));
     }
 
-    errors.sort_by(|a, b| a.0.cmp(&b.0));
     for (node_name, err) in &errors {
         eprintln!("warning: upload to '{node_name}' failed: {err}");
     }
@@ -1428,7 +1566,7 @@ async fn run_upload(
             &["NODE", "STORAGE", "VOLID", "SIZE", "STATUS"],
             rows,
             &results[0],
-        )
+        )?;
     } else {
         write_output(
             out,
@@ -1436,8 +1574,17 @@ async fn run_upload(
             &["NODE", "STORAGE", "VOLID", "SIZE", "STATUS"],
             rows,
             &results,
-        )
+        )?;
     }
+
+    if !errors.is_empty() {
+        return Err(partial_batch_failure_error(
+            "template upload",
+            results.len(),
+            &errors,
+        ));
+    }
+    Ok(())
 }
 
 /// Match a `TemplateInfo` against a case-insensitive substring or glob (`*`, `?`, `[`, `{`).
@@ -2321,5 +2468,165 @@ mod tests {
         let v_pruned = serde_json::to_value(&res).unwrap();
         assert_eq!(v_pruned["pruned"].as_array().unwrap().len(), 1);
         assert_eq!(v_pruned["pruned"][0]["status"], "deleted");
+    }
+
+    fn test_node(name: &str, api_url: &str) -> NodeConfig {
+        NodeConfig {
+            name: name.to_string(),
+            api_url: api_url.to_string(),
+            ssh_host: None,
+            token_env: None,
+            token_cmd: None,
+            keyring_user: None,
+            mac: None,
+            broadcast: None,
+            wol_relay: None,
+            insecure: None,
+        }
+    }
+
+    fn test_cluster_status(cluster_name: Option<&str>, members: &[&str]) -> ClusterStatus {
+        ClusterStatus {
+            cluster_name: cluster_name.map(ToString::to_string),
+            clustered: cluster_name.is_some() || members.len() > 1,
+            quorate: Some(true),
+            version: Some(1),
+            nodes_total: members.len() as u64,
+            nodes_online: members.len() as u64,
+            total_votes: members.len() as u64,
+            online_votes: members.len() as u64,
+            members: members
+                .iter()
+                .enumerate()
+                .map(|(idx, name)| crate::pve::models::ClusterMember {
+                    name: (*name).to_string(),
+                    nodeid: Some((idx + 1) as u64),
+                    ip: None,
+                    online: true,
+                    local: idx == 0,
+                    votes: 1,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn test_group_nodes_by_cluster_groups_peers_and_falls_back() {
+        let targets = vec![
+            test_node("pve01", "https://pve01:8006"),
+            test_node("pve04", "https://pve04:8006"),
+            test_node("pve03", "https://pve03:8006"),
+        ];
+
+        // 1. Clustered peers (even when only pve01 answered cluster/status) + standalone pve04
+        let mut statuses = HashMap::new();
+        statuses.insert(
+            "pve01".to_string(),
+            test_cluster_status(Some("pxe01"), &["pve01", "pve03"]),
+        );
+        statuses.insert("pve04".to_string(), test_cluster_status(None, &["pve04"]));
+        let groups = group_nodes_by_cluster(targets.clone(), &statuses);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(
+            groups[0]
+                .iter()
+                .map(|n| n.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["pve01", "pve03"]
+        );
+        assert_eq!(
+            groups[1]
+                .iter()
+                .map(|n| n.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["pve04"]
+        );
+
+        // 2. Fallback to normalized api_url when cluster status is unavailable
+        let shared_url_targets = vec![
+            test_node("pve01", "https://cluster.local:8006/"),
+            test_node("pve04", "https://pve04.local:8006"),
+            test_node("pve03", "https://cluster.local:8006"),
+        ];
+        let fallback_groups = group_nodes_by_cluster(shared_url_targets, &HashMap::new());
+        assert_eq!(fallback_groups.len(), 2);
+        assert_eq!(
+            fallback_groups[0]
+                .iter()
+                .map(|n| n.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["pve01", "pve03"]
+        );
+        assert_eq!(
+            fallback_groups[1]
+                .iter()
+                .map(|n| n.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["pve04"]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_execute_cluster_grouped_serializes_cluster_and_continues_on_error() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let groups = vec![
+            vec![
+                test_node("pve01", "https://pve01:8006"),
+                test_node("pve03", "https://pve03:8006"),
+            ],
+            vec![test_node("pve04", "https://pve04:8006")],
+        ];
+
+        let in_cluster = Arc::new(AtomicUsize::new(0));
+        let max_in_cluster = Arc::new(AtomicUsize::new(0));
+        let in_total = Arc::new(AtomicUsize::new(0));
+        let max_total = Arc::new(AtomicUsize::new(0));
+
+        let sem = Arc::new(Semaphore::new(4));
+        let outcomes = execute_cluster_grouped(groups, sem, |node_cfg| {
+            let in_cluster = Arc::clone(&in_cluster);
+            let max_in_cluster = Arc::clone(&max_in_cluster);
+            let in_total = Arc::clone(&in_total);
+            let max_total = Arc::clone(&max_total);
+            async move {
+                let total_now = in_total.fetch_add(1, Ordering::SeqCst) + 1;
+                max_total.fetch_max(total_now, Ordering::SeqCst);
+
+                let is_cluster = node_cfg.name == "pve01" || node_cfg.name == "pve03";
+                if is_cluster {
+                    let c_now = in_cluster.fetch_add(1, Ordering::SeqCst) + 1;
+                    max_in_cluster.fetch_max(c_now, Ordering::SeqCst);
+                }
+
+                tokio::time::sleep(Duration::from_millis(25)).await;
+
+                if is_cluster {
+                    in_cluster.fetch_sub(1, Ordering::SeqCst);
+                }
+                in_total.fetch_sub(1, Ordering::SeqCst);
+
+                if node_cfg.name == "pve01" {
+                    Err(PvectlError::Other("boom on pve01".to_string()))
+                } else {
+                    Ok(node_cfg.name)
+                }
+            }
+        })
+        .await;
+
+        assert_eq!(
+            max_in_cluster.load(Ordering::SeqCst),
+            1,
+            "clustered peers must not overlap"
+        );
+        assert!(
+            max_total.load(Ordering::SeqCst) >= 2,
+            "standalone node should run concurrently with cluster group"
+        );
+        assert_eq!(outcomes.len(), 3);
+        assert!(matches!(outcomes[0], (ref n, Err(_)) if n == "pve01"));
+        assert!(matches!(outcomes[1], (ref n, Ok(ref v)) if n == "pve03" && v == "pve03"));
+        assert!(matches!(outcomes[2], (ref n, Ok(ref v)) if n == "pve04" && v == "pve04"));
     }
 }

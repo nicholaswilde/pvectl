@@ -14,12 +14,13 @@ use crate::cli::{
     ExportCompress, GuestCloneArgs, GuestRmArgs, GuestSetArgs, GuestWaitArgs,
 };
 use crate::commands::ip::select_primary_ip;
+use crate::commands::transfer::resolve_qemu_ssh_host;
 use crate::config::{NodeConfig, OutputFormat, ResolvedConfig, ResolvedLxcDefaults};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
 use crate::pve::client::{CloneOptions, ProxmoxClient, RestoreLxcOptions, VzdumpOptions};
 use crate::pve::models::{GuestInfo, GuestKind, TemplateInfo};
-use crate::pve::MultiNodeCoordinator;
+use crate::pve::{MultiNodeCoordinator, TargetResolveOptions};
 use crate::ssh::{run_ssh, run_ssh_with_input, shell_escape, SshOptions, SshOutput};
 
 use super::templates::{
@@ -1065,6 +1066,44 @@ pub(crate) fn ensure_guest_kind(name: &str, actual: GuestKind, expected: GuestKi
     Err(PvectlError::InvalidInput(msg))
 }
 
+/// Resolve a guest filtering API queries by `expected_kind` first, probing the opposite kind
+/// only on `NotFound` so mismatched `ct`/`vm` targets still return a descriptive `InvalidInput`.
+pub(crate) async fn resolve_expected_guest(
+    coord: &MultiNodeCoordinator,
+    cfg: &ResolvedConfig,
+    target: &str,
+    expected_kind: GuestKind,
+) -> Result<(GuestInfo, NodeConfig, ProxmoxClient)> {
+    let opts = TargetResolveOptions {
+        kind: Some(expected_kind),
+        ..Default::default()
+    };
+    match coord
+        .resolve_guest_with(cfg, target, cfg.default_node.as_deref(), opts)
+        .await
+    {
+        Ok(found) => Ok(found),
+        Err(not_found @ PvectlError::NotFound { .. }) => {
+            let other_kind = match expected_kind {
+                GuestKind::Lxc => GuestKind::Qemu,
+                GuestKind::Qemu => GuestKind::Lxc,
+            };
+            let probe_opts = TargetResolveOptions {
+                kind: Some(other_kind),
+                ..Default::default()
+            };
+            if let Ok((other_guest, _, _)) = coord
+                .resolve_guest_with(cfg, target, cfg.default_node.as_deref(), probe_opts)
+                .await
+            {
+                ensure_guest_kind(&other_guest.name, other_guest.kind, expected_kind)?;
+            }
+            Err(not_found)
+        }
+        Err(err) => Err(err),
+    }
+}
+
 pub(crate) async fn run_guest_power(
     target: &str,
     expected_kind: GuestKind,
@@ -1074,11 +1113,8 @@ pub(crate) async fn run_guest_power(
     out: &mut dyn Write,
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, node_cfg, client) = coord
-        .resolve_guest(cfg, target, cfg.default_node.as_deref())
-        .await?;
-
-    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
+    let (guest, node_cfg, client) =
+        resolve_expected_guest(&coord, cfg, target, expected_kind).await?;
 
     let upid = client
         .guest_power_action(&guest.node, guest.kind, guest.vmid, action)
@@ -1156,11 +1192,7 @@ pub(crate) async fn run_guest_status(
     out: &mut dyn Write,
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, _node, client) = coord
-        .resolve_guest(cfg, target, cfg.default_node.as_deref())
-        .await?;
-
-    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
+    let (guest, _node, client) = resolve_expected_guest(&coord, cfg, target, expected_kind).await?;
 
     let val = client
         .get_guest_status(&guest.node, guest.kind, guest.vmid)
@@ -1197,11 +1229,8 @@ pub(crate) async fn run_guest_clone(
     out: &mut dyn Write,
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, node_cfg, client) = coord
-        .resolve_guest(cfg, &args.source, cfg.default_node.as_deref())
-        .await?;
-
-    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
+    let (guest, node_cfg, client) =
+        resolve_expected_guest(&coord, cfg, &args.source, expected_kind).await?;
 
     let newid = match args.newid {
         Some(id) => id,
@@ -1325,11 +1354,8 @@ pub(crate) async fn run_guest_rm(
     }
 
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, node_cfg, client) = coord
-        .resolve_guest(cfg, &args.target, cfg.default_node.as_deref())
-        .await?;
-
-    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
+    let (guest, node_cfg, client) =
+        resolve_expected_guest(&coord, cfg, &args.target, expected_kind).await?;
 
     let upid = client
         .destroy_guest(&guest.node, guest.kind, guest.vmid, args.purge)
@@ -1427,11 +1453,8 @@ pub(crate) async fn run_guest_wait(
     out: &mut dyn Write,
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, node_cfg, client) = coord
-        .resolve_guest(cfg, &args.target, cfg.default_node.as_deref())
-        .await?;
-
-    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
+    let (guest, node_cfg, client) =
+        resolve_expected_guest(&coord, cfg, &args.target, expected_kind).await?;
 
     let timeout = (cfg.timeout_secs > 0).then(|| Duration::from_secs(cfg.timeout_secs));
     let res = wait_for_guest_with(
@@ -1560,9 +1583,12 @@ pub(crate) async fn wait_for_guest_with<R: RemoteRunner>(
                                 last_pending = "ready (guest agent / SSH)".to_string();
                                 ready_now = false;
                             } else {
-                                let ssh_host = discovered_ip.as_deref().unwrap_or(&guest.name);
+                                let ssh_host = match discovered_ip.as_deref() {
+                                    Some(ip) => ip.to_string(),
+                                    None => resolve_qemu_ssh_host(guest, client).await,
+                                };
                                 match runner
-                                    .exec(ssh_host, &["true".to_string()], None, &probe_opts)
+                                    .exec(&ssh_host, &["true".to_string()], None, &probe_opts)
                                     .await
                                 {
                                     Ok(out) if out.exit_code == 0 => {
@@ -1695,11 +1721,7 @@ pub(crate) async fn run_guest_config(
     out: &mut dyn Write,
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, _node, client) = coord
-        .resolve_guest(cfg, target, cfg.default_node.as_deref())
-        .await?;
-
-    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
+    let (guest, _node, client) = resolve_expected_guest(&coord, cfg, target, expected_kind).await?;
 
     let val = client
         .get_guest_config(&guest.node, guest.kind, guest.vmid)
@@ -1730,11 +1752,8 @@ pub(crate) async fn run_guest_set(
     let params = parse_config_pairs(&args.pairs)?;
 
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, _node, client) = coord
-        .resolve_guest(cfg, &args.target, cfg.default_node.as_deref())
-        .await?;
-
-    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
+    let (guest, _node, client) =
+        resolve_expected_guest(&coord, cfg, &args.target, expected_kind).await?;
 
     client
         .set_guest_config(&guest.node, guest.kind, guest.vmid, &params)
@@ -1798,11 +1817,9 @@ async fn run_ct_backup(
     out: &mut dyn Write,
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, _node_cfg, client) = coord
-        .resolve_guest(cfg, &args.target, cfg.default_node.as_deref())
-        .await?;
+    let (guest, _node_cfg, client) =
+        resolve_expected_guest(&coord, cfg, &args.target, GuestKind::Lxc).await?;
 
-    ensure_guest_kind(&guest.name, guest.kind, GuestKind::Lxc)?;
     ensure_no_conflicting_backup_tasks(&client, &guest.node, guest.vmid).await?;
 
     let upid = client
@@ -2303,11 +2320,8 @@ async fn run_ct_convert(
 ) -> Result<()> {
     let target_unprivileged = args.unprivileged;
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, node_cfg, client) = coord
-        .resolve_guest(cfg, &args.target, cfg.default_node.as_deref())
-        .await?;
-
-    ensure_guest_kind(&guest.name, guest.kind, GuestKind::Lxc)?;
+    let (guest, node_cfg, client) =
+        resolve_expected_guest(&coord, cfg, &args.target, GuestKind::Lxc).await?;
 
     let config = client
         .get_guest_config(&guest.node, GuestKind::Lxc, guest.vmid)
@@ -2604,6 +2618,7 @@ mod tests {
 
     #[derive(Clone, Debug)]
     struct RecordedCall {
+        host: String,
         cmd: Vec<String>,
         input: Option<Vec<u8>>,
     }
@@ -2634,12 +2649,13 @@ mod tests {
     impl RemoteRunner for MockRunner {
         async fn exec<'a>(
             &'a self,
-            _host: &'a str,
+            host: &'a str,
             remote_cmd: &'a [String],
             input: Option<&'a [u8]>,
             _opts: &'a SshOptions,
         ) -> Result<SshOutput> {
             self.calls.lock().unwrap().push(RecordedCall {
+                host: host.to_string(),
                 cmd: remote_cmd.to_vec(),
                 input: input.map(|b| b.to_vec()),
             });
@@ -3795,7 +3811,7 @@ mod tests {
         assert_eq!(res_agent.ready, Some(true));
         assert_eq!(res_agent.probe.as_deref(), Some("agent"));
 
-        // 2. QEMU --ready SSH fallback when agent_ping always fails (targets guest.name when !args.ip)
+        // 2. QEMU --ready SSH fallback when agent_ping always fails and interfaces unavailable -> targets guest.name
         let srv_ssh = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/api2/json/nodes/pve04/qemu/202/status/current"))
@@ -3839,6 +3855,71 @@ mod tests {
         .unwrap();
         assert_eq!(res_ssh.ready, Some(true));
         assert_eq!(res_ssh.probe.as_deref(), Some("ssh"));
+        assert_eq!(runner_ok.recorded()[0].host, "k3s-node");
+
+        // 3. QEMU --ready SSH fallback without --ip resolves guest-agent IP before falling back to guest.name
+        let srv_ssh_ip = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/qemu/202/status/current"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "status": "running" }
+            })))
+            .mount(&srv_ssh_ip)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api2/json/nodes/pve04/qemu/202/agent/ping"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("no guest agent"))
+            .mount(&srv_ssh_ip)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/api2/json/nodes/pve04/qemu/202/agent/network-get-interfaces",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {
+                    "result": [
+                        {
+                            "name": "eth0",
+                            "ip-addresses": [
+                                { "ip-address": "192.168.1.202", "ip-address-type": "ipv4", "prefix": 24 }
+                            ]
+                        }
+                    ]
+                }
+            })))
+            .mount(&srv_ssh_ip)
+            .await;
+
+        let client_ssh_ip = ProxmoxClient::new("pve04", &srv_ssh_ip.uri(), true, 5)
+            .unwrap()
+            .with_api_token("PVEAPIToken=root@pam!pvectl=tok");
+        let runner_ip = MockRunner::new(|cmd, _| {
+            assert_eq!(cmd, &["true"]);
+            Ok(SshOutput {
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+        let res_ssh_ip = wait_for_guest_with(
+            &client_ssh_ip,
+            &wait_test_guest(GuestKind::Qemu, 202, "k3s-node"),
+            &wait_test_node(),
+            &GuestWaitArgs {
+                target: "202".to_string(),
+                ip: false,
+                ready: true,
+            },
+            Some(Duration::from_secs(5)),
+            &runner_ip,
+            Duration::from_millis(5),
+            Duration::from_millis(20),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res_ssh_ip.ready, Some(true));
+        assert_eq!(res_ssh_ip.probe.as_deref(), Some("ssh"));
+        assert_eq!(runner_ip.recorded()[0].host, "192.168.1.202");
     }
 
     #[tokio::test]

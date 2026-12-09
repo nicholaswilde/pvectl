@@ -1122,7 +1122,7 @@ pub struct TemplatesRefreshArgs {
     pub dest: Option<String>,
 
     /// Explicit temporary builder VMID (auto-allocated via cluster/nextid if omitted)
-    #[arg(long)]
+    #[arg(long, conflicts_with = "all")]
     pub vmid: Option<u64>,
 
     /// Builder container rootfs storage pool (defaults to lxc_defaults.storage)
@@ -1730,6 +1730,11 @@ mod tests {
             }
             _ => panic!("expected templates refresh --prune-keep --dry-run"),
         }
+
+        assert!(
+            Cli::try_parse_from(["pvectl", "templates", "refresh", "--all", "--vmid", "900",])
+                .is_err()
+        );
 
         let ct_export = Cli::try_parse_from([
             "pvectl",

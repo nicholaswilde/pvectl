@@ -8,6 +8,7 @@ use serde::Serialize;
 use tokio::sync::Semaphore;
 
 use crate::cli::{ExecArgs, GuestTypeFilter};
+use crate::commands::transfer::resolve_qemu_ssh_host;
 use crate::config::{resolve_alias, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::style_prefix;
@@ -398,8 +399,16 @@ pub async fn run(
                     target: guest.node.clone(),
                 })?;
             let has_shebang = normalized.starts_with("#!");
-            let remote_tmp =
-                stage_script_on_guest(guest, node_cfg, &normalized, has_shebang, &ssh_opts).await?;
+            let remote_tmp = stage_script_on_guest(
+                guest,
+                node_cfg,
+                &normalized,
+                has_shebang,
+                timeout_secs,
+                global_insecure,
+                &ssh_opts,
+            )
+            .await?;
             let staged_argv = build_staged_script_exec_command(
                 &remote_tmp,
                 has_shebang,
@@ -571,11 +580,25 @@ async fn poll_qemu_agent_exec(
     }
 }
 
+async fn resolve_qemu_ssh_target(
+    guest: &GuestInfo,
+    node_cfg: &NodeConfig,
+    timeout_secs: u64,
+    global_insecure: bool,
+) -> String {
+    match single_node_client(node_cfg, timeout_secs, global_insecure) {
+        Ok(client) => resolve_qemu_ssh_host(guest, &client).await,
+        Err(_) => guest.name.clone(),
+    }
+}
+
 async fn stage_script_on_guest(
     guest: &GuestInfo,
     node_cfg: &NodeConfig,
     normalized_script: &str,
     has_shebang: bool,
+    timeout_secs: u64,
+    global_insecure: bool,
     ssh_opts: &SshOptions,
 ) -> Result<String> {
     let stage_cmd = build_stage_script_command(has_shebang);
@@ -595,8 +618,10 @@ async fn stage_script_on_guest(
             .await?
         }
         GuestKind::Qemu => {
+            let ssh_host =
+                resolve_qemu_ssh_target(guest, node_cfg, timeout_secs, global_insecure).await;
             run_ssh_with_input(
-                &guest.name,
+                &ssh_host,
                 &stage_cmd,
                 normalized_script.as_bytes(),
                 &stage_opts,
@@ -656,7 +681,9 @@ async fn exec_on_guest_stream(
         },
         GuestKind::Qemu => {
             if ssh_opts.inherit_stdin {
-                return run_ssh_stream(&guest.name, cmd, ssh_opts).await;
+                let ssh_host =
+                    resolve_qemu_ssh_target(guest, node_cfg, timeout_secs, global_insecure).await;
+                return run_ssh_stream(&ssh_host, cmd, ssh_opts).await;
             }
             let client = single_node_client(node_cfg, timeout_secs, global_insecure)?;
             match client
@@ -674,18 +701,14 @@ async fn exec_on_guest_stream(
                     Ok(result.exit_code)
                 }
                 Err(_) => {
-                    // Fallback to SSH directly to guest hostname when QEMU guest-agent is unavailable.
+                    // Fallback to SSH directly to guest IP/hostname when QEMU guest-agent is unavailable.
+                    let ssh_host = resolve_qemu_ssh_host(guest, &client).await;
                     match stdin_payload {
                         Some(payload) => {
-                            run_ssh_stream_with_input(
-                                &guest.name,
-                                cmd,
-                                payload.as_bytes(),
-                                ssh_opts,
-                            )
-                            .await
+                            run_ssh_stream_with_input(&ssh_host, cmd, payload.as_bytes(), ssh_opts)
+                                .await
                         }
-                        None => run_ssh_stream(&guest.name, cmd, ssh_opts).await,
+                        None => run_ssh_stream(&ssh_host, cmd, ssh_opts).await,
                     }
                 }
             }
@@ -730,7 +753,9 @@ async fn exec_on_guest(
         }
         GuestKind::Qemu => {
             if ssh_opts.inherit_stdin {
-                let output = run_ssh(&guest.name, cmd, ssh_opts).await?;
+                let ssh_host =
+                    resolve_qemu_ssh_target(guest, node_cfg, timeout_secs, global_insecure).await;
+                let output = run_ssh(&ssh_host, cmd, ssh_opts).await?;
                 return Ok(ExecResult {
                     node: guest.node.clone(),
                     vmid: guest.vmid,
@@ -750,13 +775,13 @@ async fn exec_on_guest(
                     poll_qemu_agent_exec(&client, guest, started.pid, timeout_secs).await
                 }
                 Err(_) => {
-                    // Fallback to SSH directly to guest hostname when QEMU guest-agent is unavailable.
+                    // Fallback to SSH directly to guest IP/hostname when QEMU guest-agent is unavailable.
+                    let ssh_host = resolve_qemu_ssh_host(guest, &client).await;
                     let output = match stdin_payload {
                         Some(payload) => {
-                            run_ssh_with_input(&guest.name, cmd, payload.as_bytes(), ssh_opts)
-                                .await?
+                            run_ssh_with_input(&ssh_host, cmd, payload.as_bytes(), ssh_opts).await?
                         }
-                        None => run_ssh(&guest.name, cmd, ssh_opts).await?,
+                        None => run_ssh(&ssh_host, cmd, ssh_opts).await?,
                     };
                     Ok(ExecResult {
                         node: guest.node.clone(),

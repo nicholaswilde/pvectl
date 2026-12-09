@@ -6,6 +6,7 @@ use crate::cli::{LsArgs, ResourceTypeFilter, StatusFilter};
 use crate::config::{aliases_for_guest, ResolvedConfig};
 use crate::error::Result;
 use crate::output::{format_bytes, format_uptime, style_status, write_output};
+use crate::pve::models::GuestKind;
 use crate::pve::MultiNodeCoordinator;
 
 #[derive(Debug, Serialize)]
@@ -69,15 +70,16 @@ pub async fn run(args: LsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
     }
 
     if include_guests {
-        let (guests, guest_warnings) = coord.list_guests(cfg, node_filter).await?;
+        let guest_kind = match args.resource_type {
+            Some(ResourceTypeFilter::Lxc) => Some(GuestKind::Lxc),
+            Some(ResourceTypeFilter::Vm) => Some(GuestKind::Qemu),
+            _ => None,
+        };
+        let (guests, guest_warnings) = coord
+            .list_guests_by_kind(cfg, node_filter, guest_kind)
+            .await?;
         warnings.extend(guest_warnings);
         for g in guests {
-            if let Some(kind_filter) = args.resource_type {
-                match (kind_filter, g.kind.label()) {
-                    (ResourceTypeFilter::Lxc, "lxc") | (ResourceTypeFilter::Vm, "vm") => {}
-                    _ => continue,
-                }
-            }
             if let Some(status_filter) = args.status {
                 let is_running = g.status.eq_ignore_ascii_case("running");
                 match status_filter {
