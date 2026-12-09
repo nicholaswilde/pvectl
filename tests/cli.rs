@@ -4924,6 +4924,7 @@ insecure = true
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn cli_mock_ssh_node_exec_cwd_env_script_parity() {
     if !can_execute_binary() {
@@ -5080,6 +5081,7 @@ insecure = true
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn cli_mock_ssh_templates_refresh_all_and_prune_keep() {
     if !can_execute_binary() {
