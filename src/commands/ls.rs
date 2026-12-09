@@ -3,7 +3,7 @@ use std::io::Write;
 use serde::Serialize;
 
 use crate::cli::{LsArgs, ResourceTypeFilter, StatusFilter};
-use crate::config::ResolvedConfig;
+use crate::config::{aliases_for_guest, ResolvedConfig};
 use crate::error::Result;
 use crate::output::{format_bytes, format_uptime, style_status, write_output};
 use crate::pve::MultiNodeCoordinator;
@@ -24,6 +24,8 @@ struct LsRow {
     maxmem: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     uptime: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    aliases: Vec<String>,
 }
 
 pub async fn run(args: LsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
@@ -61,6 +63,7 @@ pub async fn run(args: LsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
                 mem: n.mem,
                 maxmem: n.maxmem,
                 uptime: n.uptime,
+                aliases: Vec::new(),
             });
         }
     }
@@ -83,6 +86,7 @@ pub async fn run(args: LsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
                     _ => {}
                 }
             }
+            let aliases = aliases_for_guest(&cfg.aliases, &g.node, g.vmid, &g.name);
             items.push(LsRow {
                 kind: g.kind.label().to_string(),
                 node: g.node,
@@ -93,6 +97,7 @@ pub async fn run(args: LsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
                 mem: g.mem,
                 maxmem: g.maxmem,
                 uptime: g.uptime,
+                aliases,
             });
         }
     }
@@ -101,6 +106,7 @@ pub async fn run(args: LsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
         eprintln!("warning: {warn}");
     }
 
+    let show_aliases = items.iter().any(|item| !item.aliases.is_empty());
     let use_color = cfg.output == crate::config::OutputFormat::Table;
     let rows: Vec<Vec<String>> = items
         .iter()
@@ -116,7 +122,7 @@ pub async fn run(args: LsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
                 }
                 _ => "-".to_string(),
             };
-            vec![
+            let mut row = vec![
                 item.kind.clone(),
                 item.node.clone(),
                 item.vmid
@@ -129,17 +135,27 @@ pub async fn run(args: LsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
                     .unwrap_or_else(|| "-".to_string()),
                 mem_str,
                 item.uptime.map(format_uptime).unwrap_or_else(|| "-".into()),
-            ]
+            ];
+            if show_aliases {
+                row.push(if item.aliases.is_empty() {
+                    "-".to_string()
+                } else {
+                    item.aliases.join(",")
+                });
+            }
+            row
         })
         .collect();
 
-    write_output(
-        out,
-        cfg.output,
+    let headers: &[&str] = if show_aliases {
+        &[
+            "TYPE", "NODE", "VMID", "NAME", "STATUS", "CPUS", "MEM", "UPTIME", "ALIASES",
+        ]
+    } else {
         &[
             "TYPE", "NODE", "VMID", "NAME", "STATUS", "CPUS", "MEM", "UPTIME",
-        ],
-        rows,
-        &items,
-    )
+        ]
+    };
+
+    write_output(out, cfg.output, headers, rows, &items)
 }

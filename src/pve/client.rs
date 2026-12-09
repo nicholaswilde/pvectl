@@ -709,6 +709,13 @@ impl ProxmoxClient {
         self.request(Method::POST, &path, Some(&payload)).await
     }
 
+    /// Ping the QEMU guest agent (`POST /nodes/{node}/qemu/{vmid}/agent/ping`).
+    pub async fn agent_ping(&self, node: &str, vmid: u64) -> Result<()> {
+        let path = format!("nodes/{node}/qemu/{vmid}/agent/ping");
+        let _: Value = self.request(Method::POST, &path, None).await?;
+        Ok(())
+    }
+
     pub async fn agent_exec(
         &self,
         node: &str,

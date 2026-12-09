@@ -1070,3 +1070,32 @@ async fn test_upload_delete_backup_and_restore_endpoints() {
         Some("UPID:pve04:00001237:000ABCE1:6752109C:vzrestore:101:root@pam:")
     );
 }
+
+#[tokio::test]
+async fn test_agent_ping_endpoint() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/ping"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": {} })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/ping"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("QEMU guest agent is not running"))
+        .mount(&server)
+        .await;
+
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    client.agent_ping("pve04", 201).await.unwrap();
+    let err = client.agent_ping("pve04", 201).await.unwrap_err();
+    assert!(
+        matches!(err, PvectlError::Api { status: 500, .. }),
+        "{err:?}"
+    );
+}

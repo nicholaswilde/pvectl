@@ -7,11 +7,12 @@ use clap_complete::Shell;
 use pvectl::cli::{
     AuthArgs, AuthCommands, BackupMode, Cli, ClusterArgs, ClusterCommands, Commands, CtArgs,
     CtBackupArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtExportArgs, CtRestoreArgs, ExecArgs,
-    ExportCompress, GuestCloneArgs, GuestRmArgs, GuestSetArgs, GuestTypeFilter, IpArgs, LogLevel,
-    LogsArgs, LsArgs, NodeArgs, NodeCommands, NodeExecArgs, NodePullArgs, NodePushArgs,
-    NodeUsbArgs, PullArgs, PushArgs, ResolveArgs, ResourceTypeFilter, SnapArgs, SnapCommands,
-    StatusFilter, StorageArgs, TaskStatusFilter, TasksArgs, TemplatesArgs, TemplatesCommands,
-    TemplatesPruneArgs, TemplatesRefreshArgs, TemplatesUploadArgs, VmArgs, VmCommands, WakeArgs,
+    ExportCompress, GuestCloneArgs, GuestRmArgs, GuestSetArgs, GuestTypeFilter, GuestWaitArgs,
+    IpArgs, LogLevel, LogsArgs, LsArgs, NodeArgs, NodeCommands, NodeExecArgs, NodePullArgs,
+    NodePushArgs, NodeUsbArgs, PullArgs, PushArgs, ResolveArgs, ResourceTypeFilter, SnapArgs,
+    SnapCommands, StatusFilter, StorageArgs, TaskStatusFilter, TasksArgs, TemplatesArgs,
+    TemplatesCommands, TemplatesPruneArgs, TemplatesRefreshArgs, TemplatesUploadArgs, VmArgs,
+    VmCommands, WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, resolve_config_layers, resolve_node_token,
@@ -6811,4 +6812,482 @@ async fn test_templates_upload_all_partial_and_total_failure() {
     .await
     .unwrap_err();
     assert!(matches!(err, PvectlError::Api { .. }), "got {err:?}");
+}
+
+#[tokio::test]
+async fn test_ct_and_vm_wait_wiremock() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+
+    // LXC 101: stopped once, then running; interfaces empty once, then IPv4
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "stopped" }
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc_interfaces.json")))
+        .mount(&server)
+        .await;
+
+    // QEMU 201: stopped once, then running; interfaces 500 once, then IPv4; agent/ping 200
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "stopped" }
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/201/agent/network-get-interfaces",
+        ))
+        .respond_with(ResponseTemplate::new(500).set_body_string("agent not ready"))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/201/agent/network-get-interfaces",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu_interfaces.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/ping"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": {} })))
+        .mount(&server)
+        .await;
+
+    let env_name = "PVECTL_TEST_WAIT_WIREMOCK_TOK";
+    std::env::set_var(env_name, "root@pam!pvectl=sec");
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "json", false);
+
+    // 1. ct wait caddy (stopped -> running)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Wait(GuestWaitArgs {
+                    target: "caddy".into(),
+                    ip: false,
+                    ready: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let ct_res: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(ct_res["vmid"], 101);
+    assert_eq!(ct_res["kind"], "lxc");
+    assert_eq!(ct_res["status"], "running");
+    assert!(ct_res.get("ip").is_none());
+
+    // 2. ct wait 101 --ip
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Wait(GuestWaitArgs {
+                    target: "101".into(),
+                    ip: true,
+                    ready: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let ct_ip_res: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(ct_ip_res["ip"], "192.168.1.101");
+
+    // 3. vm wait k3s-node1 --ip --ready (agent/ping 200)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Wait(GuestWaitArgs {
+                    target: "k3s-node1".into(),
+                    ip: true,
+                    ready: true,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let vm_res: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(vm_res["vmid"], 201);
+    assert_eq!(vm_res["kind"], "vm");
+    assert_eq!(vm_res["status"], "running");
+    assert_eq!(vm_res["ip"], "192.168.1.201");
+    assert_eq!(vm_res["ready"], true);
+    assert_eq!(vm_res["probe"], "agent");
+
+    // 4. Kind mismatches fail with InvalidInput
+    let mut out = Vec::new();
+    let err_ct_vm = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Wait(GuestWaitArgs {
+                    target: "201".into(),
+                    ip: false,
+                    ready: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err_ct_vm, PvectlError::InvalidInput(_)));
+
+    let mut out = Vec::new();
+    let err_vm_ct = pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Wait(GuestWaitArgs {
+                    target: "101".into(),
+                    ip: false,
+                    ready: false,
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err_vm_ct, PvectlError::InvalidInput(_)));
+}
+
+#[tokio::test]
+async fn test_doctor_verifies_aliases_against_live_guests() {
+    let srv_ok = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/version"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("version.json")))
+        .mount(&srv_ok)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 101, "name": "caddy", "status": "running" },
+                { "vmid": 102, "name": "dup", "status": "running" },
+                { "vmid": 103, "name": "dup", "status": "stopped" }
+            ]
+        })))
+        .mount(&srv_ok)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 201, "name": "omv", "status": "running" }
+            ]
+        })))
+        .mount(&srv_ok)
+        .await;
+
+    let srv_fail = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/version"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("api down"))
+        .mount(&srv_fail)
+        .await;
+
+    let env_name = "PVECTL_TEST_DOCTOR_ALIASES_TOK";
+    std::env::set_var(env_name, "root@pam!pvectl=sec");
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            "[defaults]\noutput = \"json\"\nconcurrency = 4\ntimeout_secs = 2\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\nssh_host = \"127.0.0.1\"\ntoken_env = \"{env_name}\"\ninsecure = true\n\
+             [[nodes]]\nname = \"pve03\"\napi_url = \"{}\"\nssh_host = \"127.0.0.1\"\ntoken_env = \"{env_name}\"\ninsecure = true\n\
+             [aliases]\n\
+             web_id = \"pve04/101\"\n\
+             nas_name = \"pve04/OMV\"\n\
+             missing_id = \"pve04/999\"\n\
+             missing_name = \"pve04/nope\"\n\
+             ambig_name = \"pve04/dup\"\n\
+             unknown_node = \"pve99/101\"\n\
+             down_node = \"pve03/110\"\n",
+            srv_ok.uri(),
+            srv_fail.uri()
+        ),
+    )
+    .unwrap();
+
+    let mut out = Vec::new();
+    let _ = pvectl::run(
+        sample_cli(Commands::Doctor, cfg_path, Some(OutputFormat::Json), None),
+        &mut out,
+    )
+    .await;
+
+    let checks: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let arr = checks.as_array().unwrap();
+    let find_alias = |name: &str| {
+        let comp = format!("alias:{name}");
+        let matching: Vec<&serde_json::Value> =
+            arr.iter().filter(|c| c["component"] == comp).collect();
+        assert_eq!(
+            matching.len(),
+            1,
+            "expected 1 row for {comp}, got {matching:?}"
+        );
+        matching[0]
+    };
+
+    assert_eq!(find_alias("web_id")["status"], "ok");
+    assert!(find_alias("web_id")["detail"]
+        .as_str()
+        .unwrap()
+        .contains("lxc 101 (caddy, running)"));
+
+    assert_eq!(find_alias("nas_name")["status"], "ok");
+    assert!(find_alias("nas_name")["detail"]
+        .as_str()
+        .unwrap()
+        .contains("vm 201 (omv, running)"));
+
+    assert_eq!(find_alias("missing_id")["status"], "warn");
+    assert!(find_alias("missing_id")["detail"]
+        .as_str()
+        .unwrap()
+        .contains("not found on 'pve04'"));
+
+    assert_eq!(find_alias("missing_name")["status"], "warn");
+    assert!(find_alias("missing_name")["detail"]
+        .as_str()
+        .unwrap()
+        .contains("not found on 'pve04'"));
+
+    assert_eq!(find_alias("ambig_name")["status"], "warn");
+    assert!(find_alias("ambig_name")["detail"]
+        .as_str()
+        .unwrap()
+        .contains("ambiguous on 'pve04'"));
+
+    assert_eq!(find_alias("unknown_node")["status"], "warn");
+    assert!(find_alias("unknown_node")["detail"]
+        .as_str()
+        .unwrap()
+        .contains("unknown node 'pve99'"));
+
+    assert_eq!(find_alias("down_node")["status"], "warn");
+    assert!(find_alias("down_node")["detail"]
+        .as_str()
+        .unwrap()
+        .contains("API unavailable"));
+}
+
+#[tokio::test]
+async fn test_ls_surfaces_aliases_when_present_and_omits_when_absent() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("nodes.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+
+    let env_name = "PVECTL_TEST_LS_ALIAS_TOK";
+    std::env::set_var(env_name, "root@pam!pvectl=sec");
+    let dir = tempdir().unwrap();
+
+    // 1. With matching aliases (VMID + hostname, including multiple aliases on same guest)
+    let cfg_with = dir.path().join("with_aliases.toml");
+    fs::write(
+        &cfg_with,
+        format!(
+            "[defaults]\noutput = \"json\"\nconcurrency = 4\ntimeout_secs = 5\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"{env_name}\"\ninsecure = true\n\
+             [aliases]\n\
+             proxy = \"pve04/101\"\n\
+             web = \"pve04/caddy\"\n\
+             k3s = \"pve04/K3S-NODE1\"\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    let mut json_out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ls(LsArgs {
+                resource_type: None,
+                status: None,
+            }),
+            cfg_with.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut json_out,
+    )
+    .await
+    .unwrap();
+    let rows: serde_json::Value = serde_json::from_slice(&json_out).unwrap();
+    let arr = rows.as_array().unwrap();
+    let node_row = arr.iter().find(|r| r["kind"] == "node").unwrap();
+    assert!(node_row.get("aliases").is_none());
+    let caddy_row = arr.iter().find(|r| r["vmid"] == 101).unwrap();
+    assert_eq!(caddy_row["aliases"], json!(["proxy", "web"]));
+    let k3s_row = arr.iter().find(|r| r["vmid"] == 201).unwrap();
+    assert_eq!(k3s_row["aliases"], json!(["k3s"]));
+    let unaliased_row = arr.iter().find(|r| r["vmid"] == 102).unwrap();
+    assert!(unaliased_row.get("aliases").is_none());
+
+    let mut table_out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ls(LsArgs {
+                resource_type: None,
+                status: None,
+            }),
+            cfg_with.clone(),
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut table_out,
+    )
+    .await
+    .unwrap();
+    let table_str = String::from_utf8(table_out).unwrap();
+    let aliases_col: String = table_str
+        .lines()
+        .filter_map(|line| line.rsplit('┆').next())
+        .map(|cell| cell.trim_matches(|c: char| c.is_whitespace() || c == '│'))
+        .collect();
+    assert!(table_str.contains("ALIASES"), "{table_str}");
+    assert!(aliases_col.contains("proxy,web"), "{table_str}");
+    assert!(aliases_col.contains("k3s"), "{table_str}");
+
+    let mut plain_out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ls(LsArgs {
+                resource_type: None,
+                status: None,
+            }),
+            cfg_with,
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut plain_out,
+    )
+    .await
+    .unwrap();
+    let plain_str = String::from_utf8(plain_out).unwrap();
+    let caddy_line = plain_str.lines().find(|l| l.contains("\tcaddy\t")).unwrap();
+    assert!(caddy_line.ends_with("\tproxy,web"));
+
+    // 2. Without matching aliases: Table omits ALIASES header and JSON omits aliases field
+    let cfg_without = write_cfg(dir.path(), &server.uri(), env_name, "table", false);
+    let mut table_no_alias = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ls(LsArgs {
+                resource_type: None,
+                status: None,
+            }),
+            cfg_without.clone(),
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut table_no_alias,
+    )
+    .await
+    .unwrap();
+    assert!(!String::from_utf8(table_no_alias)
+        .unwrap()
+        .contains("ALIASES"));
+
+    let mut json_no_alias = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ls(LsArgs {
+                resource_type: None,
+                status: None,
+            }),
+            cfg_without,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut json_no_alias,
+    )
+    .await
+    .unwrap();
+    let rows_no_alias: serde_json::Value = serde_json::from_slice(&json_no_alias).unwrap();
+    assert!(rows_no_alias
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r.get("aliases").is_none()));
 }

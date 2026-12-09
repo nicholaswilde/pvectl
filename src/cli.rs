@@ -399,6 +399,8 @@ pub enum CtCommands {
     Restore(CtRestoreArgs),
     /// Convert an LXC container between privileged and unprivileged modes
     Convert(CtConvertArgs),
+    /// Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes
+    Wait(GuestWaitArgs),
     /// Destroy (remove) an LXC container (requires --force/--yes)
     #[command(alias = "delete", alias = "destroy")]
     Rm(GuestRmArgs),
@@ -633,9 +635,26 @@ pub enum VmCommands {
     Set(GuestSetArgs),
     /// Clone a QEMU VM or template
     Clone(GuestCloneArgs),
+    /// Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes
+    Wait(GuestWaitArgs),
     /// Destroy (remove) a QEMU VM (requires --force/--yes)
     #[command(alias = "delete", alias = "destroy")]
     Rm(GuestRmArgs),
+}
+
+/// Arguments for polling guest status, primary IP, and/or readiness (`pvectl ct wait`, `pvectl vm wait`).
+#[derive(Args, Debug, Clone)]
+pub struct GuestWaitArgs {
+    /// Guest hostname, VMID, or alias
+    pub target: String,
+
+    /// Wait for a non-loopback primary IP address to be assigned
+    #[arg(long)]
+    pub ip: bool,
+
+    /// Wait for guest readiness (LXC: pct exec; QEMU: guest-agent ping with SSH fallback)
+    #[arg(long)]
+    pub ready: bool,
 }
 
 /// Arguments for updating LXC container or QEMU VM configuration keys.
@@ -2825,5 +2844,65 @@ mod tests {
         );
         assert!(Cli::try_parse_from(["pvectl", "push", "--type", "node", "a", "1:/b"]).is_err());
         assert!(Cli::try_parse_from(["pvectl", "pull", "--type", "node", "1:/b", "a"]).is_err());
+    }
+
+    #[test]
+    fn test_parse_ct_and_vm_wait() {
+        let ct_basic = Cli::try_parse_from(["pvectl", "ct", "wait", "101"]).unwrap();
+        match ct_basic.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Wait(a),
+            }) => {
+                assert_eq!(a.target, "101");
+                assert!(!a.ip);
+                assert!(!a.ready);
+            }
+            _ => panic!("expected ct wait"),
+        }
+
+        let ct_full = Cli::try_parse_from([
+            "pvectl", "ct", "wait", "caddy", "--ip", "--ready", "-t", "60",
+        ])
+        .unwrap();
+        assert_eq!(ct_full.timeout, Some(60));
+        match ct_full.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Wait(a),
+            }) => {
+                assert_eq!(a.target, "caddy");
+                assert!(a.ip);
+                assert!(a.ready);
+            }
+            _ => panic!("expected ct wait with flags"),
+        }
+
+        let vm_ip = Cli::try_parse_from(["pvectl", "vm", "wait", "omv", "--ip"]).unwrap();
+        match vm_ip.command {
+            Commands::Vm(VmArgs {
+                command: VmCommands::Wait(a),
+            }) => {
+                assert_eq!(a.target, "omv");
+                assert!(a.ip);
+                assert!(!a.ready);
+            }
+            _ => panic!("expected vm wait --ip"),
+        }
+
+        let vm_ready =
+            Cli::try_parse_from(["pvectl", "vm", "wait", "201", "--ready", "-n", "pve04"]).unwrap();
+        assert_eq!(vm_ready.node.as_deref(), Some("pve04"));
+        match vm_ready.command {
+            Commands::Vm(VmArgs {
+                command: VmCommands::Wait(a),
+            }) => {
+                assert_eq!(a.target, "201");
+                assert!(!a.ip);
+                assert!(a.ready);
+            }
+            _ => panic!("expected vm wait --ready"),
+        }
+
+        assert!(Cli::try_parse_from(["pvectl", "ct", "wait"]).is_err());
+        assert!(Cli::try_parse_from(["pvectl", "vm", "wait"]).is_err());
     }
 }

@@ -207,6 +207,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand backup 'Create a vzdump backup archive for an LXC container'
             cand restore 'Restore an LXC container from a vzdump backup archive'
             cand convert 'Convert an LXC container between privileged and unprivileged modes'
+            cand wait 'Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -454,6 +455,23 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
         }
+        &'pvectl;ct;wait'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --ip 'Wait for a non-loopback primary IP address to be assigned'
+            cand --ready 'Wait for guest readiness (LXC: pct exec; QEMU: guest-agent ping with SSH fallback)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
         &'pvectl;ct;rm'= {
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
@@ -489,6 +507,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand backup 'Create a vzdump backup archive for an LXC container'
             cand restore 'Restore an LXC container from a vzdump backup archive'
             cand convert 'Convert an LXC container between privileged and unprivileged modes'
+            cand wait 'Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -518,6 +537,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;ct;help;convert'= {
         }
+        &'pvectl;ct;help;wait'= {
+        }
         &'pvectl;ct;help;rm'= {
         }
         &'pvectl;ct;help;help'= {
@@ -544,6 +565,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand config 'Inspect QEMU VM configuration'
             cand set 'Update QEMU VM configuration keys (key=value...)'
             cand clone 'Clone a QEMU VM or template'
+            cand wait 'Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes'
             cand rm 'Destroy (remove) a QEMU VM (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -678,6 +700,23 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
         }
+        &'pvectl;vm;wait'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --ip 'Wait for a non-loopback primary IP address to be assigned'
+            cand --ready 'Wait for guest readiness (LXC: pct exec; QEMU: guest-agent ping with SSH fallback)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
         &'pvectl;vm;rm'= {
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
@@ -708,6 +747,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand config 'Inspect QEMU VM configuration'
             cand set 'Update QEMU VM configuration keys (key=value...)'
             cand clone 'Clone a QEMU VM or template'
+            cand wait 'Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes'
             cand rm 'Destroy (remove) a QEMU VM (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -726,6 +766,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;vm;help;set'= {
         }
         &'pvectl;vm;help;clone'= {
+        }
+        &'pvectl;vm;help;wait'= {
         }
         &'pvectl;vm;help;rm'= {
         }
@@ -1375,6 +1417,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand backup 'Create a vzdump backup archive for an LXC container'
             cand restore 'Restore an LXC container from a vzdump backup archive'
             cand convert 'Convert an LXC container between privileged and unprivileged modes'
+            cand wait 'Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
         }
         &'pvectl;help;ct;create'= {
@@ -1403,6 +1446,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;help;ct;convert'= {
         }
+        &'pvectl;help;ct;wait'= {
+        }
         &'pvectl;help;ct;rm'= {
         }
         &'pvectl;help;vm'= {
@@ -1414,6 +1459,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand config 'Inspect QEMU VM configuration'
             cand set 'Update QEMU VM configuration keys (key=value...)'
             cand clone 'Clone a QEMU VM or template'
+            cand wait 'Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes'
             cand rm 'Destroy (remove) a QEMU VM (requires --force/--yes)'
         }
         &'pvectl;help;vm;start'= {
@@ -1431,6 +1477,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;help;vm;set'= {
         }
         &'pvectl;help;vm;clone'= {
+        }
+        &'pvectl;help;vm;wait'= {
         }
         &'pvectl;help;vm;rm'= {
         }

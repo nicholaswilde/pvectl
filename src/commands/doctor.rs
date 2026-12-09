@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 
 use serde::Serialize;
@@ -8,7 +9,8 @@ use crate::config::{
 };
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
-use crate::pve::MultiNodeCoordinator;
+use crate::pve::models::{GuestInfo, GuestKind};
+use crate::pve::{resolve_target, summaries_to_guest_info, MultiNodeCoordinator};
 use crate::ssh::check_ssh;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -16,6 +18,104 @@ pub(crate) struct DoctorCheck {
     pub component: String,
     pub status: String,
     pub detail: String,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct NodeGuestSnapshot {
+    pub guests: Vec<GuestInfo>,
+    pub partial_errors: Vec<String>,
+}
+
+fn referenced_alias_nodes(cfg: &ResolvedConfig) -> HashSet<String> {
+    let mut nodes = HashSet::new();
+    for (name, raw_value) in &cfg.aliases {
+        if validate_alias_name(name).is_err() {
+            continue;
+        }
+        if let Ok((alias_node, _)) = parse_alias_target(name, raw_value) {
+            if cfg.nodes.iter().any(|n| n.name == alias_node) {
+                nodes.insert(alias_node.to_string());
+            }
+        }
+    }
+    nodes
+}
+
+/// Verify `[aliases]` targets against live guest lists fetched from reachable nodes.
+pub(crate) fn verify_alias_targets(
+    cfg: &ResolvedConfig,
+    checks: &mut [DoctorCheck],
+    node_guests: &HashMap<String, NodeGuestSnapshot>,
+) {
+    for (name, raw_value) in &cfg.aliases {
+        let component = format!("alias:{name}");
+        let Some(check) = checks
+            .iter_mut()
+            .find(|c| c.component == component && c.status == "ok")
+        else {
+            continue;
+        };
+        let Ok((alias_node, alias_target)) = parse_alias_target(name, raw_value) else {
+            continue;
+        };
+
+        match node_guests.get(alias_node) {
+            None => {
+                if !cfg.nodes.is_empty() {
+                    check.status = "warn".to_string();
+                    check.detail = format!(
+                        "{alias_node}/{alias_target} (unverified: node '{alias_node}' API unavailable)"
+                    );
+                }
+            }
+            Some(snap) => {
+                if snap.guests.is_empty() && !snap.partial_errors.is_empty() {
+                    check.status = "warn".to_string();
+                    check.detail = format!(
+                        "{alias_node}/{alias_target} (could not list guests on '{alias_node}': {})",
+                        snap.partial_errors.join("; ")
+                    );
+                    continue;
+                }
+                match resolve_target(alias_target, Some(alias_node), &snap.guests) {
+                    Ok(guest) => {
+                        check.status = "ok".to_string();
+                        check.detail = format!(
+                            "{alias_node}/{alias_target} -> {} {} ({}, {})",
+                            guest.kind.label(),
+                            guest.vmid,
+                            guest.name,
+                            guest.status
+                        );
+                    }
+                    Err(PvectlError::NotFound { .. }) => {
+                        check.status = "warn".to_string();
+                        let suffix = if snap.partial_errors.is_empty() {
+                            String::new()
+                        } else {
+                            format!(
+                                "; guest list incomplete: {}",
+                                snap.partial_errors.join("; ")
+                            )
+                        };
+                        check.detail = format!(
+                            "{alias_node}/{alias_target} (target '{alias_target}' not found on '{alias_node}'{suffix})"
+                        );
+                    }
+                    Err(PvectlError::AmbiguousTarget { matches, .. }) => {
+                        check.status = "warn".to_string();
+                        check.detail = format!(
+                            "{alias_node}/{alias_target} (ambiguous on '{alias_node}': {matches})"
+                        );
+                    }
+                    Err(e) => {
+                        check.status = "warn".to_string();
+                        check.detail = format!("{alias_node}/{alias_target} ({e})");
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Validate `[aliases]` syntax and referenced node names for `pvectl doctor`.
@@ -108,6 +208,8 @@ pub async fn run(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
         },
     });
 
+    let alias_nodes = referenced_alias_nodes(cfg);
+    let mut node_guests: HashMap<String, NodeGuestSnapshot> = HashMap::new();
     let coord = MultiNodeCoordinator::from_config(cfg);
     for node in &cfg.nodes {
         match resolve_node_token_with_origin(node) {
@@ -126,11 +228,37 @@ pub async fn run(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
                 });
                 match coord.client_for_node_with_token(node, token) {
                     Ok(client) => match client.get_version().await {
-                        Ok(v) => checks.push(DoctorCheck {
-                            component: format!("{}:api", node.name),
-                            status: "ok".to_string(),
-                            detail: format!("Proxmox VE {} ({})", v.version, node.api_url),
-                        }),
+                        Ok(v) => {
+                            checks.push(DoctorCheck {
+                                component: format!("{}:api", node.name),
+                                status: "ok".to_string(),
+                                detail: format!("Proxmox VE {} ({})", v.version, node.api_url),
+                            });
+                            if alias_nodes.contains(&node.name) {
+                                let (lxc_res, qemu_res) = tokio::join!(
+                                    client.get_lxc_list(&node.name),
+                                    client.get_qemu_list(&node.name)
+                                );
+                                let mut snapshot = NodeGuestSnapshot::default();
+                                match lxc_res {
+                                    Ok(list) => snapshot.guests.extend(summaries_to_guest_info(
+                                        &node.name,
+                                        GuestKind::Lxc,
+                                        list,
+                                    )),
+                                    Err(e) => snapshot.partial_errors.push(format!("lxc: {e}")),
+                                }
+                                match qemu_res {
+                                    Ok(list) => snapshot.guests.extend(summaries_to_guest_info(
+                                        &node.name,
+                                        GuestKind::Qemu,
+                                        list,
+                                    )),
+                                    Err(e) => snapshot.partial_errors.push(format!("qemu: {e}")),
+                                }
+                                node_guests.insert(node.name.clone(), snapshot);
+                            }
+                        }
                         Err(e) => {
                             all_ok = false;
                             checks.push(DoctorCheck {
@@ -178,6 +306,8 @@ pub async fn run(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
             }
         }
     }
+
+    verify_alias_targets(cfg, &mut checks, &node_guests);
 
     let use_color = cfg.output == OutputFormat::Table;
     let rows: Vec<Vec<String>> = checks
@@ -271,5 +401,149 @@ mod tests {
         assert!(!bad_ok);
         assert_eq!(bad_checks.len(), 2);
         assert!(bad_checks.iter().all(|c| c.status == "err"));
+    }
+
+    fn guest(node: &str, vmid: u64, name: &str, kind: GuestKind, status: &str) -> GuestInfo {
+        GuestInfo {
+            node: node.to_string(),
+            vmid,
+            name: name.to_string(),
+            kind,
+            status: status.to_string(),
+            cpus: None,
+            mem: None,
+            maxmem: None,
+            uptime: None,
+        }
+    }
+
+    #[test]
+    fn test_verify_alias_targets_outcomes() {
+        let mut cfg = cfg_with_aliases(BTreeMap::from([
+            ("by_id".to_string(), "pve04/110".to_string()),
+            ("by_name".to_string(), "pve04/OMV".to_string()),
+            ("missing_id".to_string(), "pve04/999".to_string()),
+            ("missing_name".to_string(), "pve04/nope".to_string()),
+            ("dup_name".to_string(), "pve04/dup".to_string()),
+            ("offline_node".to_string(), "pve03/101".to_string()),
+            ("unknown_node".to_string(), "pve99/200".to_string()),
+            ("bad_syntax".to_string(), "invalid".to_string()),
+        ]));
+        cfg.nodes.push(NodeConfig {
+            name: "pve03".to_string(),
+            api_url: "https://192.0.2.11:8006".to_string(),
+            ssh_host: Some("pve03".to_string()),
+            token_env: Some("PVE03_API_TOKEN".to_string()),
+            token_cmd: None,
+            keyring_user: None,
+            mac: None,
+            broadcast: None,
+            wol_relay: None,
+            insecure: Some(true),
+        });
+
+        let (mut checks, _) = validate_config_aliases(&cfg);
+        let mut node_guests = HashMap::new();
+        node_guests.insert(
+            "pve04".to_string(),
+            NodeGuestSnapshot {
+                guests: vec![
+                    guest("pve04", 110, "homepage", GuestKind::Lxc, "running"),
+                    guest("pve04", 201, "omv", GuestKind::Qemu, "stopped"),
+                    guest("pve04", 120, "dup", GuestKind::Lxc, "running"),
+                    guest("pve04", 121, "dup", GuestKind::Lxc, "stopped"),
+                ],
+                partial_errors: vec![],
+            },
+        );
+        // pve03 intentionally absent -> API unavailable
+
+        verify_alias_targets(&cfg, &mut checks, &node_guests);
+
+        let find = |comp: &str| checks.iter().find(|c| c.component == comp).unwrap();
+        assert_eq!(find("alias:by_id").status, "ok");
+        assert!(find("alias:by_id")
+            .detail
+            .contains("pve04/110 -> lxc 110 (homepage, running)"));
+
+        assert_eq!(find("alias:by_name").status, "ok");
+        assert!(find("alias:by_name")
+            .detail
+            .contains("pve04/OMV -> vm 201 (omv, stopped)"));
+
+        assert_eq!(find("alias:missing_id").status, "warn");
+        assert!(find("alias:missing_id")
+            .detail
+            .contains("target '999' not found on 'pve04'"));
+
+        assert_eq!(find("alias:missing_name").status, "warn");
+        assert!(find("alias:missing_name")
+            .detail
+            .contains("target 'nope' not found on 'pve04'"));
+
+        assert_eq!(find("alias:dup_name").status, "warn");
+        assert!(find("alias:dup_name")
+            .detail
+            .contains("ambiguous on 'pve04'"));
+
+        assert_eq!(find("alias:offline_node").status, "warn");
+        assert!(find("alias:offline_node")
+            .detail
+            .contains("node 'pve03' API unavailable"));
+
+        // Preserves pre-existing unknown_node warn and bad_syntax err
+        assert_eq!(find("alias:unknown_node").status, "warn");
+        assert!(find("alias:unknown_node")
+            .detail
+            .contains("unknown node 'pve99'"));
+        assert_eq!(find("alias:bad_syntax").status, "err");
+    }
+
+    #[test]
+    fn test_verify_alias_targets_partial_guest_list_errors() {
+        let cfg = cfg_with_aliases(BTreeMap::from([
+            ("found_ct".to_string(), "pve04/110".to_string()),
+            ("missing_vm".to_string(), "pve04/201".to_string()),
+        ]));
+        let (mut checks, _) = validate_config_aliases(&cfg);
+        let mut node_guests = HashMap::new();
+        node_guests.insert(
+            "pve04".to_string(),
+            NodeGuestSnapshot {
+                guests: vec![guest("pve04", 110, "homepage", GuestKind::Lxc, "running")],
+                partial_errors: vec!["qemu: timeout".to_string()],
+            },
+        );
+
+        verify_alias_targets(&cfg, &mut checks, &node_guests);
+        let found = checks
+            .iter()
+            .find(|c| c.component == "alias:found_ct")
+            .unwrap();
+        assert_eq!(found.status, "ok");
+
+        let missing = checks
+            .iter()
+            .find(|c| c.component == "alias:missing_vm")
+            .unwrap();
+        assert_eq!(missing.status, "warn");
+        assert!(missing
+            .detail
+            .contains("guest list incomplete: qemu: timeout"));
+
+        // When all guest lists fail on a reachable node
+        let (mut checks2, _) = validate_config_aliases(&cfg);
+        let mut node_guests2 = HashMap::new();
+        node_guests2.insert(
+            "pve04".to_string(),
+            NodeGuestSnapshot {
+                guests: vec![],
+                partial_errors: vec!["lxc: err".to_string(), "qemu: err".to_string()],
+            },
+        );
+        verify_alias_targets(&cfg, &mut checks2, &node_guests2);
+        assert!(checks2
+            .iter()
+            .all(|c| c.status == "warn" && c.detail.contains("could not list guests")));
     }
 }

@@ -4,20 +4,21 @@ use std::future::Future;
 use std::io::Write;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::cli::{
     BackupMode, CtArgs, CtBackupArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtRestoreArgs,
-    ExportCompress, GuestCloneArgs, GuestRmArgs, GuestSetArgs,
+    ExportCompress, GuestCloneArgs, GuestRmArgs, GuestSetArgs, GuestWaitArgs,
 };
-use crate::config::{OutputFormat, ResolvedConfig, ResolvedLxcDefaults};
+use crate::commands::ip::select_primary_ip;
+use crate::config::{NodeConfig, OutputFormat, ResolvedConfig, ResolvedLxcDefaults};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
 use crate::pve::client::{CloneOptions, ProxmoxClient, RestoreLxcOptions, VzdumpOptions};
-use crate::pve::models::{GuestKind, TemplateInfo};
+use crate::pve::models::{GuestInfo, GuestKind, TemplateInfo};
 use crate::pve::MultiNodeCoordinator;
 use crate::ssh::{run_ssh, run_ssh_with_input, shell_escape, SshOptions, SshOutput};
 
@@ -97,6 +98,7 @@ pub async fn run(args: CtArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
         CtCommands::Backup(backup_args) => run_ct_backup(backup_args, cfg, out).await,
         CtCommands::Restore(restore_args) => run_ct_restore(restore_args, cfg, out).await,
         CtCommands::Convert(convert_args) => run_ct_convert(convert_args, cfg, out).await,
+        CtCommands::Wait(wait_args) => run_guest_wait(wait_args, GuestKind::Lxc, cfg, out).await,
         CtCommands::Rm(rm_args) => run_guest_rm(rm_args, GuestKind::Lxc, cfg, out).await,
     }
 }
@@ -1400,6 +1402,254 @@ pub(crate) async fn run_guest_rm(
             &res,
         )
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct GuestWaitResult {
+    pub node: String,
+    pub vmid: u64,
+    pub name: String,
+    pub kind: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ip: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ready: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub probe: Option<String>,
+    pub elapsed_ms: u64,
+}
+
+pub(crate) async fn run_guest_wait(
+    args: GuestWaitArgs,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, node_cfg, client) = coord
+        .resolve_guest(cfg, &args.target, cfg.default_node.as_deref())
+        .await?;
+
+    ensure_guest_kind(&guest.name, guest.kind, expected_kind)?;
+
+    let timeout = (cfg.timeout_secs > 0).then(|| Duration::from_secs(cfg.timeout_secs));
+    let res = wait_for_guest_with(
+        &client,
+        &guest,
+        &node_cfg,
+        &args,
+        timeout,
+        &SshRunner,
+        Duration::from_millis(250),
+        Duration::from_secs(2),
+    )
+    .await?;
+
+    crate::pve::invalidate_guest_cache(&node_cfg);
+    render_guest_wait_result(&res, cfg.output, out)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn wait_for_guest_with<R: RemoteRunner>(
+    client: &ProxmoxClient,
+    guest: &GuestInfo,
+    node_cfg: &NodeConfig,
+    args: &GuestWaitArgs,
+    timeout: Option<Duration>,
+    runner: &R,
+    initial_poll: Duration,
+    max_poll: Duration,
+) -> Result<GuestWaitResult> {
+    let start = Instant::now();
+    let deadline = timeout.map(|d| start + d);
+    let mut poll_interval = initial_poll;
+    let mut last_pending = "running".to_string();
+
+    loop {
+        let mut ready_now = true;
+        let mut discovered_ip: Option<String> = None;
+        let mut probe: Option<String> = None;
+
+        match client
+            .get_guest_status(&guest.node, guest.kind, guest.vmid)
+            .await
+        {
+            Ok(val) => {
+                let status = val
+                    .get("status")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unknown");
+                if !status.eq_ignore_ascii_case("running") {
+                    last_pending = format!("running (current status: {status})");
+                    ready_now = false;
+                }
+            }
+            Err(e @ PvectlError::Auth { .. }) => return Err(e),
+            Err(e) => {
+                last_pending = format!("running (status check failed: {e})");
+                ready_now = false;
+            }
+        }
+
+        if ready_now && args.ip {
+            let ifaces_res = match guest.kind {
+                GuestKind::Lxc => client.get_lxc_interfaces(&guest.node, guest.vmid).await,
+                GuestKind::Qemu => client.get_qemu_interfaces(&guest.node, guest.vmid).await,
+            };
+            match ifaces_res {
+                Ok(ifaces) => {
+                    discovered_ip = select_primary_ip(&ifaces, false)
+                        .or_else(|| select_primary_ip(&ifaces, true));
+                }
+                Err(e @ PvectlError::Auth { .. }) => return Err(e),
+                Err(_) => {
+                    discovered_ip = None;
+                }
+            }
+            if discovered_ip.is_none() {
+                last_pending = "assigned a primary IP address".to_string();
+                ready_now = false;
+            }
+        }
+
+        if ready_now && args.ready {
+            if deadline.is_some_and(|d| Instant::now() >= d) {
+                last_pending = match guest.kind {
+                    GuestKind::Lxc => "ready (pct exec)".to_string(),
+                    GuestKind::Qemu => "ready (guest agent / SSH)".to_string(),
+                };
+                ready_now = false;
+            } else {
+                let probe_timeout = deadline
+                    .map(|d| {
+                        d.saturating_duration_since(Instant::now())
+                            .as_secs()
+                            .clamp(1, 5)
+                    })
+                    .unwrap_or(5);
+                let probe_opts = SshOptions {
+                    timeout_secs: probe_timeout,
+                    control_master: false,
+                    control_persist_secs: 0,
+                    inherit_stdin: false,
+                };
+                match guest.kind {
+                    GuestKind::Lxc => {
+                        let cmd = pct_exec_vec(guest.vmid, &["true"]);
+                        match runner
+                            .exec(node_cfg.effective_ssh_host(), &cmd, None, &probe_opts)
+                            .await
+                        {
+                            Ok(out) if out.exit_code == 0 => {
+                                probe = Some("pct".to_string());
+                            }
+                            _ => {
+                                last_pending = "ready (pct exec)".to_string();
+                                ready_now = false;
+                            }
+                        }
+                    }
+                    GuestKind::Qemu => match client.agent_ping(&guest.node, guest.vmid).await {
+                        Ok(()) => {
+                            probe = Some("agent".to_string());
+                        }
+                        Err(e @ PvectlError::Auth { .. }) => return Err(e),
+                        Err(_) => {
+                            if deadline.is_some_and(|d| Instant::now() >= d) {
+                                last_pending = "ready (guest agent / SSH)".to_string();
+                                ready_now = false;
+                            } else {
+                                let ssh_host = discovered_ip.as_deref().unwrap_or(&guest.name);
+                                match runner
+                                    .exec(ssh_host, &["true".to_string()], None, &probe_opts)
+                                    .await
+                                {
+                                    Ok(out) if out.exit_code == 0 => {
+                                        probe = Some("ssh".to_string());
+                                    }
+                                    _ => {
+                                        last_pending = "ready (guest agent / SSH)".to_string();
+                                        ready_now = false;
+                                    }
+                                }
+                            }
+                        }
+                    },
+                }
+            }
+        }
+
+        if ready_now {
+            return Ok(GuestWaitResult {
+                node: guest.node.clone(),
+                vmid: guest.vmid,
+                name: guest.name.clone(),
+                kind: guest.kind.label().to_string(),
+                status: "running".to_string(),
+                ip: discovered_ip,
+                ready: args.ready.then_some(true),
+                probe,
+                elapsed_ms: start.elapsed().as_millis() as u64,
+            });
+        }
+
+        if let Some(d) = deadline {
+            let now = Instant::now();
+            if now >= d {
+                return Err(PvectlError::Timeout {
+                    secs: timeout.map(|t| t.as_secs()).unwrap_or(0),
+                    context: format!(
+                        "waiting for {} {}/{} ({}) to become {last_pending}",
+                        guest.kind.label(),
+                        guest.node,
+                        guest.vmid,
+                        guest.name
+                    ),
+                });
+            }
+            let sleep_for = poll_interval.min(d.saturating_duration_since(now));
+            if !sleep_for.is_zero() {
+                tokio::time::sleep(sleep_for).await;
+            }
+        } else if !poll_interval.is_zero() {
+            tokio::time::sleep(poll_interval).await;
+        }
+        poll_interval = poll_interval.saturating_mul(2).min(max_poll);
+    }
+}
+
+pub(crate) fn render_guest_wait_result(
+    res: &GuestWaitResult,
+    format: OutputFormat,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let styled_status = if format == OutputFormat::Table {
+        style_status(&res.status)
+    } else {
+        res.status.clone()
+    };
+    let mut headers = vec!["NODE", "VMID", "NAME", "STATUS"];
+    let mut row = vec![
+        res.node.clone(),
+        res.vmid.to_string(),
+        res.name.clone(),
+        styled_status,
+    ];
+    if let Some(ref ip) = res.ip {
+        headers.push("IP");
+        row.push(ip.clone());
+    }
+    if res.ready == Some(true) {
+        headers.push("READY");
+        let ready_str = if format == OutputFormat::Table {
+            style_status("ready")
+        } else {
+            "ready".to_string()
+        };
+        row.push(ready_str);
+    }
+    write_output(out, format, &headers, vec![row], res)
 }
 
 /// Parse and validate `KEY=VALUE` configuration pairs (splitting on the first `=`).
@@ -3291,5 +3541,412 @@ mod tests {
         .await
         .unwrap();
         assert!(!outcome.temp_backup_cleaned);
+    }
+
+    fn wait_test_node() -> NodeConfig {
+        NodeConfig {
+            name: "pve04".to_string(),
+            api_url: "https://192.0.2.10:8006".to_string(),
+            ssh_host: Some("pve04".to_string()),
+            token_env: None,
+            token_cmd: None,
+            keyring_user: None,
+            mac: None,
+            broadcast: None,
+            wol_relay: None,
+            insecure: Some(true),
+        }
+    }
+
+    fn wait_test_guest(kind: GuestKind, vmid: u64, name: &str) -> GuestInfo {
+        GuestInfo {
+            node: "pve04".to_string(),
+            vmid,
+            name: name.to_string(),
+            kind,
+            status: "stopped".to_string(),
+            cpus: None,
+            mem: None,
+            maxmem: None,
+            uptime: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn test_wait_for_lxc_status_ip_and_ready() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "status": "stopped" }
+            })))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "status": "running" }
+            })))
+            .mount(&server)
+            .await;
+
+        // Interfaces: empty first, then IPv4 assigned
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/lxc/101/interfaces"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/lxc/101/interfaces"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [
+                    { "name": "lo", "inet": "127.0.0.1/8" },
+                    { "name": "eth0", "inet": "10.0.0.50/24" }
+                ]
+            })))
+            .mount(&server)
+            .await;
+
+        let client = ProxmoxClient::new("pve04", &server.uri(), true, 5)
+            .unwrap()
+            .with_api_token("PVEAPIToken=root@pam!pvectl=tok");
+        let node = wait_test_node();
+        let guest = wait_test_guest(GuestKind::Lxc, 101, "caddy");
+
+        // Runner fails first pct exec probe, succeeds second
+        let attempts = Arc::new(Mutex::new(0usize));
+        let attempts_ref = Arc::clone(&attempts);
+        let runner = MockRunner::new(move |cmd, _| {
+            assert_eq!(cmd, &["pct", "exec", "101", "--", "true"]);
+            let mut n = attempts_ref.lock().unwrap();
+            *n += 1;
+            if *n == 1 {
+                Ok(SshOutput {
+                    exit_code: 1,
+                    stdout: String::new(),
+                    stderr: "not booted".to_string(),
+                })
+            } else {
+                Ok(SshOutput {
+                    exit_code: 0,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                })
+            }
+        });
+
+        let res = wait_for_guest_with(
+            &client,
+            &guest,
+            &node,
+            &GuestWaitArgs {
+                target: "101".to_string(),
+                ip: true,
+                ready: true,
+            },
+            Some(Duration::from_secs(5)),
+            &runner,
+            Duration::from_millis(5),
+            Duration::from_millis(20),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(res.status, "running");
+        assert_eq!(res.ip.as_deref(), Some("10.0.0.50"));
+        assert_eq!(res.ready, Some(true));
+        assert_eq!(res.probe.as_deref(), Some("pct"));
+        assert_eq!(runner.recorded().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn test_wait_for_lxc_ipv6_fallback() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/lxc/102/status/current"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "status": "running" }
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/lxc/102/interfaces"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [
+                    { "name": "eth0", "inet6": "2001:db8::102/64" }
+                ]
+            })))
+            .mount(&server)
+            .await;
+
+        let client = ProxmoxClient::new("pve04", &server.uri(), true, 5)
+            .unwrap()
+            .with_api_token("PVEAPIToken=root@pam!pvectl=tok");
+        let runner = MockRunner::new(|_, _| unreachable!("ssh should not run"));
+        let res = wait_for_guest_with(
+            &client,
+            &wait_test_guest(GuestKind::Lxc, 102, "v6box"),
+            &wait_test_node(),
+            &GuestWaitArgs {
+                target: "102".to_string(),
+                ip: true,
+                ready: false,
+            },
+            Some(Duration::from_secs(5)),
+            &runner,
+            Duration::from_millis(5),
+            Duration::from_millis(20),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(res.ip.as_deref(), Some("2001:db8::102"));
+        assert_eq!(res.ready, None);
+        assert_eq!(res.probe, None);
+    }
+
+    #[tokio::test]
+    async fn test_wait_for_qemu_agent_and_ssh_fallback() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        // 1. QEMU --ip + --ready via agent_ping (500 once then 200)
+        let srv_agent = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/qemu/201/status/current"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "status": "running" }
+            })))
+            .mount(&srv_agent)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/api2/json/nodes/pve04/qemu/201/agent/network-get-interfaces",
+            ))
+            .respond_with(ResponseTemplate::new(500).set_body_string("agent not running"))
+            .up_to_n_times(1)
+            .mount(&srv_agent)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/api2/json/nodes/pve04/qemu/201/agent/network-get-interfaces",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": {
+                    "result": [
+                        {
+                            "name": "ens18",
+                            "ip-addresses": [
+                                { "ip-address": "192.168.1.201", "ip-address-type": "ipv4" }
+                            ]
+                        }
+                    ]
+                }
+            })))
+            .mount(&srv_agent)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api2/json/nodes/pve04/qemu/201/agent/ping"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("agent starting"))
+            .up_to_n_times(1)
+            .mount(&srv_agent)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api2/json/nodes/pve04/qemu/201/agent/ping"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": {} })))
+            .mount(&srv_agent)
+            .await;
+
+        let client_agent = ProxmoxClient::new("pve04", &srv_agent.uri(), true, 5)
+            .unwrap()
+            .with_api_token("PVEAPIToken=root@pam!pvectl=tok");
+        let runner_fail = MockRunner::new(|_, _| {
+            Ok(SshOutput {
+                exit_code: 255,
+                stdout: String::new(),
+                stderr: "connection refused".to_string(),
+            })
+        });
+        let res_agent = wait_for_guest_with(
+            &client_agent,
+            &wait_test_guest(GuestKind::Qemu, 201, "omv"),
+            &wait_test_node(),
+            &GuestWaitArgs {
+                target: "201".to_string(),
+                ip: true,
+                ready: true,
+            },
+            Some(Duration::from_secs(5)),
+            &runner_fail,
+            Duration::from_millis(5),
+            Duration::from_millis(20),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res_agent.ip.as_deref(), Some("192.168.1.201"));
+        assert_eq!(res_agent.ready, Some(true));
+        assert_eq!(res_agent.probe.as_deref(), Some("agent"));
+
+        // 2. QEMU --ready SSH fallback when agent_ping always fails (targets guest.name when !args.ip)
+        let srv_ssh = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/qemu/202/status/current"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "status": "running" }
+            })))
+            .mount(&srv_ssh)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/api2/json/nodes/pve04/qemu/202/agent/ping"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("no guest agent"))
+            .mount(&srv_ssh)
+            .await;
+
+        let client_ssh = ProxmoxClient::new("pve04", &srv_ssh.uri(), true, 5)
+            .unwrap()
+            .with_api_token("PVEAPIToken=root@pam!pvectl=tok");
+        let runner_ok = MockRunner::new(|cmd, _| {
+            assert_eq!(cmd, &["true"]);
+            Ok(SshOutput {
+                exit_code: 0,
+                stdout: String::new(),
+                stderr: String::new(),
+            })
+        });
+        let res_ssh = wait_for_guest_with(
+            &client_ssh,
+            &wait_test_guest(GuestKind::Qemu, 202, "k3s-node"),
+            &wait_test_node(),
+            &GuestWaitArgs {
+                target: "202".to_string(),
+                ip: false,
+                ready: true,
+            },
+            Some(Duration::from_secs(5)),
+            &runner_ok,
+            Duration::from_millis(5),
+            Duration::from_millis(20),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res_ssh.ready, Some(true));
+        assert_eq!(res_ssh.probe.as_deref(), Some("ssh"));
+    }
+
+    #[tokio::test]
+    async fn test_wait_for_guest_timeout_and_auth_fail_fast() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let srv_timeout = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "status": "stopped" }
+            })))
+            .mount(&srv_timeout)
+            .await;
+
+        let client_timeout = ProxmoxClient::new("pve04", &srv_timeout.uri(), true, 5)
+            .unwrap()
+            .with_api_token("PVEAPIToken=root@pam!pvectl=tok");
+        let runner = MockRunner::new(|_, _| unreachable!());
+        let err = wait_for_guest_with(
+            &client_timeout,
+            &wait_test_guest(GuestKind::Lxc, 101, "caddy"),
+            &wait_test_node(),
+            &GuestWaitArgs {
+                target: "101".to_string(),
+                ip: false,
+                ready: false,
+            },
+            Some(Duration::from_millis(60)),
+            &runner,
+            Duration::from_millis(10),
+            Duration::from_millis(20),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::Timeout { .. }), "{err:?}");
+        assert!(err.to_string().contains("current status: stopped"));
+
+        let srv_auth = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+            .respond_with(ResponseTemplate::new(401).set_body_string("bad token"))
+            .expect(1)
+            .mount(&srv_auth)
+            .await;
+        let client_auth = ProxmoxClient::new("pve04", &srv_auth.uri(), true, 5)
+            .unwrap()
+            .with_api_token("PVEAPIToken=root@pam!pvectl=tok");
+        let auth_err = wait_for_guest_with(
+            &client_auth,
+            &wait_test_guest(GuestKind::Lxc, 101, "caddy"),
+            &wait_test_node(),
+            &GuestWaitArgs {
+                target: "101".to_string(),
+                ip: false,
+                ready: false,
+            },
+            Some(Duration::from_secs(10)),
+            &runner,
+            Duration::from_millis(5),
+            Duration::from_millis(20),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(auth_err, PvectlError::Auth { .. }), "{auth_err:?}");
+    }
+
+    #[test]
+    fn test_render_guest_wait_result_formats() {
+        let base = GuestWaitResult {
+            node: "pve04".to_string(),
+            vmid: 101,
+            name: "caddy".to_string(),
+            kind: "lxc".to_string(),
+            status: "running".to_string(),
+            ip: None,
+            ready: None,
+            probe: None,
+            elapsed_ms: 42,
+        };
+        let mut plain_base = Vec::new();
+        render_guest_wait_result(&base, OutputFormat::Plain, &mut plain_base).unwrap();
+        assert_eq!(
+            String::from_utf8(plain_base).unwrap().trim(),
+            "pve04\t101\tcaddy\trunning"
+        );
+
+        let full = GuestWaitResult {
+            ip: Some("10.0.0.50".to_string()),
+            ready: Some(true),
+            probe: Some("pct".to_string()),
+            ..base
+        };
+        let mut table_full = Vec::new();
+        render_guest_wait_result(&full, OutputFormat::Table, &mut table_full).unwrap();
+        let table_str = String::from_utf8(table_full).unwrap();
+        assert!(table_str.contains("IP"));
+        assert!(table_str.contains("READY"));
+        assert!(table_str.contains("10.0.0.50"));
+        assert!(table_str.contains("ready"));
+
+        let mut json_full = Vec::new();
+        render_guest_wait_result(&full, OutputFormat::Json, &mut json_full).unwrap();
+        let parsed: serde_json::Value = serde_json::from_slice(&json_full).unwrap();
+        assert_eq!(parsed["ip"], "10.0.0.50");
+        assert_eq!(parsed["ready"], true);
+        assert_eq!(parsed["probe"], "pct");
+        assert_eq!(parsed["elapsed_ms"], 42);
     }
 }

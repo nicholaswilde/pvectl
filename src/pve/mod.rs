@@ -147,7 +147,7 @@ pub fn invalidate_guest_cache(node: &NodeConfig) {
     invalidate_guest_cache_in(&guest_cache_dir(), node);
 }
 
-fn summaries_to_guest_info(
+pub(crate) fn summaries_to_guest_info(
     node_name: &str,
     kind: GuestKind,
     items: Vec<GuestSummary>,

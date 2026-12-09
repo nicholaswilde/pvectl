@@ -539,6 +539,34 @@ pub fn resolve_alias<'a>(
     }
 }
 
+/// Return configured alias names (in sorted order) that resolve to `(node, vmid, name)`.
+/// Malformed alias values are skipped.
+pub fn aliases_for_guest(
+    aliases: &BTreeMap<String, String>,
+    node: &str,
+    vmid: u64,
+    name: &str,
+) -> Vec<String> {
+    let mut matched = Vec::new();
+    for (alias_name, raw) in aliases {
+        let Ok((alias_node, alias_target)) = parse_alias_target(alias_name, raw) else {
+            continue;
+        };
+        if alias_node != node {
+            continue;
+        }
+        let is_match = if let Ok(target_vmid) = alias_target.parse::<u64>() {
+            target_vmid == vmid
+        } else {
+            alias_target.eq_ignore_ascii_case(name)
+        };
+        if is_match {
+            matched.push(alias_name.clone());
+        }
+    }
+    matched
+}
+
 /// Filter configured nodes by optional `--node` override.
 pub fn select_nodes<'a>(
     cfg: &'a ResolvedConfig,
@@ -1240,5 +1268,26 @@ token_cmd = "pass show proxmox/pve04-api-token"
         )
         .unwrap();
         assert_eq!(overridden.guest_cache_ttl, 0);
+    }
+
+    #[test]
+    fn test_aliases_for_guest_lookup() {
+        let aliases = BTreeMap::from([
+            ("alpha".to_string(), "pve04/110".to_string()),
+            ("web".to_string(), "pve04/Homepage".to_string()),
+            ("other_node".to_string(), "pve03/110".to_string()),
+            ("malformed".to_string(), "no-slash".to_string()),
+            ("different".to_string(), "pve04/111".to_string()),
+        ]);
+
+        assert_eq!(
+            aliases_for_guest(&aliases, "pve04", 110, "homepage"),
+            vec!["alpha".to_string(), "web".to_string()]
+        );
+        assert_eq!(
+            aliases_for_guest(&aliases, "pve03", 110, "homepage"),
+            vec!["other_node".to_string()]
+        );
+        assert!(aliases_for_guest(&aliases, "pve04", 999, "unknown").is_empty());
     }
 }

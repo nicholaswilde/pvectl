@@ -3,7 +3,7 @@ use std::io::Write;
 use crate::cli::{VmArgs, VmCommands};
 use crate::commands::ct::{
     run_guest_clone, run_guest_config, run_guest_power, run_guest_rm, run_guest_set,
-    run_guest_status,
+    run_guest_status, run_guest_wait,
 };
 use crate::config::ResolvedConfig;
 use crate::error::Result;
@@ -30,6 +30,7 @@ pub async fn run(args: VmArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
         VmCommands::Clone(clone_args) => {
             run_guest_clone(clone_args, GuestKind::Qemu, cfg, out).await
         }
+        VmCommands::Wait(wait_args) => run_guest_wait(wait_args, GuestKind::Qemu, cfg, out).await,
         VmCommands::Rm(rm_args) => run_guest_rm(rm_args, GuestKind::Qemu, cfg, out).await,
     }
 }
