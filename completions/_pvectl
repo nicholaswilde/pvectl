@@ -140,6 +140,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (ip)
 _arguments "${_arguments_options[@]}" : \
+'--type=[Filter or fast-path by guest type (\`--type lxc\` with \`-n <node>\` and numeric \`<vmid>\` resolves IP via \`pct exec\` without API calls)]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -1446,7 +1447,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--base=[Base template volid or partial match (defaults to lxc_defaults.template_match)]:VOLID:_default' \
 '--dest=[Explicit destination template filename (auto-generated from OS metadata if omitted)]:NAME:_default' \
-'--vmid=[Explicit temporary builder VMID (auto-allocated via cluster/nextid if omitted)]:VMID:_default' \
+'(--all)--vmid=[Explicit temporary builder VMID (auto-allocated via cluster/nextid if omitted)]:VMID:_default' \
 '--storage=[Builder container rootfs storage pool (defaults to lxc_defaults.storage)]:STORAGE:_default' \
 '--template-storage=[Proxmox storage name holding templates to refresh after export]:STORAGE:_default' \
 '--dumpdir=[Target template cache directory on the Proxmox host]:DIR:_default' \

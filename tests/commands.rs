@@ -705,6 +705,7 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
         sample_cli(
             Commands::Ip(IpArgs {
                 target: "caddy".into(),
+                guest_type: None,
                 ipv6: false,
                 running: false,
                 fuzzy: false,
@@ -724,6 +725,7 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
         sample_cli(
             Commands::Ip(IpArgs {
                 target: "101".into(),
+                guest_type: None,
                 ipv6: true,
                 running: false,
                 fuzzy: false,
@@ -743,6 +745,7 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
         sample_cli(
             Commands::Ip(IpArgs {
                 target: "k3s-node1".into(),
+                guest_type: None,
                 ipv6: false,
                 running: false,
                 fuzzy: false,
@@ -762,6 +765,7 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
         sample_cli(
             Commands::Ip(IpArgs {
                 target: "adguard".into(),
+                guest_type: None,
                 ipv6: false,
                 running: false,
                 fuzzy: false,
@@ -4116,6 +4120,7 @@ async fn test_exec_ip_running_fuzzy_and_cluster_status() {
         sample_cli(
             Commands::Ip(IpArgs {
                 target: "homepage".into(),
+                guest_type: None,
                 ipv6: false,
                 running: true,
                 fuzzy: false,
@@ -4135,6 +4140,7 @@ async fn test_exec_ip_running_fuzzy_and_cluster_status() {
         sample_cli(
             Commands::Ip(IpArgs {
                 target: "home_assistant".into(),
+                guest_type: None,
                 ipv6: false,
                 running: false,
                 fuzzy: true,
@@ -8216,6 +8222,214 @@ web_name = "pve04/caddy"
             .iter()
             .filter(|r| r.url.path() == "/api2/json/nodes/pve03/lxc")
             .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn test_ip_guest_type_narrows_discovery_and_disambiguates() {
+    let env_name = "PVECTL_TEST_IP_GUEST_TYPE_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=secret") };
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 101, "name": "web", "status": "running" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 201, "name": "web", "status": "running" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "name": "lo", "inet": "127.0.0.1/8" },
+                { "name": "eth0", "inet": "10.0.0.101/24" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/201/agent/network-get-interfaces",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "result": [
+                    {
+                        "name": "ens18",
+                        "ip-addresses": [
+                            { "ip-address": "10.0.0.201", "ip-address-type": "ipv4", "prefix": 24 }
+                        ]
+                    }
+                ]
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "plain", false);
+    let count_endpoint = |reqs: &[wiremock::Request], endpoint: &str| -> usize {
+        reqs.iter().filter(|r| r.url.path() == endpoint).count()
+    };
+
+    // 1. ip --type lxc web resolves LXC 101 without querying /qemu
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ip(IpArgs {
+                target: "web".into(),
+                guest_type: Some(GuestTypeFilter::Lxc),
+                ipv6: false,
+                running: false,
+                fuzzy: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap().trim(), "10.0.0.101");
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/lxc"), 1);
+    assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/qemu"), 0);
+    assert_eq!(
+        count_endpoint(&reqs, "/api2/json/nodes/pve04/lxc/101/interfaces"),
+        1
+    );
+
+    // 2. ip --type vm web resolves VM 201 without querying /lxc
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "vmid": 101, "name": "web", "status": "running" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "vmid": 201, "name": "web", "status": "running" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "name": "eth0", "inet": "10.0.0.101/24" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/201/agent/network-get-interfaces",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "result": [{
+                    "name": "ens18",
+                    "ip-addresses": [
+                        { "ip-address": "10.0.0.201", "ip-address-type": "ipv4", "prefix": 24 }
+                    ]
+                }]
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ip(IpArgs {
+                target: "web".into(),
+                guest_type: Some(GuestTypeFilter::Vm),
+                ipv6: false,
+                running: false,
+                fuzzy: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap().trim(), "10.0.0.201");
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/lxc"), 0);
+    assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/qemu"), 1);
+
+    // 3. -n pve04 ip --type lxc --running 101 stays on the API path (no SSH fast-path when --running)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ip(IpArgs {
+                target: "101".into(),
+                guest_type: Some(GuestTypeFilter::Lxc),
+                ipv6: false,
+                running: true,
+                fuzzy: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap().trim(), "10.0.0.101");
+
+    // 4. -n pve04 ip --type vm 201 queries /qemu and /qemu/201/agent/network-get-interfaces
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ip(IpArgs {
+                target: "201".into(),
+                guest_type: Some(GuestTypeFilter::Vm),
+                ipv6: false,
+                running: false,
+                fuzzy: false,
+            }),
+            cfg_path,
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap().trim(), "10.0.0.201");
+
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/lxc"), 1);
+    assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/qemu"), 2);
+    assert_eq!(
+        count_endpoint(&reqs, "/api2/json/nodes/pve04/lxc/101/interfaces"),
+        1
+    );
+    assert_eq!(
+        count_endpoint(
+            &reqs,
+            "/api2/json/nodes/pve04/qemu/201/agent/network-get-interfaces"
+        ),
         2
     );
 }

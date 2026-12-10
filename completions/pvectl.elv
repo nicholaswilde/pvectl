@@ -144,6 +144,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;ip'= {
+            cand --type 'Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` resolves IP via `pct exec` without API calls)'
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
             cand -n 'Filter or target a specific Proxmox node'

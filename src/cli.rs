@@ -299,6 +299,10 @@ pub struct IpArgs {
     /// Guest hostname or VMID
     pub target: String,
 
+    /// Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` resolves IP via `pct exec` without API calls)
+    #[arg(long = "type", value_enum)]
+    pub guest_type: Option<GuestTypeFilter>,
+
     /// Print IPv6 address instead of IPv4
     #[arg(long)]
     pub ipv6: bool,
@@ -2638,6 +2642,7 @@ mod tests {
         match ip_flags.command {
             Commands::Ip(a) => {
                 assert_eq!(a.target, "home_app");
+                assert_eq!(a.guest_type, None);
                 assert!(a.running);
                 assert!(a.fuzzy);
                 assert!(a.ipv6);
@@ -2849,6 +2854,28 @@ mod tests {
         );
         assert!(Cli::try_parse_from(["pvectl", "push", "--type", "node", "a", "1:/b"]).is_err());
         assert!(Cli::try_parse_from(["pvectl", "pull", "--type", "node", "1:/b", "a"]).is_err());
+
+        let ip_lxc = Cli::try_parse_from(["pvectl", "ip", "--type", "lxc", "101"]).unwrap();
+        match ip_lxc.command {
+            Commands::Ip(a) => {
+                assert_eq!(a.guest_type, Some(GuestTypeFilter::Lxc));
+                assert_eq!(a.target, "101");
+                assert!(!a.ipv6);
+            }
+            _ => panic!("expected ip"),
+        }
+
+        let ip_vm = Cli::try_parse_from(["pvectl", "ip", "--type", "vm", "201", "--ipv6"]).unwrap();
+        match ip_vm.command {
+            Commands::Ip(a) => {
+                assert_eq!(a.guest_type, Some(GuestTypeFilter::Vm));
+                assert_eq!(a.target, "201");
+                assert!(a.ipv6);
+            }
+            _ => panic!("expected ip"),
+        }
+
+        assert!(Cli::try_parse_from(["pvectl", "ip", "--type", "node", "pve04"]).is_err());
     }
 
     #[test]

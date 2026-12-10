@@ -5512,3 +5512,192 @@ async fn cli_mock_ssh_qemu_exec_uses_guest_agent_ip() {
         "expected both stage and exec calls to target 192.168.1.201:\n{captured_stdin}"
     );
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_ip_lxc_zero_api_fast_path() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .expect(0)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .expect(0)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc_interfaces.json")))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let mock_path = install_mock_ssh(dir.path());
+    let cfg_no_tok = dir.path().join("no-token.toml");
+    fs::write(
+        &cfg_no_tok,
+        format!(
+            r#"[defaults]
+output = "plain"
+concurrency = 2
+timeout_secs = 10
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+ssh_host = "pve04"
+insecure = true
+
+[aliases]
+homepage = "pve04/110"
+"#,
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    let ip_addr_file = dir.path().join("ip-addr.txt");
+    fs::write(
+        &ip_addr_file,
+        "\
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
+    inet 127.0.0.1/8 scope host lo
+    inet6 ::1/128 scope host
+12: eth0@if13: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP qlen 1000
+    link/ether bc:24:11:aa:bb:cc brd ff:ff:ff:ff:ff:ff
+    inet 192.168.1.50/24 brd 192.168.1.255 scope global eth0
+    inet6 fe80::1/64 scope link
+    inet6 2001:db8::50/64 scope global
+",
+    )
+    .unwrap();
+
+    // 1. -n pve04 ip --type lxc 101 resolves IPv4 via pct exec with zero API calls
+    let cap_args = dir.path().join("ip-args.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_STDOUT_FILE", &ip_addr_file)
+        .env("MOCK_SSH_CAPTURE_ARGS", &cap_args)
+        .args([
+            "--config",
+            cfg_no_tok.to_str().unwrap(),
+            "-n",
+            "pve04",
+            "ip",
+            "--type",
+            "lxc",
+            "101",
+        ])
+        .assert()
+        .success()
+        .stdout("192.168.1.50\n");
+    let args_txt = fs::read_to_string(&cap_args).unwrap();
+    assert!(
+        args_txt.contains("pct\nexec\n101\n--\nip\naddr\nshow"),
+        "{args_txt}"
+    );
+
+    // 2. -n pve04 -o json ip --type lxc 101 --ipv6 emits JSON with synthetic ct-101 name
+    let out = pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_STDOUT_FILE", &ip_addr_file)
+        .args([
+            "--config",
+            cfg_no_tok.to_str().unwrap(),
+            "-n",
+            "pve04",
+            "-o",
+            "json",
+            "ip",
+            "--type",
+            "lxc",
+            "101",
+            "--ipv6",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let json_res: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(json_res["node"], "pve04");
+    assert_eq!(json_res["vmid"], 101);
+    assert_eq!(json_res["name"], "ct-101");
+    assert_eq!(json_res["ip"], "2001:db8::50");
+    assert_eq!(json_res["family"], "ipv6");
+
+    // 3. Alias homepage = "pve04/110" also hits the zero-API LXC fast-path
+    let cap_alias = dir.path().join("ip-alias-args.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_STDOUT_FILE", &ip_addr_file)
+        .env("MOCK_SSH_CAPTURE_ARGS", &cap_alias)
+        .args([
+            "--config",
+            cfg_no_tok.to_str().unwrap(),
+            "ip",
+            "--type",
+            "lxc",
+            "homepage",
+        ])
+        .assert()
+        .success()
+        .stdout("192.168.1.50\n");
+    let alias_args_txt = fs::read_to_string(&cap_alias).unwrap();
+    assert!(
+        alias_args_txt.contains("pct\nexec\n110\n--\nip\naddr\nshow"),
+        "{alias_args_txt}"
+    );
+
+    // 4. Non-zero pct exec exit surfaces SSH error message
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_EXIT", "1")
+        .env("MOCK_SSH_STDERR", "Container '101' is not running")
+        .args([
+            "--config",
+            cfg_no_tok.to_str().unwrap(),
+            "-n",
+            "pve04",
+            "ip",
+            "--type",
+            "lxc",
+            "101",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("Container '101' is not running"));
+
+    // 5. Loopback-only output returns target not found
+    let lo_only_file = dir.path().join("ip-lo-only.txt");
+    fs::write(
+        &lo_only_file,
+        "1: lo: <LOOPBACK,UP>\n    inet 127.0.0.1/8 scope host lo\n    inet6 ::1/128 scope host\n",
+    )
+    .unwrap();
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("MOCK_SSH_STDOUT_FILE", &lo_only_file)
+        .args([
+            "--config",
+            cfg_no_tok.to_str().unwrap(),
+            "-n",
+            "pve04",
+            "ip",
+            "--type",
+            "lxc",
+            "101",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("target not found"));
+}

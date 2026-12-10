@@ -121,6 +121,8 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -l running -d 'Restr
 complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -l fuzzy -d 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ip" -l type -d 'Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` resolves IP via `pct exec` without API calls)' -r -f -a "lxc\t''
+vm\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand ip" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand ip" -s n -l node -d 'Filter or target a specific Proxmox node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand ip" -s o -l output -d 'Output format' -r -f -a "table\t''

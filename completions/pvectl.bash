@@ -3302,12 +3302,16 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__ip)
-            opts="-C -n -o -t -k -h --ipv6 --running --fuzzy --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --type --ipv6 --running --fuzzy --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --type)
+                    COMPREPLY=($(compgen -W "lxc vm" -- "${cur}"))
+                    return 0
+                    ;;
                 --config)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
