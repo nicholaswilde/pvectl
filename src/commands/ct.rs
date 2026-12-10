@@ -18,7 +18,9 @@ use crate::commands::transfer::resolve_qemu_ssh_host;
 use crate::config::{resolve_alias, NodeConfig, OutputFormat, ResolvedConfig, ResolvedLxcDefaults};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
-use crate::pve::client::{CloneOptions, ProxmoxClient, RestoreLxcOptions, VzdumpOptions};
+use crate::pve::client::{
+    is_missing_guest_error, CloneOptions, ProxmoxClient, RestoreLxcOptions, VzdumpOptions,
+};
 use crate::pve::models::{GuestInfo, GuestKind, TemplateInfo};
 use crate::pve::{try_fast_path_guest, MultiNodeCoordinator, TargetResolveOptions};
 use crate::ssh::{run_ssh, run_ssh_with_input, shell_escape, SshOptions, SshOutput};
@@ -1132,6 +1134,38 @@ pub(crate) async fn resolve_expected_guest_fast_path(
     resolve_expected_guest(coord, cfg, target, expected_kind).await
 }
 
+async fn map_missing_guest_error(
+    client: &ProxmoxClient,
+    guest: &GuestInfo,
+    expected_kind: GuestKind,
+    err: PvectlError,
+) -> PvectlError {
+    if !is_missing_guest_error(&err) {
+        return err;
+    }
+    let other_kind = match expected_kind {
+        GuestKind::Lxc => GuestKind::Qemu,
+        GuestKind::Qemu => GuestKind::Lxc,
+    };
+    if let Ok(val) = client
+        .get_guest_status(&guest.node, other_kind, guest.vmid)
+        .await
+    {
+        let other_name = val
+            .get("name")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| guest.vmid.to_string());
+        if let Err(kind_err) = ensure_guest_kind(&other_name, other_kind, expected_kind) {
+            return kind_err;
+        }
+    }
+    PvectlError::NotFound {
+        target: format!("{}/{}", guest.node, guest.vmid),
+    }
+}
+
 pub(crate) async fn run_guest_power(
     target: &str,
     expected_kind: GuestKind,
@@ -1144,9 +1178,15 @@ pub(crate) async fn run_guest_power(
     let (guest, node_cfg, client) =
         resolve_expected_guest_fast_path(&coord, cfg, target, expected_kind).await?;
 
-    let upid = client
+    let upid = match client
         .guest_power_action(&guest.node, guest.kind, guest.vmid, action)
-        .await?;
+        .await
+    {
+        Ok(upid) => upid,
+        Err(err) => {
+            return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+        }
+    };
 
     let task_status = if wait {
         let st = client
@@ -1223,9 +1263,15 @@ pub(crate) async fn run_guest_status(
     let (guest, _node, client) =
         resolve_expected_guest_fast_path(&coord, cfg, target, expected_kind).await?;
 
-    let val = client
+    let val = match client
         .get_guest_status(&guest.node, guest.kind, guest.vmid)
-        .await?;
+        .await
+    {
+        Ok(val) => val,
+        Err(err) => {
+            return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+        }
+    };
     let name = val
         .get("name")
         .and_then(|v| v.as_str())
@@ -1392,9 +1438,15 @@ pub(crate) async fn run_guest_rm(
     let (guest, node_cfg, client) =
         resolve_expected_guest_fast_path(&coord, cfg, &args.target, expected_kind).await?;
 
-    let upid = client
+    let upid = match client
         .destroy_guest(&guest.node, guest.kind, guest.vmid, args.purge)
-        .await?;
+        .await
+    {
+        Ok(upid) => upid,
+        Err(err) => {
+            return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+        }
+    };
 
     let task_status = if args.wait {
         let st = client
@@ -1596,6 +1648,9 @@ pub(crate) async fn wait_for_guest_with<R: RemoteRunner>(
                 }
             }
             Err(e @ PvectlError::Auth { .. }) => return Err(e),
+            Err(e) if is_missing_guest_error(&e) => {
+                return Err(map_missing_guest_error(client, guest, guest.kind, e).await);
+            }
             Err(e) => {
                 last_pending = format!("{target_status} (status check failed: {e})");
                 ready_now = false;
@@ -1762,7 +1817,7 @@ pub(crate) async fn wait_for_guest_with<R: RemoteRunner>(
                         guest.kind.label(),
                         guest.node,
                         guest.vmid,
-                        guest.name
+                        resolved_name
                     ),
                 });
             }
@@ -1866,9 +1921,15 @@ pub(crate) async fn run_guest_config(
     let (guest, _node, client) =
         resolve_expected_guest_fast_path(&coord, cfg, target, expected_kind).await?;
 
-    let val = client
+    let val = match client
         .get_guest_config(&guest.node, guest.kind, guest.vmid)
-        .await?;
+        .await
+    {
+        Ok(val) => val,
+        Err(err) => {
+            return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+        }
+    };
 
     let mut rows: Vec<Vec<String>> = match val.as_object() {
         Some(obj) => {
@@ -1898,9 +1959,12 @@ pub(crate) async fn run_guest_set(
     let (guest, _node, client) =
         resolve_expected_guest_fast_path(&coord, cfg, &args.target, expected_kind).await?;
 
-    client
+    if let Err(err) = client
         .set_guest_config(&guest.node, guest.kind, guest.vmid, &params)
-        .await?;
+        .await
+    {
+        return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+    }
 
     #[derive(Serialize)]
     struct ConfigSetResult {
@@ -4526,5 +4590,164 @@ mod tests {
         assert_eq!(parsed["probe"], "pct");
         assert_eq!(parsed["ports"], json!([80, 9000]));
         assert_eq!(parsed["elapsed_ms"], 42);
+    }
+
+    #[tokio::test]
+    async fn test_wait_for_guest_fails_fast_on_missing_or_wrong_kind_and_uses_resolved_name() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        // 1. Wrong-kind VMID (100 is a QEMU VM 'omv', called via LXC wait) fails fast with InvalidInput
+        let srv_wrong = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve01/lxc/100/status/current"))
+            .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+                "data": null,
+                "message": "Configuration file 'nodes/pve01/lxc/100.conf' does not exist\n"
+            })))
+            .expect(1)
+            .mount(&srv_wrong)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve01/qemu/100/status/current"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "status": "running", "name": "omv" }
+            })))
+            .expect(1)
+            .mount(&srv_wrong)
+            .await;
+
+        let client_wrong = ProxmoxClient::new("pve01", &srv_wrong.uri(), true, 5)
+            .unwrap()
+            .with_api_token("PVEAPIToken=root@pam!pvectl=tok");
+        let runner = MockRunner::new(|_, _| unreachable!());
+        let wrong_guest = GuestInfo {
+            node: "pve01".to_string(),
+            vmid: 100,
+            name: "ct-100".to_string(),
+            kind: GuestKind::Lxc,
+            status: "unknown".to_string(),
+            cpus: None,
+            mem: None,
+            maxmem: None,
+            uptime: None,
+        };
+        let started = Instant::now();
+        let err = wait_for_guest_with(
+            &client_wrong,
+            &wrong_guest,
+            &wait_test_node(),
+            &GuestWaitArgs {
+                target: "100".to_string(),
+                ..Default::default()
+            },
+            Some(Duration::from_secs(10)),
+            &runner,
+            Duration::from_millis(20),
+            Duration::from_millis(50),
+        )
+        .await
+        .unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(matches!(err, PvectlError::InvalidInput(_)), "{err:?}");
+        assert!(err.to_string().contains("omv"), "{err}");
+
+        // 2. Missing VMID (99999) fails fast with NotFound
+        let srv_missing = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve03/lxc/99999/status/current"))
+            .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+                "data": null,
+                "message": "Configuration file 'nodes/pve03/lxc/99999.conf' does not exist\n"
+            })))
+            .expect(1)
+            .mount(&srv_missing)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve03/qemu/99999/status/current"))
+            .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+                "data": null,
+                "message": "Configuration file 'nodes/pve03/qemu-server/99999.conf' does not exist\n"
+            })))
+            .expect(1)
+            .mount(&srv_missing)
+            .await;
+
+        let client_missing = ProxmoxClient::new("pve03", &srv_missing.uri(), true, 5)
+            .unwrap()
+            .with_api_token("PVEAPIToken=root@pam!pvectl=tok");
+        let missing_guest = GuestInfo {
+            node: "pve03".to_string(),
+            vmid: 99999,
+            name: "ct-99999".to_string(),
+            kind: GuestKind::Lxc,
+            status: "unknown".to_string(),
+            cpus: None,
+            mem: None,
+            maxmem: None,
+            uptime: None,
+        };
+        let started = Instant::now();
+        let err = wait_for_guest_with(
+            &client_missing,
+            &missing_guest,
+            &wait_test_node(),
+            &GuestWaitArgs {
+                target: "99999".to_string(),
+                ..Default::default()
+            },
+            Some(Duration::from_secs(10)),
+            &runner,
+            Duration::from_millis(20),
+            Duration::from_millis(50),
+        )
+        .await
+        .unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(matches!(err, PvectlError::NotFound { .. }), "{err:?}");
+        assert!(err.to_string().contains("pve03/99999"), "{err}");
+
+        // 3. Timeout uses resolved guest name from /status/current instead of synthetic ct-108
+        let srv_name = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve03/lxc/108/status/current"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "status": "stopped", "name": "gitea" }
+            })))
+            .mount(&srv_name)
+            .await;
+
+        let client_name = ProxmoxClient::new("pve03", &srv_name.uri(), true, 5)
+            .unwrap()
+            .with_api_token("PVEAPIToken=root@pam!pvectl=tok");
+        let fast_path_guest = GuestInfo {
+            node: "pve03".to_string(),
+            vmid: 108,
+            name: "ct-108".to_string(),
+            kind: GuestKind::Lxc,
+            status: "unknown".to_string(),
+            cpus: None,
+            mem: None,
+            maxmem: None,
+            uptime: None,
+        };
+        let err = wait_for_guest_with(
+            &client_name,
+            &fast_path_guest,
+            &wait_test_node(),
+            &GuestWaitArgs {
+                target: "108".to_string(),
+                ..Default::default()
+            },
+            Some(Duration::from_millis(60)),
+            &runner,
+            Duration::from_millis(10),
+            Duration::from_millis(20),
+        )
+        .await
+        .unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("pve03/108 (gitea)"), "{msg}");
+        assert!(!msg.contains("(ct-108)"), "{msg}");
     }
 }

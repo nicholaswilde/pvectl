@@ -1099,3 +1099,52 @@ async fn test_agent_ping_endpoint() {
         "{err:?}"
     );
 }
+
+#[tokio::test]
+async fn test_lxc_interfaces_ip_addresses_slaac_ula_ipv6() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/lxc/108/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "name": "lo",
+                    "inet": "127.0.0.1/8",
+                    "inet6": "::1/128",
+                    "ip-addresses": [
+                        { "ip-address": "127.0.0.1", "ip-address-type": "inet", "prefix": 8 },
+                        { "ip-address": "::1", "ip-address-type": "inet6", "prefix": 128 }
+                    ]
+                },
+                {
+                    "name": "eth0",
+                    "inet": "192.168.1.108/24",
+                    "inet6": "fe80::be24:11ff:fedf:eea6/64",
+                    "hwaddr": "bc:24:11:df:ee:a6",
+                    "ip-addresses": [
+                        { "ip-address": "192.168.1.108", "ip-address-type": "inet", "prefix": 24 },
+                        { "ip-address": "fe80::be24:11ff:fedf:eea6", "ip-address-type": "inet6", "prefix": 64 },
+                        { "ip-address": "fd8b:71d0:5c06:46c5:be24:11ff:fedf:eea6", "ip-address-type": "inet6", "prefix": 64 }
+                    ]
+                }
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    let client = ProxmoxClient::new("pve03", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    let ifaces = client.get_lxc_interfaces("pve03", 108).await.unwrap();
+    assert_eq!(ifaces.len(), 2);
+    assert_eq!(ifaces[1].ipv4, vec!["192.168.1.108"]);
+    assert_eq!(
+        ifaces[1].ipv6,
+        vec![
+            "fe80::be24:11ff:fedf:eea6",
+            "fd8b:71d0:5c06:46c5:be24:11ff:fedf:eea6",
+        ]
+    );
+}

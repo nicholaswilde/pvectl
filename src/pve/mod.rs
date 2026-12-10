@@ -333,10 +333,14 @@ impl MultiNodeCoordinator {
             })
             .await?;
 
+        let effective_filter = node_filter.or(cfg.default_node.as_deref());
         let mut seen = HashSet::new();
         let mut nodes = Vec::new();
         for list in lists {
             for item in list {
+                if effective_filter.is_some_and(|target| item.node != target) {
+                    continue;
+                }
                 if seen.insert(item.node.clone()) {
                     nodes.push(item);
                 }

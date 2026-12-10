@@ -110,6 +110,8 @@ pub(crate) struct RawLxcInterface {
     pub hwaddr: Option<String>,
     #[serde(default)]
     pub ips: Option<Vec<RawLxcIp>>,
+    #[serde(rename = "ip-addresses", default)]
+    pub ip_addresses: Option<Vec<RawQemuIpAddress>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -138,7 +140,7 @@ pub(crate) struct RawQemuInterface {
 pub(crate) struct RawQemuIpAddress {
     #[serde(rename = "ip-address")]
     pub ip_address: String,
-    #[serde(rename = "ip-address-type")]
+    #[serde(rename = "ip-address-type", default)]
     pub ip_address_type: String,
 }
 

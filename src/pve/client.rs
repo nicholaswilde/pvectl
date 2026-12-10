@@ -218,6 +218,13 @@ impl ProxmoxClient {
             }
             if status.is_server_error() && attempt < max_attempts {
                 let text = resp.text().await.unwrap_or_default();
+                if is_missing_guest_config_message(&text) {
+                    return Err(PvectlError::Api {
+                        node: self.node_name.clone(),
+                        status: status.as_u16(),
+                        message: text,
+                    });
+                }
                 last_err = Some(PvectlError::Api {
                     node: self.node_name.clone(),
                     status: status.as_u16(),
@@ -299,22 +306,38 @@ impl ProxmoxClient {
             .into_iter()
             .map(|iface| {
                 let mut ipv4 = Vec::new();
+                let mut ipv6 = Vec::new();
+                let mut push_unique = |is_v6: bool, raw_addr: &str| {
+                    let clean = strip_cidr(raw_addr);
+                    if clean.is_empty() {
+                        return;
+                    }
+                    let target = if is_v6 { &mut ipv6 } else { &mut ipv4 };
+                    if !target.contains(&clean) {
+                        target.push(clean);
+                    }
+                };
+
                 if let Some(inet) = iface.inet {
-                    ipv4.push(strip_cidr(&inet));
+                    push_unique(false, &inet);
+                }
+                if let Some(inet6) = iface.inet6 {
+                    push_unique(true, &inet6);
                 }
                 if let Some(ips) = iface.ips {
                     for ip in ips {
                         if let Some(addr) = ip.inet {
-                            let clean = strip_cidr(&addr);
-                            if !clean.contains(':') && !ipv4.contains(&clean) {
-                                ipv4.push(clean);
-                            }
+                            let is_v6 = addr.contains(':');
+                            push_unique(is_v6, &addr);
                         }
                     }
                 }
-                let mut ipv6 = Vec::new();
-                if let Some(inet6) = iface.inet6 {
-                    ipv6.push(strip_cidr(&inet6));
+                if let Some(ip_addresses) = iface.ip_addresses {
+                    for addr in ip_addresses {
+                        let is_v6 = matches!(addr.ip_address_type.as_str(), "inet6" | "ipv6")
+                            || addr.ip_address.contains(':');
+                        push_unique(is_v6, &addr.ip_address);
+                    }
                 }
                 InterfaceInfo {
                     name: iface.name,
@@ -872,6 +895,31 @@ fn encode_path_segment(s: &str) -> String {
 
 fn strip_cidr(addr: &str) -> String {
     addr.split('/').next().unwrap_or(addr).to_string()
+}
+
+pub(crate) fn is_missing_guest_config_message(raw: &str) -> bool {
+    let extracted = serde_json::from_str::<Value>(raw)
+        .ok()
+        .and_then(|v| {
+            v.get("message")
+                .and_then(|m| m.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| raw.to_string());
+    let lower = extracted.to_ascii_lowercase();
+    (lower.contains("configuration file") && lower.contains("does not exist"))
+        || (lower.contains(".conf") && lower.contains("does not exist"))
+}
+
+pub(crate) fn is_missing_guest_error(err: &PvectlError) -> bool {
+    matches!(
+        err,
+        PvectlError::Api {
+            status: 404 | 500,
+            message,
+            ..
+        } if is_missing_guest_config_message(message)
+    )
 }
 
 #[cfg(test)]

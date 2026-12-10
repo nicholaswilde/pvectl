@@ -60,7 +60,15 @@ pub async fn run(args: IpArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
 
         let ifaces = match guest.kind {
             GuestKind::Lxc => client.get_lxc_interfaces(&guest.node, guest.vmid).await?,
-            GuestKind::Qemu => client.get_qemu_interfaces(&guest.node, guest.vmid).await?,
+            GuestKind::Qemu => {
+                if !guest.status.eq_ignore_ascii_case("running") {
+                    return Err(PvectlError::Other(format!(
+                        "VM {}/{} ({}) is not running (status: {})",
+                        guest.node, guest.vmid, guest.name, guest.status
+                    )));
+                }
+                client.get_qemu_interfaces(&guest.node, guest.vmid).await?
+            }
         };
         (guest, ifaces)
     };
@@ -194,7 +202,11 @@ pub fn select_primary_ip(ifaces: &[InterfaceInfo], ipv6: bool) -> Option<String>
         let addrs = if ipv6 { &iface.ipv6 } else { &iface.ipv4 };
         for addr in addrs {
             if ipv6 {
-                if addr != "::1" && !addr.starts_with("fe80:") {
+                if addr != "::1"
+                    && !addr
+                        .get(..5)
+                        .is_some_and(|p| p.eq_ignore_ascii_case("fe80:"))
+                {
                     return Some(addr.clone());
                 }
             } else if addr != "127.0.0.1" {

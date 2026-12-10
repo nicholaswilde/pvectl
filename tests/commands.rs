@@ -8680,3 +8680,285 @@ async fn test_ip_guest_type_narrows_discovery_and_disambiguates() {
         2
     );
 }
+
+#[tokio::test]
+async fn test_issue_39_40_41_42_regressions() {
+    let env_name = "PVECTL_TEST_ISSUES_39_42_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=secret") };
+
+    let server = MockServer::start().await;
+
+    // Issue #39: LXC /interfaces with link-local inet6 and SLAAC/ULA IPv6 in ip-addresses
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 108, "name": "gitea", "status": "running" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/lxc/108/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "name": "lo",
+                    "inet": "127.0.0.1/8",
+                    "inet6": "::1/128"
+                },
+                {
+                    "name": "eth0",
+                    "inet": "192.168.1.108/24",
+                    "inet6": "fe80::be24:11ff:fedf:eea6/64",
+                    "ip-addresses": [
+                        { "ip-address": "192.168.1.108", "ip-address-type": "inet", "prefix": 24 },
+                        { "ip-address": "fe80::be24:11ff:fedf:eea6", "ip-address-type": "inet6", "prefix": 64 },
+                        { "ip-address": "fd8b:71d0:5c06:46c5:be24:11ff:fedf:eea6", "ip-address-type": "inet6", "prefix": 64 }
+                    ]
+                }
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    // Issue #40: cluster /nodes returns both pve01 and pve03
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "node": "pve01", "status": "online", "maxcpu": 4, "mem": 1024, "maxmem": 4096, "uptime": 100 },
+                { "node": "pve03", "status": "online", "maxcpu": 8, "mem": 2048, "maxmem": 8192, "uptime": 200 }
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    // Issue #41: fast-path ct status / vm status on wrong-kind and missing VMIDs
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/lxc/100/status/current"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve01/lxc/100.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/qemu/100/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "omv" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/qemu/108/status/current"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve03/qemu-server/108.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/lxc/108/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "gitea" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/lxc/99999/status/current"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve03/lxc/99999.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/qemu/99999/status/current"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve03/qemu-server/99999.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+
+    // Issue #42: stopped QEMU VM 121 on pve03
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 121, "name": "win11", "status": "stopped" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve03/qemu/121/agent/network-get-interfaces",
+        ))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "VM 121 is not running\n"
+        })))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "json"
+concurrency = 4
+timeout_secs = 5
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{uri}"
+token_env = "{env_name}"
+insecure = true
+
+[[nodes]]
+name = "pve03"
+api_url = "{uri}"
+token_env = "{env_name}"
+insecure = true
+"#,
+            uri = server.uri()
+        ),
+    )
+    .unwrap();
+
+    // #39: ip 108 --ipv6 via API path returns ULA IPv6
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ip(IpArgs {
+                target: "108".into(),
+                guest_type: None,
+                ipv6: true,
+                running: false,
+                fuzzy: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve03"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap().trim(),
+        "fd8b:71d0:5c06:46c5:be24:11ff:fedf:eea6"
+    );
+
+    // #40: -n pve01 / -n pve03 filters ls --type node; unfiltered returns both
+    for (node_flag, expected) in [
+        (Some("pve01"), vec!["pve01"]),
+        (Some("pve03"), vec!["pve03"]),
+        (None, vec!["pve01", "pve03"]),
+    ] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Ls(LsArgs {
+                    resource_type: Some(ResourceTypeFilter::Node),
+                    status: None,
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_flag,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let rows: Vec<serde_json::Value> = serde_json::from_slice(&out).unwrap();
+        let names: Vec<&str> = rows.iter().map(|r| r["node"].as_str().unwrap()).collect();
+        assert_eq!(names, expected);
+    }
+
+    // #41: ct status 100 (wrong kind), vm status 108 (wrong kind), ct status 99999 (missing)
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Status {
+                    target: "100".into(),
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve01"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)), "{err:?}");
+    assert!(err.to_string().contains("omv"), "{err}");
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Status {
+                    target: "108".into(),
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve03"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)), "{err:?}");
+    assert!(err.to_string().contains("gitea"), "{err}");
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Status {
+                    target: "99999".into(),
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve03"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { .. }), "{err:?}");
+    assert!(err.to_string().contains("pve03/99999"), "{err}");
+
+    // #42: ip --type vm 121 on stopped VM errors cleanly before guest-agent call
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ip(IpArgs {
+                target: "121".into(),
+                guest_type: Some(GuestTypeFilter::Vm),
+                ipv6: false,
+                running: false,
+                fuzzy: false,
+            }),
+            cfg_path,
+            Some(OutputFormat::Plain),
+            Some("pve03"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::Other(_)), "{err:?}");
+    assert!(err.to_string().contains("not running"), "{err}");
+}
