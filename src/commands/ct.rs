@@ -3799,6 +3799,7 @@ mod tests {
             name: "pve04".to_string(),
             api_url: "https://192.0.2.10:8006".to_string(),
             ssh_host: Some("pve04".to_string()),
+            token_id: None,
             token_env: None,
             token_cmd: None,
             keyring_user: None,

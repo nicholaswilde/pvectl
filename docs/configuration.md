@@ -41,6 +41,7 @@ template_match = "debian-13-standard"
 name = "pve04"
 api_url = "https://192.0.2.10:8006"
 ssh_host = "pve04"
+# token_id = "root@pam!pvectl"
 token_env = "PVE04_API_TOKEN"
 # token_cmd = "pass show proxmox/pve04-api-token"
 insecure = true
@@ -94,6 +95,7 @@ Set `guest_cache_ttl` (or `PVECTL_GUEST_CACHE_TTL`) to cache per-node LXC/QEMU g
 
 Each `[[nodes]]` entry resolves its Proxmox API token without storing plaintext secrets in config in priority order (`token_env` -> OS keyring -> `token_cmd`):
 
-- `token_env`: Environment variable containing `user@realm!id=secret` or `PVEAPIToken=...`.
+- `token_id`: Optional `user@realm!tokenid` identifier combined with bare UUID secrets from `token_env`, OS keyring, or `token_cmd` (full `user@realm!tokenid=secret` and `PVEAPIToken=...` values continue to work unchanged).
+- `token_env`: Environment variable containing `user@realm!id=secret`, `PVEAPIToken=...`, or a bare secret when `token_id` is set.
 - `keyring_user`: Optional OS keyring account name under service `pvectl` (defaults to the node `name`). Use `pvectl auth set <node>` to store tokens in the OS keyring and `pvectl auth status` to inspect active sources.
 - `token_cmd`: Optional local shell command whose first non-empty stdout line supplies the token (useful for `pass`, `op`, or `sops` in non-interactive cron/systemd/subshell environments where env vars and unlocked keyrings are unavailable).

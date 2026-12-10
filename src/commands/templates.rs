@@ -2475,6 +2475,7 @@ mod tests {
             name: name.to_string(),
             api_url: api_url.to_string(),
             ssh_host: None,
+            token_id: None,
             token_env: None,
             token_cmd: None,
             keyring_user: None,

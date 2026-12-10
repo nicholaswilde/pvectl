@@ -15,9 +15,10 @@ use pvectl::cli::{
     VmCommands, WakeArgs,
 };
 use pvectl::config::{
-    load_config, local_config_path, normalize_api_token, resolve_config_layers, resolve_node_token,
-    select_nodes, user_config_path, CliOverrides, ConfigFile, DefaultsConfig, LxcDefaults,
-    NodeConfig, OutputFormat, ResolvedConfig, ResolvedLxcDefaults, STARTER_CONFIG,
+    load_config, local_config_path, normalize_api_token, normalize_api_token_with_id,
+    resolve_config_layers, resolve_node_token, select_nodes, user_config_path, CliOverrides,
+    ConfigFile, DefaultsConfig, LxcDefaults, NodeConfig, OutputFormat, ResolvedConfig,
+    ResolvedLxcDefaults, STARTER_CONFIG,
 };
 use pvectl::error::PvectlError;
 use pvectl::output::{format_bytes, format_uptime, style_prefix, style_status, write_output};
@@ -91,6 +92,7 @@ fn resolved_for(uri: &str, token_env: &str, output: OutputFormat) -> ResolvedCon
             name: "pve04".to_string(),
             api_url: uri.to_string(),
             ssh_host: Some("pve04".to_string()),
+            token_id: None,
             token_env: Some(token_env.to_string()),
             token_cmd: None,
             keyring_user: None,
@@ -308,6 +310,7 @@ fn test_config_layers_validation_and_tokens() {
             name: "pve01".into(),
             api_url: "https://192.0.2.1:8006".into(),
             ssh_host: None,
+            token_id: None,
             token_env: Some("PVECTL_TOK_NONE_XYZ".into()),
             token_cmd: None,
             keyring_user: None,
@@ -378,6 +381,7 @@ fn test_config_layers_validation_and_tokens() {
         name: "pve04".into(),
         api_url: "https://192.0.2.10:8006".into(),
         ssh_host: None,
+        token_id: None,
         token_env: Some("PVECTL_TEST_RESOLVE_TOK_OK".into()),
         token_cmd: None,
         keyring_user: None,
@@ -493,6 +497,7 @@ async fn test_pve_client_and_coordinator_edges() {
         name: "pve-down".into(),
         api_url: format!("{}/bad", server.uri()),
         ssh_host: None,
+        token_id: None,
         token_env: Some("PVECTL_TEST_COORD_UNSET".into()),
         token_cmd: None,
         keyring_user: None,
@@ -2407,6 +2412,7 @@ async fn test_wait_polling_and_tasks_command() {
         name: "pve-dead".to_string(),
         api_url: format!("http://127.0.0.1:{dead_port}"),
         ssh_host: None,
+        token_id: None,
         token_env: Some("PVECTL_CMD_TEST_TASKS_TOK".to_string()),
         token_cmd: None,
         keyring_user: None,
@@ -2613,6 +2619,7 @@ async fn test_run_storage_subcommand() {
         name: "pve-dead".to_string(),
         api_url: format!("http://127.0.0.1:{dead_port}"),
         ssh_host: None,
+        token_id: None,
         token_env: Some("PVECTL_CMD_TEST_STORAGE_TOK".to_string()),
         token_cmd: None,
         keyring_user: None,
@@ -2720,9 +2727,11 @@ fn test_run_with_auth_set_rm_status() {
                     target: format!("keyring token for '{account}'"),
                 })
         }
-        fn probe(&self, account: &str) -> KeyringProbe {
+        fn probe(&self, account: &str, token_id: Option<&str>) -> KeyringProbe {
             match self.0.borrow().get(account) {
-                Some(v) if normalize_api_token(v).is_ok() => KeyringProbe::Present,
+                Some(v) if normalize_api_token_with_id(v, token_id).is_ok() => {
+                    KeyringProbe::Present
+                }
                 Some(_) => KeyringProbe::Invalid,
                 None => KeyringProbe::Missing,
             }
@@ -8961,4 +8970,67 @@ insecure = true
     .unwrap_err();
     assert!(matches!(err, PvectlError::Other(_)), "{err:?}");
     assert!(err.to_string().contains("not running"), "{err}");
+}
+
+#[tokio::test]
+async fn test_doctor_with_token_id_and_bare_uuid_sends_combined_header() {
+    let server = MockServer::start().await;
+    let uuid = "12345678-1234-1234-1234-123456789abc";
+    let expected_auth = format!("PVEAPIToken=root@pam!pvectl={uuid}");
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/version"))
+        .and(wiremock::matchers::header(
+            "authorization",
+            expected_auth.as_str(),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("version.json")))
+        .mount(&server)
+        .await;
+
+    let env_name = "PVECTL_TEST_DOCTOR_BARE_UUID_43";
+    std::env::set_var(env_name, uuid);
+
+    let cfg = ResolvedConfig {
+        output: OutputFormat::Json,
+        concurrency: 2,
+        timeout_secs: 2,
+        insecure: true,
+        logs_since: pvectl::config::DEFAULT_LOGS_SINCE.to_string(),
+        ssh_control_master: pvectl::config::DEFAULT_SSH_CONTROL_MASTER,
+        ssh_control_persist: pvectl::config::DEFAULT_SSH_CONTROL_PERSIST_SECS,
+        guest_cache_ttl: pvectl::config::DEFAULT_GUEST_CACHE_TTL_SECS,
+        default_node: None,
+        lxc_defaults: ResolvedLxcDefaults::default(),
+        nodes: vec![NodeConfig {
+            name: "pve04".to_string(),
+            api_url: server.uri(),
+            ssh_host: Some("127.0.0.1".to_string()),
+            token_id: Some("root@pam!pvectl".to_string()),
+            token_env: Some(env_name.to_string()),
+            token_cmd: None,
+            keyring_user: None,
+            mac: None,
+            broadcast: None,
+            wol_relay: None,
+            insecure: Some(true),
+        }],
+        aliases: Default::default(),
+        loaded_paths: vec![],
+    };
+
+    let mut out = Vec::new();
+    let _ = pvectl::commands::doctor::run(&cfg, &mut out).await;
+    std::env::remove_var(env_name);
+
+    let checks: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let arr = checks.as_array().unwrap();
+    let token_check = arr
+        .iter()
+        .find(|c| c["component"] == "pve04:token")
+        .unwrap();
+    assert_eq!(token_check["status"], "ok");
+    let api_check = arr.iter().find(|c| c["component"] == "pve04:api").unwrap();
+    assert_eq!(api_check["status"], "ok");
+    assert!(api_check["detail"].as_str().unwrap().contains("Proxmox VE"));
 }

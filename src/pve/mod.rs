@@ -1137,6 +1137,7 @@ mod tests {
                 name: node_name.to_string(),
                 api_url: api_url.to_string(),
                 ssh_host: Some(node_name.to_string()),
+                token_id: None,
                 token_env: Some("PVECTL_PVE_MOD_TEST_TOK".to_string()),
                 token_cmd: None,
                 keyring_user: None,

@@ -120,6 +120,7 @@ pub struct NodeConfig {
     pub name: String,
     pub api_url: String,
     pub ssh_host: Option<String>,
+    pub token_id: Option<String>,
     pub token_env: Option<String>,
     pub token_cmd: Option<String>,
     pub keyring_user: Option<String>,
@@ -596,8 +597,45 @@ pub fn select_nodes<'a>(
 /// OS keyring service name used for storing and reading Proxmox API tokens.
 pub const KEYRING_SERVICE: &str = "pvectl";
 
+/// Validate a Proxmox API token identifier of the form `user@realm!tokenid`.
+pub fn validate_token_id(raw: &str) -> Result<&str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.contains(['\n', '\r', '='])
+        || trimmed.chars().any(char::is_whitespace)
+    {
+        return Err(PvectlError::InvalidInput(
+            "token_id must have form 'user@realm!tokenid'".to_string(),
+        ));
+    }
+    let Some((user_realm, tok_name)) = trimmed.split_once('!') else {
+        return Err(PvectlError::InvalidInput(
+            "token_id must have form 'user@realm!tokenid'".to_string(),
+        ));
+    };
+    let Some((user, realm)) = user_realm.split_once('@') else {
+        return Err(PvectlError::InvalidInput(
+            "token_id must have form 'user@realm!tokenid'".to_string(),
+        ));
+    };
+    if user.is_empty()
+        || realm.is_empty()
+        || tok_name.is_empty()
+        || realm.contains('@')
+        || tok_name.contains('!')
+    {
+        return Err(PvectlError::InvalidInput(
+            "token_id must have form 'user@realm!tokenid'".to_string(),
+        ));
+    }
+    Ok(trimmed)
+}
+
 /// Normalize a Proxmox API token to `PVEAPIToken=<user@realm!tokenid=secret>`.
-pub fn normalize_api_token(raw: &str) -> Result<String> {
+///
+/// If `raw` is a bare secret (without `PVEAPIToken=`, `!`, or `=`) and `token_id`
+/// is provided, combines them into `PVEAPIToken=<token_id>=<secret>`.
+pub fn normalize_api_token_with_id(raw: &str, token_id: Option<&str>) -> Result<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(PvectlError::InvalidInput("API token is empty".to_string()));
@@ -613,15 +651,30 @@ pub fn normalize_api_token(raw: &str) -> Result<String> {
                 "PVEAPIToken must have form 'user@realm!tokenid=secret'".to_string(),
             ));
         }
-        Ok(trimmed.to_string())
-    } else {
-        if !trimmed.contains('!') || !trimmed.contains('=') {
+        return Ok(trimmed.to_string());
+    }
+    if trimmed.contains('!') && trimmed.contains('=') {
+        return Ok(format!("PVEAPIToken={trimmed}"));
+    }
+    if let Some(id) = token_id {
+        let id = validate_token_id(id)?;
+        if trimmed.contains(['!', '=']) || trimmed.chars().any(char::is_whitespace) {
             return Err(PvectlError::InvalidInput(
-                "API token must have form 'user@realm!tokenid=secret'".to_string(),
+                "API token secret must not contain '!', '=', or whitespace when combined with token_id"
+                    .to_string(),
             ));
         }
-        Ok(format!("PVEAPIToken={trimmed}"))
+        return Ok(format!("PVEAPIToken={id}={trimmed}"));
     }
+    Err(PvectlError::InvalidInput(
+        "API token must have form 'user@realm!tokenid=secret' (or configure 'token_id' on the node for bare secrets)"
+            .to_string(),
+    ))
+}
+
+/// Normalize a Proxmox API token to `PVEAPIToken=<user@realm!tokenid=secret>`.
+pub fn normalize_api_token(raw: &str) -> Result<String> {
+    normalize_api_token_with_id(raw, None)
 }
 
 /// Source that resolved a node's Proxmox API token.
@@ -682,11 +735,12 @@ pub fn run_secret_cmd(cmd: &str, label: &str) -> Result<String> {
 
 /// Resolve a node's API token and report its origin (`token_env` -> OS keyring -> `token_cmd`).
 pub fn resolve_node_token_with_origin(node: &NodeConfig) -> Result<(String, TokenOrigin)> {
+    let token_id = node.token_id.as_deref();
     if let Some(env_name) = &node.token_env {
         if let Ok(val) = std::env::var(env_name) {
             if !val.trim().is_empty() {
                 return Ok((
-                    normalize_api_token(&val)?,
+                    normalize_api_token_with_id(&val, token_id)?,
                     TokenOrigin::Env(env_name.clone()),
                 ));
             }
@@ -698,7 +752,7 @@ pub fn resolve_node_token_with_origin(node: &NodeConfig) -> Result<(String, Toke
         if let Ok(secret) = entry.get_password() {
             if !secret.trim().is_empty() {
                 return Ok((
-                    normalize_api_token(&secret)?,
+                    normalize_api_token_with_id(&secret, token_id)?,
                     TokenOrigin::Keyring(account.to_string()),
                 ));
             }
@@ -707,7 +761,12 @@ pub fn resolve_node_token_with_origin(node: &NodeConfig) -> Result<(String, Toke
 
     if let Some(cmd) = &node.token_cmd {
         match run_secret_cmd(cmd, "token_cmd") {
-            Ok(raw) => return Ok((normalize_api_token(&raw)?, TokenOrigin::Cmd)),
+            Ok(raw) => {
+                return Ok((
+                    normalize_api_token_with_id(&raw, token_id)?,
+                    TokenOrigin::Cmd,
+                ));
+            }
             Err(e) => {
                 return Err(PvectlError::MissingToken {
                     node: node.name.clone(),
@@ -746,6 +805,7 @@ mod tests {
             name: name.to_string(),
             api_url: url.to_string(),
             ssh_host: Some(name.to_string()),
+            token_id: None,
             token_env: Some(format!("{}_API_TOKEN", name.to_uppercase())),
             token_cmd: None,
             keyring_user: None,
@@ -1289,5 +1349,149 @@ token_cmd = "pass show proxmox/pve04-api-token"
             vec!["other_node".to_string()]
         );
         assert!(aliases_for_guest(&aliases, "pve04", 999, "unknown").is_empty());
+    }
+
+    #[test]
+    fn test_validate_token_id() {
+        assert_eq!(
+            validate_token_id("root@pam!pvectl").unwrap(),
+            "root@pam!pvectl"
+        );
+        assert_eq!(
+            validate_token_id("  admin@pve!auto-1  ").unwrap(),
+            "admin@pve!auto-1"
+        );
+        assert_eq!(
+            validate_token_id("ci_user@ad.example.com!tok.1").unwrap(),
+            "ci_user@ad.example.com!tok.1"
+        );
+
+        for bad in [
+            "",
+            "   ",
+            "root@pam",
+            "pam!pvectl",
+            "@pam!pvectl",
+            "root@!pvectl",
+            "root@pam!",
+            "root@pam!id=secret",
+            "root @pam!id",
+            "root@pam!id\nbad",
+            "a@b@c!tok",
+            "a@b!tok!extra",
+        ] {
+            let err = validate_token_id(bad).unwrap_err();
+            assert!(
+                matches!(err, PvectlError::InvalidInput(_)),
+                "expected InvalidInput for {bad:?}, got {err:?}"
+            );
+            assert!(
+                err.to_string().contains("token_id must have form"),
+                "unexpected error for {bad:?}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_normalize_api_token_with_id() {
+        let uuid = "12345678-1234-1234-1234-123456789abc";
+        assert_eq!(
+            normalize_api_token_with_id(&format!("  {uuid} \n"), Some("root@pam!pvectl")).unwrap(),
+            format!("PVEAPIToken=root@pam!pvectl={uuid}")
+        );
+        assert_eq!(
+            normalize_api_token_with_id("admin@pve!other=full-sec", Some("root@pam!pvectl"))
+                .unwrap(),
+            "PVEAPIToken=admin@pve!other=full-sec"
+        );
+        assert_eq!(
+            normalize_api_token_with_id(
+                "PVEAPIToken=admin@pve!other=full-sec",
+                Some("root@pam!pvectl")
+            )
+            .unwrap(),
+            "PVEAPIToken=admin@pve!other=full-sec"
+        );
+
+        assert!(normalize_api_token_with_id("PVEAPIToken=bad", Some("root@pam!pvectl")).is_err());
+
+        let err_none = normalize_api_token_with_id(uuid, None).unwrap_err();
+        assert!(err_none.to_string().contains("user@realm!tokenid=secret"));
+
+        let err_bad_id = normalize_api_token_with_id(uuid, Some("bad-id")).unwrap_err();
+        assert!(err_bad_id.to_string().contains("token_id"));
+
+        for bad_secret in ["sec!ret", "sec=ret", "sec ret"] {
+            assert!(
+                normalize_api_token_with_id(bad_secret, Some("root@pam!pvectl")).is_err(),
+                "expected error for partial secret {bad_secret:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_resolve_node_token_with_token_id() {
+        let uuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+        // 1. Bare UUID in token_env + token_id
+        let env_bare = "PVECTL_TEST_BARE_UUID_ENV";
+        std::env::set_var(env_bare, uuid);
+        let mut node = sample_node("pve04-bare-env", "https://192.0.2.10:8006");
+        node.token_id = Some("root@pam!pvectl".to_string());
+        node.token_env = Some(env_bare.to_string());
+        let (tok, origin) = resolve_node_token_with_origin(&node).unwrap();
+        assert_eq!(tok, format!("PVEAPIToken=root@pam!pvectl={uuid}"));
+        assert_eq!(origin, TokenOrigin::Env(env_bare.to_string()));
+        std::env::remove_var(env_bare);
+
+        // 2. Full token in token_env still wins unchanged when token_id is set
+        let env_full = "PVECTL_TEST_FULL_WITH_TOKEN_ID_ENV";
+        std::env::set_var(env_full, "admin@pve!custom=override-secret");
+        node.token_env = Some(env_full.to_string());
+        let (tok, _) = resolve_node_token_with_origin(&node).unwrap();
+        assert_eq!(tok, "PVEAPIToken=admin@pve!custom=override-secret");
+        std::env::remove_var(env_full);
+
+        // 3. Bare UUID in token_env + invalid token_id returns InvalidInput
+        let env_bad_id = "PVECTL_TEST_BAD_TOKEN_ID_ENV";
+        std::env::set_var(env_bad_id, uuid);
+        let mut bad_id_node = sample_node("pve04-bad-id", "https://192.0.2.10:8006");
+        bad_id_node.token_id = Some("not-a-valid-id".to_string());
+        bad_id_node.token_env = Some(env_bad_id.to_string());
+        let err = resolve_node_token_with_origin(&bad_id_node).unwrap_err();
+        assert!(matches!(err, PvectlError::InvalidInput(_)), "{err:?}");
+        std::env::remove_var(env_bad_id);
+
+        // 4. Bare UUID from token_cmd + token_id
+        #[cfg(unix)]
+        let cmd_bare = format!("printf '{uuid}\\n'");
+        #[cfg(windows)]
+        let cmd_bare = format!("echo {uuid}");
+        let mut cmd_node = sample_node("pve04-bare-cmd", "https://192.0.2.10:8006");
+        cmd_node.token_id = Some("root@pam!cmdtok".to_string());
+        cmd_node.token_env = Some("PVECTL_TEST_UNSET_FOR_BARE_CMD_999".to_string());
+        cmd_node.token_cmd = Some(cmd_bare);
+        let (tok, origin) = resolve_node_token_with_origin(&cmd_node).unwrap();
+        assert_eq!(tok, format!("PVEAPIToken=root@pam!cmdtok={uuid}"));
+        assert_eq!(origin, TokenOrigin::Cmd);
+
+        // 5. TOML parsing with and without token_id
+        let cfg: ConfigFile = toml::from_str(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "https://192.0.2.1:8006"
+token_id = "root@pam!pvectl"
+token_env = "PVE01_API_TOKEN"
+
+[[nodes]]
+name = "pve02"
+api_url = "https://192.0.2.2:8006"
+token_env = "PVE02_API_TOKEN"
+"#,
+        )
+        .unwrap();
+        assert_eq!(cfg.nodes[0].token_id.as_deref(), Some("root@pam!pvectl"));
+        assert_eq!(cfg.nodes[1].token_id, None);
     }
 }

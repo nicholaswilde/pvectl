@@ -28,6 +28,7 @@ template_match = "debian-13-standard"
 name = "pve04"
 api_url = "https://192.0.2.10:8006"
 ssh_host = "pve04"
+# token_id = "root@pam!pvectl"
 token_env = "PVE04_API_TOKEN"
 # token_cmd = "pass show proxmox/pve04-api-token"
 insecure = true

@@ -4,8 +4,9 @@
 
 `pvectl` never requires plaintext secrets inside `.pvectl.toml` or `~/.config/pvectl/config.toml`. API tokens are resolved in the following order per node:
 
-1. **Environment Variable (`token_env`):** Reads the named variable (e.g., `PVE04_API_TOKEN="root@pam!pvectl=<secret>"`). Both raw `user@realm!id=secret` and `PVEAPIToken=...` forms are accepted.
+1. **Environment Variable (`token_env`):** Reads the named variable (e.g., `PVE04_API_TOKEN="root@pam!pvectl=<secret>"`). Both raw `user@realm!id=secret` and `PVEAPIToken=...` forms are accepted, or a bare UUID secret when `token_id = "user@realm!tokenid"` is configured on `[[nodes]]`.
 2. **OS Keyring:** Falls back to the system keyring under service `pvectl` and account `node.keyring_user` (or `node.name`).
+3. **Command (`token_cmd`):** Optional local shell command whose first non-empty stdout line supplies the token (or bare UUID secret when `token_id` is set).
 
 ### :key: Managing OS Keyring Tokens (`pvectl auth`)
 

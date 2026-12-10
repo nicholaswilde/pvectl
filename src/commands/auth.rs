@@ -4,7 +4,8 @@ use serde::Serialize;
 
 use crate::cli::{AuthArgs, AuthCommands};
 use crate::config::{
-    normalize_api_token, select_nodes, NodeConfig, OutputFormat, ResolvedConfig, KEYRING_SERVICE,
+    normalize_api_token_with_id, select_nodes, NodeConfig, OutputFormat, ResolvedConfig,
+    KEYRING_SERVICE,
 };
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
@@ -22,7 +23,7 @@ pub enum KeyringProbe {
 pub trait KeyringStore {
     fn set(&self, account: &str, token: &str) -> Result<()>;
     fn delete(&self, account: &str) -> Result<()>;
-    fn probe(&self, account: &str) -> KeyringProbe;
+    fn probe(&self, account: &str, token_id: Option<&str>) -> KeyringProbe;
 }
 
 /// Default OS keyring backend backed by `keyring::Entry` under service `pvectl`.
@@ -55,7 +56,7 @@ impl KeyringStore for OsKeyringStore {
         }
     }
 
-    fn probe(&self, account: &str) -> KeyringProbe {
+    fn probe(&self, account: &str, token_id: Option<&str>) -> KeyringProbe {
         let entry = match keyring::Entry::new(KEYRING_SERVICE, account) {
             Ok(e) => e,
             Err(e) => return KeyringProbe::Unavailable(e.to_string()),
@@ -64,7 +65,7 @@ impl KeyringStore for OsKeyringStore {
             Ok(secret) => {
                 if secret.trim().is_empty() {
                     KeyringProbe::Missing
-                } else if normalize_api_token(&secret).is_ok() {
+                } else if normalize_api_token_with_id(&secret, token_id).is_ok() {
                     KeyringProbe::Present
                 } else {
                     KeyringProbe::Invalid
@@ -149,12 +150,13 @@ where
         } => {
             let node = validate_node_name(&node)?;
             let account = resolve_account(cfg, node);
+            let token_id = resolve_token_id(cfg, node);
             let raw = if use_stdin {
                 read_token_from_reader(stdin)?
             } else {
                 prompt_fn(node)?
             };
-            let normalized = normalize_api_token(&raw)?;
+            let normalized = normalize_api_token_with_id(&raw, token_id)?;
             store.set(account, &normalized)?;
             let res = AuthActionResult {
                 node: node.to_string(),
@@ -213,11 +215,12 @@ pub fn inspect_node_auth(
     env_get: impl Fn(&str) -> Option<String>,
 ) -> AuthNodeStatus {
     let account = node.keyring_account().to_string();
+    let token_id = node.token_id.as_deref();
 
     if let Some(env_name) = &node.token_env {
         if let Some(val) = env_get(env_name) {
             if !val.trim().is_empty() {
-                return if normalize_api_token(&val).is_ok() {
+                return if normalize_api_token_with_id(&val, token_id).is_ok() {
                     AuthNodeStatus {
                         node: node.name.clone(),
                         source: TokenSource::Env,
@@ -236,7 +239,7 @@ pub fn inspect_node_auth(
         }
     }
 
-    match store.probe(&account) {
+    match store.probe(&account, token_id) {
         KeyringProbe::Present => AuthNodeStatus {
             node: node.name.clone(),
             source: TokenSource::Keyring,
@@ -280,12 +283,14 @@ pub fn inspect_node_auth(
 
 fn inspect_token_cmd(node: &NodeConfig, account: String, cmd: &str) -> AuthNodeStatus {
     match crate::config::run_secret_cmd(cmd, "token_cmd") {
-        Ok(raw) if normalize_api_token(&raw).is_ok() => AuthNodeStatus {
-            node: node.name.clone(),
-            source: TokenSource::Cmd,
-            account,
-            detail: "token_cmd".to_string(),
-        },
+        Ok(raw) if normalize_api_token_with_id(&raw, node.token_id.as_deref()).is_ok() => {
+            AuthNodeStatus {
+                node: node.name.clone(),
+                source: TokenSource::Cmd,
+                account,
+                detail: "token_cmd".to_string(),
+            }
+        }
         Ok(_) => AuthNodeStatus {
             node: node.name.clone(),
             source: TokenSource::Invalid,
@@ -319,10 +324,17 @@ fn resolve_account<'a>(cfg: &'a ResolvedConfig, node: &'a str) -> &'a str {
         .unwrap_or(node)
 }
 
+fn resolve_token_id<'a>(cfg: &'a ResolvedConfig, node: &str) -> Option<&'a str> {
+    cfg.nodes
+        .iter()
+        .find(|n| n.name == node)
+        .and_then(|n| n.token_id.as_deref())
+}
+
 fn read_token_from_reader(reader: &mut dyn BufRead) -> Result<String> {
     let mut raw = String::new();
     reader.read_to_string(&mut raw)?;
-    normalize_api_token(&raw)
+    Ok(raw)
 }
 
 fn prompt_hidden_token(node: &str) -> Result<String> {
@@ -409,14 +421,14 @@ mod tests {
             }
         }
 
-        fn probe(&self, account: &str) -> KeyringProbe {
+        fn probe(&self, account: &str, token_id: Option<&str>) -> KeyringProbe {
             self.probe_calls.set(self.probe_calls.get() + 1);
             if let Some(reason) = &self.unavailable {
                 return KeyringProbe::Unavailable(reason.clone());
             }
             match self.entries.borrow().get(account) {
                 Some(s) if !s.trim().is_empty() => {
-                    if normalize_api_token(s).is_ok() {
+                    if normalize_api_token_with_id(s, token_id).is_ok() {
                         KeyringProbe::Present
                     } else {
                         KeyringProbe::Invalid
@@ -432,6 +444,7 @@ mod tests {
             name: name.to_string(),
             api_url: "https://192.0.2.10:8006".to_string(),
             ssh_host: None,
+            token_id: None,
             token_env: token_env.map(str::to_string),
             token_cmd: None,
             keyring_user: keyring_user.map(str::to_string),
@@ -857,5 +870,98 @@ mod tests {
         let st_fail = inspect_node_auth(&fail_node, &unavail_store, |_| None);
         assert_eq!(st_fail.source, TokenSource::Missing);
         assert!(st_fail.detail.contains("exit code 4"));
+    }
+
+    #[test]
+    fn test_auth_with_node_token_id_and_bare_secret() {
+        let uuid = "12345678-1234-1234-1234-123456789abc";
+        let store = MockKeyring::new();
+        let mut n = node("pve04", Some("PVE04_BARE_TOK"), None);
+        n.token_id = Some("root@pam!pvectl".to_string());
+        let cfg = sample_cfg(vec![n.clone()], OutputFormat::Json);
+
+        // 1. auth set --stdin with bare UUID stores combined PVEAPIToken=...
+        let mut out = Vec::new();
+        run_with(
+            AuthArgs {
+                command: AuthCommands::Set {
+                    node: "pve04".to_string(),
+                    stdin: true,
+                },
+            },
+            &cfg,
+            &store,
+            &mut Cursor::new(format!("{uuid}\n").as_bytes()),
+            |_| panic!("prompt should not be called"),
+            |_| None,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(
+            store.entries.borrow().get("pve04").unwrap(),
+            &format!("PVEAPIToken=root@pam!pvectl={uuid}")
+        );
+
+        // 2. auth set via interactive prompt with bare UUID stores combined PVEAPIToken=...
+        let mut n_prompt = node("pve05", None, None);
+        n_prompt.token_id = Some("admin@pve!cli".to_string());
+        let cfg_prompt = sample_cfg(vec![n_prompt], OutputFormat::Json);
+        let mut out = Vec::new();
+        run_with(
+            AuthArgs {
+                command: AuthCommands::Set {
+                    node: "pve05".to_string(),
+                    stdin: false,
+                },
+            },
+            &cfg_prompt,
+            &store,
+            &mut Cursor::new(b""),
+            |_| Ok(uuid.to_string()),
+            |_| None,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(
+            store.entries.borrow().get("pve05").unwrap(),
+            &format!("PVEAPIToken=admin@pve!cli={uuid}")
+        );
+
+        // 3. inspect_node_auth accepts bare UUID in env when token_id is set
+        let miss_store = MockKeyring::new();
+        let st_env = inspect_node_auth(&n, &miss_store, |var| {
+            (var == "PVE04_BARE_TOK").then(|| uuid.to_string())
+        });
+        assert_eq!(st_env.source, TokenSource::Env);
+
+        // 4. inspect_node_auth accepts bare UUID stored raw in keyring when token_id is set
+        let kr_store = MockKeyring::new();
+        kr_store
+            .entries
+            .borrow_mut()
+            .insert("pve04".to_string(), uuid.to_string());
+        let st_kr = inspect_node_auth(&n, &kr_store, |_| None);
+        assert_eq!(st_kr.source, TokenSource::Keyring);
+
+        // 5. inspect_node_auth accepts bare UUID from token_cmd when token_id is set
+        #[cfg(unix)]
+        let cmd_bare = format!("printf '{uuid}\\n'");
+        #[cfg(windows)]
+        let cmd_bare = format!("echo {uuid}");
+        let mut n_cmd = node("pve04", None, None);
+        n_cmd.token_id = Some("root@pam!pvectl".to_string());
+        n_cmd.token_cmd = Some(cmd_bare);
+        let st_cmd = inspect_node_auth(&n_cmd, &miss_store, |_| None);
+        assert_eq!(st_cmd.source, TokenSource::Cmd);
+
+        // 6. inspect_node_auth reports Invalid when token_id is missing or malformed for bare UUID
+        let n_no_id = node("pve04", Some("PVE04_BARE_TOK"), None);
+        let st_no_id = inspect_node_auth(&n_no_id, &miss_store, |_| Some(uuid.to_string()));
+        assert_eq!(st_no_id.source, TokenSource::Invalid);
+
+        let mut n_bad_id = node("pve04", Some("PVE04_BARE_TOK"), None);
+        n_bad_id.token_id = Some("invalid-id".to_string());
+        let st_bad_id = inspect_node_auth(&n_bad_id, &miss_store, |_| Some(uuid.to_string()));
+        assert_eq!(st_bad_id.source, TokenSource::Invalid);
     }
 }
