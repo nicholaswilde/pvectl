@@ -208,7 +208,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand backup 'Create a vzdump backup archive for an LXC container'
             cand restore 'Restore an LXC container from a vzdump backup archive'
             cand convert 'Convert an LXC container between privileged and unprivileged modes'
-            cand wait 'Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes'
+            cand wait 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -457,6 +457,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;ct;wait'= {
+            cand --status 'Target guest status to wait for'
+            cand --port 'Wait until TCP port(s) on the guest are accepting connections (repeatable)'
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
             cand -n 'Filter or target a specific Proxmox node'
@@ -508,7 +510,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand backup 'Create a vzdump backup archive for an LXC container'
             cand restore 'Restore an LXC container from a vzdump backup archive'
             cand convert 'Convert an LXC container between privileged and unprivileged modes'
-            cand wait 'Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes'
+            cand wait 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -566,7 +568,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand config 'Inspect QEMU VM configuration'
             cand set 'Update QEMU VM configuration keys (key=value...)'
             cand clone 'Clone a QEMU VM or template'
-            cand wait 'Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes'
+            cand wait 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
             cand rm 'Destroy (remove) a QEMU VM (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -702,6 +704,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;vm;wait'= {
+            cand --status 'Target guest status to wait for'
+            cand --port 'Wait until TCP port(s) on the guest are accepting connections (repeatable)'
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
             cand -n 'Filter or target a specific Proxmox node'
@@ -748,7 +752,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand config 'Inspect QEMU VM configuration'
             cand set 'Update QEMU VM configuration keys (key=value...)'
             cand clone 'Clone a QEMU VM or template'
-            cand wait 'Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes'
+            cand wait 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
             cand rm 'Destroy (remove) a QEMU VM (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -1418,7 +1422,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand backup 'Create a vzdump backup archive for an LXC container'
             cand restore 'Restore an LXC container from a vzdump backup archive'
             cand convert 'Convert an LXC container between privileged and unprivileged modes'
-            cand wait 'Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes'
+            cand wait 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
         }
         &'pvectl;help;ct;create'= {
@@ -1460,7 +1464,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand config 'Inspect QEMU VM configuration'
             cand set 'Update QEMU VM configuration keys (key=value...)'
             cand clone 'Clone a QEMU VM or template'
-            cand wait 'Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes'
+            cand wait 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
             cand rm 'Destroy (remove) a QEMU VM (requires --force/--yes)'
         }
         &'pvectl;help;vm;start'= {

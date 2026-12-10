@@ -218,7 +218,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('backup', 'backup', [CompletionResultType]::ParameterValue, 'Create a vzdump backup archive for an LXC container')
             [CompletionResult]::new('restore', 'restore', [CompletionResultType]::ParameterValue, 'Restore an LXC container from a vzdump backup archive')
             [CompletionResult]::new('convert', 'convert', [CompletionResultType]::ParameterValue, 'Convert an LXC container between privileged and unprivileged modes')
-            [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes')
+            [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) an LXC container (requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -481,6 +481,8 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;ct;wait' {
+            [CompletionResult]::new('--status', '--status', [CompletionResultType]::ParameterName, 'Target guest status to wait for')
+            [CompletionResult]::new('--port', '--port', [CompletionResultType]::ParameterName, 'Wait until TCP port(s) on the guest are accepting connections (repeatable)')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
@@ -534,7 +536,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('backup', 'backup', [CompletionResultType]::ParameterValue, 'Create a vzdump backup archive for an LXC container')
             [CompletionResult]::new('restore', 'restore', [CompletionResultType]::ParameterValue, 'Restore an LXC container from a vzdump backup archive')
             [CompletionResult]::new('convert', 'convert', [CompletionResultType]::ParameterValue, 'Convert an LXC container between privileged and unprivileged modes')
-            [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes')
+            [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) an LXC container (requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -609,7 +611,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Inspect QEMU VM configuration')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update QEMU VM configuration keys (key=value...)')
             [CompletionResult]::new('clone', 'clone', [CompletionResultType]::ParameterValue, 'Clone a QEMU VM or template')
-            [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes')
+            [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) a QEMU VM (requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -754,6 +756,8 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;vm;wait' {
+            [CompletionResult]::new('--status', '--status', [CompletionResultType]::ParameterName, 'Target guest status to wait for')
+            [CompletionResult]::new('--port', '--port', [CompletionResultType]::ParameterName, 'Wait until TCP port(s) on the guest are accepting connections (repeatable)')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
@@ -802,7 +806,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Inspect QEMU VM configuration')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update QEMU VM configuration keys (key=value...)')
             [CompletionResult]::new('clone', 'clone', [CompletionResultType]::ParameterValue, 'Clone a QEMU VM or template')
-            [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes')
+            [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) a QEMU VM (requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -1547,7 +1551,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('backup', 'backup', [CompletionResultType]::ParameterValue, 'Create a vzdump backup archive for an LXC container')
             [CompletionResult]::new('restore', 'restore', [CompletionResultType]::ParameterValue, 'Restore an LXC container from a vzdump backup archive')
             [CompletionResult]::new('convert', 'convert', [CompletionResultType]::ParameterValue, 'Convert an LXC container between privileged and unprivileged modes')
-            [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes')
+            [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) an LXC container (requires --force/--yes)')
             break
         }
@@ -1605,7 +1609,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Inspect QEMU VM configuration')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update QEMU VM configuration keys (key=value...)')
             [CompletionResult]::new('clone', 'clone', [CompletionResultType]::ParameterValue, 'Clone a QEMU VM or template')
-            [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes')
+            [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) a QEMU VM (requires --force/--yes)')
             break
         }

@@ -494,6 +494,8 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (wait)
 _arguments "${_arguments_options[@]}" : \
+'--status=[Target guest status to wait for]:STATUS:(running stopped)' \
+'*--port=[Wait until TCP port(s) on the guest are accepting connections (repeatable)]:PORT:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -803,6 +805,8 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (wait)
 _arguments "${_arguments_options[@]}" : \
+'--status=[Target guest status to wait for]:STATUS:(running stopped)' \
+'*--port=[Wait until TCP port(s) on the guest are accepting connections (repeatable)]:PORT:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -2207,7 +2211,7 @@ _pvectl__subcmd__ct_commands() {
 'backup:Create a vzdump backup archive for an LXC container' \
 'restore:Restore an LXC container from a vzdump backup archive' \
 'convert:Convert an LXC container between privileged and unprivileged modes' \
-'wait:Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes' \
+'wait:Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections' \
 'rm:Destroy (remove) an LXC container (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2259,7 +2263,7 @@ _pvectl__subcmd__ct__subcmd__help_commands() {
 'backup:Create a vzdump backup archive for an LXC container' \
 'restore:Restore an LXC container from a vzdump backup archive' \
 'convert:Convert an LXC container between privileged and unprivileged modes' \
-'wait:Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes' \
+'wait:Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections' \
 'rm:Destroy (remove) an LXC container (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -2486,7 +2490,7 @@ _pvectl__subcmd__help__subcmd__ct_commands() {
 'backup:Create a vzdump backup archive for an LXC container' \
 'restore:Restore an LXC container from a vzdump backup archive' \
 'convert:Convert an LXC container between privileged and unprivileged modes' \
-'wait:Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes' \
+'wait:Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections' \
 'rm:Destroy (remove) an LXC container (requires --force/--yes)' \
     )
     _describe -t commands 'pvectl help ct commands' commands "$@"
@@ -2737,7 +2741,7 @@ _pvectl__subcmd__help__subcmd__vm_commands() {
 'config:Inspect QEMU VM configuration' \
 'set:Update QEMU VM configuration keys (key=value...)' \
 'clone:Clone a QEMU VM or template' \
-'wait:Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes' \
+'wait:Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections' \
 'rm:Destroy (remove) a QEMU VM (requires --force/--yes)' \
     )
     _describe -t commands 'pvectl help vm commands' commands "$@"
@@ -3064,7 +3068,7 @@ _pvectl__subcmd__vm_commands() {
 'config:Inspect QEMU VM configuration' \
 'set:Update QEMU VM configuration keys (key=value...)' \
 'clone:Clone a QEMU VM or template' \
-'wait:Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes' \
+'wait:Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections' \
 'rm:Destroy (remove) a QEMU VM (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -3091,7 +3095,7 @@ _pvectl__subcmd__vm__subcmd__help_commands() {
 'config:Inspect QEMU VM configuration' \
 'set:Update QEMU VM configuration keys (key=value...)' \
 'clone:Clone a QEMU VM or template' \
-'wait:Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes' \
+'wait:Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections' \
 'rm:Destroy (remove) a QEMU VM (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )

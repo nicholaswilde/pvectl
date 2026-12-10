@@ -103,9 +103,9 @@ pub async fn send_via_ssh_relay(
 
 /// Probe TCP port readiness with a short connection timeout.
 pub async fn check_tcp_port(host: &str, port: u16, timeout: Duration) -> bool {
-    let addr = format!("{host}:{port}");
+    let clean_host = host.trim_matches(|c| c == '[' || c == ']');
     matches!(
-        tokio::time::timeout(timeout, TcpStream::connect(&addr)).await,
+        tokio::time::timeout(timeout, TcpStream::connect((clean_host, port))).await,
         Ok(Ok(_))
     )
 }
@@ -155,6 +155,22 @@ mod tests {
         for i in 0..16 {
             let start = 6 + i * 6;
             assert_eq!(&packet[start..start + 6], &mac);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_check_tcp_port_open_closed_and_ipv6() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let open_port = listener.local_addr().unwrap().port();
+        assert!(check_tcp_port("127.0.0.1", open_port, Duration::from_millis(500)).await);
+
+        drop(listener);
+        assert!(!check_tcp_port("127.0.0.1", open_port, Duration::from_millis(200)).await);
+
+        if let Ok(v6_listener) = tokio::net::TcpListener::bind("[::1]:0").await {
+            let v6_port = v6_listener.local_addr().unwrap().port();
+            assert!(check_tcp_port("::1", v6_port, Duration::from_millis(500)).await);
+            assert!(check_tcp_port("[::1]", v6_port, Duration::from_millis(500)).await);
         }
     }
 }

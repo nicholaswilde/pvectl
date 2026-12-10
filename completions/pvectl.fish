@@ -171,7 +171,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_su
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status config set clone export backup restore convert wait rm help" -f -a "backup" -d 'Create a vzdump backup archive for an LXC container'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status config set clone export backup restore convert wait rm help" -f -a "restore" -d 'Restore an LXC container from a vzdump backup archive'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status config set clone export backup restore convert wait rm help" -f -a "convert" -d 'Convert an LXC container between privileged and unprivileged modes'
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status config set clone export backup restore convert wait rm help" -f -a "wait" -d 'Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status config set clone export backup restore convert wait rm help" -f -a "wait" -d 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status config set clone export backup restore convert wait rm help" -f -a "rm" -d 'Destroy (remove) an LXC container (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status config set clone export backup restore convert wait rm help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from create" -l vmid -d 'Explicit container VMID (auto-allocated via cluster/nextid if omitted)' -r
@@ -346,6 +346,9 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcom
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from convert" -l dry-run -d 'Preview conversion plan without mutating the container'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from convert" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from convert" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from wait" -l status -d 'Target guest status to wait for' -r -f -a "running\t''
+stopped\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from wait" -l port -d 'Wait until TCP port(s) on the guest are accepting connections (repeatable)' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from wait" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from wait" -s n -l node -d 'Filter or target a specific Proxmox node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from wait" -s o -l output -d 'Output format' -r -f -a "table\t''
@@ -382,7 +385,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcom
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "backup" -d 'Create a vzdump backup archive for an LXC container'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "restore" -d 'Restore an LXC container from a vzdump backup archive'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "convert" -d 'Convert an LXC container between privileged and unprivileged modes'
-complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "wait" -d 'Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes'
+complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "wait" -d 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "rm" -d 'Destroy (remove) an LXC container (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status config set clone wait rm help" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -402,7 +405,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_su
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status config set clone wait rm help" -f -a "config" -d 'Inspect QEMU VM configuration'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status config set clone wait rm help" -f -a "set" -d 'Update QEMU VM configuration keys (key=value...)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status config set clone wait rm help" -f -a "clone" -d 'Clone a QEMU VM or template'
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status config set clone wait rm help" -f -a "wait" -d 'Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status config set clone wait rm help" -f -a "wait" -d 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status config set clone wait rm help" -f -a "rm" -d 'Destroy (remove) a QEMU VM (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from start stop shutdown restart status config set clone wait rm help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from start" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -487,6 +490,9 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcom
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from clone" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from wait" -l status -d 'Target guest status to wait for' -r -f -a "running\t''
+stopped\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from wait" -l port -d 'Wait until TCP port(s) on the guest are accepting connections (repeatable)' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from wait" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from wait" -s n -l node -d 'Filter or target a specific Proxmox node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from wait" -s o -l output -d 'Output format' -r -f -a "table\t''
@@ -518,7 +524,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcom
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "config" -d 'Inspect QEMU VM configuration'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "set" -d 'Update QEMU VM configuration keys (key=value...)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "clone" -d 'Clone a QEMU VM or template'
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "wait" -d 'Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "wait" -d 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "rm" -d 'Destroy (remove) a QEMU VM (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and not __fish_seen_subcommand_from exec push pull usb help" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -924,7 +930,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subc
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "backup" -d 'Create a vzdump backup archive for an LXC container'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "restore" -d 'Restore an LXC container from a vzdump backup archive'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "convert" -d 'Convert an LXC container between privileged and unprivileged modes'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "wait" -d 'Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "wait" -d 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from ct" -f -a "rm" -d 'Destroy (remove) an LXC container (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "start" -d 'Start a QEMU VM'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "stop" -d 'Force-stop a QEMU VM'
@@ -934,7 +940,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subc
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "config" -d 'Inspect QEMU VM configuration'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "set" -d 'Update QEMU VM configuration keys (key=value...)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "clone" -d 'Clone a QEMU VM or template'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "wait" -d 'Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "wait" -d 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "rm" -d 'Destroy (remove) a QEMU VM (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from node" -f -a "exec" -d 'Execute a command directly on one or all Proxmox host nodes over SSH'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from node" -f -a "push" -d 'Copy local file(s) or directories to Proxmox host node(s) over SSH'

@@ -5345,14 +5345,18 @@ async fn cli_wiremock_ct_vm_wait_and_ls_aliases() {
         .args(["ct", "wait", "--help"])
         .assert()
         .success()
+        .stdout(predicate::str::contains("--status"))
         .stdout(predicate::str::contains("--ip"))
-        .stdout(predicate::str::contains("--ready"));
+        .stdout(predicate::str::contains("--ready"))
+        .stdout(predicate::str::contains("--port"));
     pvectl_bare(dir.path())
         .args(["vm", "wait", "--help"])
         .assert()
         .success()
+        .stdout(predicate::str::contains("--status"))
         .stdout(predicate::str::contains("--ip"))
-        .stdout(predicate::str::contains("--ready"));
+        .stdout(predicate::str::contains("--ready"))
+        .stdout(predicate::str::contains("--port"));
 
     // ct wait web --ip
     let ct_out = pvectl_bare(dir.path())
@@ -5700,4 +5704,80 @@ homepage = "pve04/110"
         .assert()
         .failure()
         .stderr(predicate::str::contains("target not found"));
+}
+
+#[tokio::test]
+async fn cli_wiremock_ct_vm_wait_stopped_and_port() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "stopped", "name": "caddy" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "127.0.0.1" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/201/agent/network-get-interfaces",
+        ))
+        .respond_with(ResponseTemplate::new(500).set_body_string("no agent"))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            "[defaults]\noutput = \"json\"\nconcurrency = 4\ntimeout_secs = 10\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"PVECTL_TEST_TOKEN\"\ninsecure = true\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_str = cfg_path.to_str().unwrap();
+
+    // ct wait -n pve04 101 --status stopped
+    let ct_out = pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config", cfg_str, "-n", "pve04", "ct", "wait", "101", "--status", "stopped",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let ct_json: serde_json::Value = serde_json::from_slice(&ct_out).unwrap();
+    assert_eq!(ct_json["status"], "stopped");
+
+    // vm wait -n pve04 201 --port <ephemeral_port>
+    let port_str = port.to_string();
+    let vm_out = pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "root@pam!pvectl=secret")
+        .args([
+            "--config", cfg_str, "-n", "pve04", "vm", "wait", "201", "--port", &port_str,
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let vm_json: serde_json::Value = serde_json::from_slice(&vm_out).unwrap();
+    assert_eq!(vm_json["status"], "running");
+    assert_eq!(vm_json["ports"], json!([port]));
 }

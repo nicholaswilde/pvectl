@@ -157,10 +157,21 @@ pub enum ResourceTypeFilter {
     Node,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ValueEnum)]
 pub enum StatusFilter {
+    #[default]
     Running,
     Stopped,
+}
+
+impl StatusFilter {
+    /// Return the lowercase Proxmox guest status string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Stopped => "stopped",
+        }
+    }
 }
 
 #[derive(Args, Debug, Clone)]
@@ -403,7 +414,7 @@ pub enum CtCommands {
     Restore(CtRestoreArgs),
     /// Convert an LXC container between privileged and unprivileged modes
     Convert(CtConvertArgs),
-    /// Wait for an LXC container to run, acquire an IP, and/or respond to readiness probes
+    /// Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections
     Wait(GuestWaitArgs),
     /// Destroy (remove) an LXC container (requires --force/--yes)
     #[command(alias = "delete", alias = "destroy")]
@@ -639,18 +650,22 @@ pub enum VmCommands {
     Set(GuestSetArgs),
     /// Clone a QEMU VM or template
     Clone(GuestCloneArgs),
-    /// Wait for a QEMU VM to run, acquire an IP, and/or respond to readiness probes
+    /// Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections
     Wait(GuestWaitArgs),
     /// Destroy (remove) a QEMU VM (requires --force/--yes)
     #[command(alias = "delete", alias = "destroy")]
     Rm(GuestRmArgs),
 }
 
-/// Arguments for polling guest status, primary IP, and/or readiness (`pvectl ct wait`, `pvectl vm wait`).
-#[derive(Args, Debug, Clone)]
+/// Arguments for polling guest status, primary IP, readiness, and/or TCP ports (`pvectl ct wait`, `pvectl vm wait`).
+#[derive(Args, Debug, Clone, Default)]
 pub struct GuestWaitArgs {
     /// Guest hostname, VMID, or alias
     pub target: String,
+
+    /// Target guest status to wait for
+    #[arg(long, value_enum, default_value_t = StatusFilter::Running)]
+    pub status: StatusFilter,
 
     /// Wait for a non-loopback primary IP address to be assigned
     #[arg(long)]
@@ -659,6 +674,10 @@ pub struct GuestWaitArgs {
     /// Wait for guest readiness (LXC: pct exec; QEMU: guest-agent ping with SSH fallback)
     #[arg(long)]
     pub ready: bool,
+
+    /// Wait until TCP port(s) on the guest are accepting connections (repeatable)
+    #[arg(long = "port", value_name = "PORT", value_delimiter = ',', value_parser = clap::value_parser!(u16).range(1..))]
+    pub ports: Vec<u16>,
 }
 
 /// Arguments for updating LXC container or QEMU VM configuration keys.
@@ -2886,14 +2905,16 @@ mod tests {
                 command: CtCommands::Wait(a),
             }) => {
                 assert_eq!(a.target, "101");
+                assert_eq!(a.status, StatusFilter::Running);
                 assert!(!a.ip);
                 assert!(!a.ready);
+                assert!(a.ports.is_empty());
             }
             _ => panic!("expected ct wait"),
         }
 
         let ct_full = Cli::try_parse_from([
-            "pvectl", "ct", "wait", "caddy", "--ip", "--ready", "-t", "60",
+            "pvectl", "ct", "wait", "caddy", "--ip", "--ready", "--port", "9000", "-t", "60",
         ])
         .unwrap();
         assert_eq!(ct_full.timeout, Some(60));
@@ -2902,10 +2923,38 @@ mod tests {
                 command: CtCommands::Wait(a),
             }) => {
                 assert_eq!(a.target, "caddy");
+                assert_eq!(a.status, StatusFilter::Running);
                 assert!(a.ip);
                 assert!(a.ready);
+                assert_eq!(a.ports, vec![9000]);
             }
             _ => panic!("expected ct wait with flags"),
+        }
+
+        let ct_stopped =
+            Cli::try_parse_from(["pvectl", "ct", "wait", "101", "--status", "stopped"]).unwrap();
+        match ct_stopped.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Wait(a),
+            }) => {
+                assert_eq!(a.target, "101");
+                assert_eq!(a.status, StatusFilter::Stopped);
+                assert!(a.ports.is_empty());
+            }
+            _ => panic!("expected ct wait --status stopped"),
+        }
+
+        let ct_multi_port = Cli::try_parse_from([
+            "pvectl", "ct", "wait", "101", "--port", "80", "--port", "9000",
+        ])
+        .unwrap();
+        match ct_multi_port.command {
+            Commands::Ct(CtArgs {
+                command: CtCommands::Wait(a),
+            }) => {
+                assert_eq!(a.ports, vec![80, 9000]);
+            }
+            _ => panic!("expected ct wait repeatable --port"),
         }
 
         let vm_ip = Cli::try_parse_from(["pvectl", "vm", "wait", "omv", "--ip"]).unwrap();
@@ -2914,27 +2963,51 @@ mod tests {
                 command: VmCommands::Wait(a),
             }) => {
                 assert_eq!(a.target, "omv");
+                assert_eq!(a.status, StatusFilter::Running);
                 assert!(a.ip);
                 assert!(!a.ready);
+                assert!(a.ports.is_empty());
             }
             _ => panic!("expected vm wait --ip"),
         }
 
-        let vm_ready =
-            Cli::try_parse_from(["pvectl", "vm", "wait", "201", "--ready", "-n", "pve04"]).unwrap();
+        let vm_ready = Cli::try_parse_from([
+            "pvectl", "vm", "wait", "201", "--status", "running", "--ready", "--port", "80,443",
+            "-n", "pve04",
+        ])
+        .unwrap();
         assert_eq!(vm_ready.node.as_deref(), Some("pve04"));
         match vm_ready.command {
             Commands::Vm(VmArgs {
                 command: VmCommands::Wait(a),
             }) => {
                 assert_eq!(a.target, "201");
+                assert_eq!(a.status, StatusFilter::Running);
                 assert!(!a.ip);
                 assert!(a.ready);
+                assert_eq!(a.ports, vec![80, 443]);
             }
             _ => panic!("expected vm wait --ready"),
         }
 
+        let vm_stopped =
+            Cli::try_parse_from(["pvectl", "vm", "wait", "201", "--status", "stopped"]).unwrap();
+        match vm_stopped.command {
+            Commands::Vm(VmArgs {
+                command: VmCommands::Wait(a),
+            }) => {
+                assert_eq!(a.status, StatusFilter::Stopped);
+            }
+            _ => panic!("expected vm wait --status stopped"),
+        }
+
         assert!(Cli::try_parse_from(["pvectl", "ct", "wait"]).is_err());
         assert!(Cli::try_parse_from(["pvectl", "vm", "wait"]).is_err());
+        assert!(
+            Cli::try_parse_from(["pvectl", "ct", "wait", "101", "--status", "paused"]).is_err()
+        );
+        assert!(Cli::try_parse_from(["pvectl", "ct", "wait", "101", "--port", "0"]).is_err());
+        assert!(Cli::try_parse_from(["pvectl", "vm", "wait", "201", "--port", "70000"]).is_err());
+        assert!(Cli::try_parse_from(["pvectl", "vm", "wait", "201", "--port", "abc"]).is_err());
     }
 }

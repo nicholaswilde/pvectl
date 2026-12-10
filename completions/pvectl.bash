@@ -2172,12 +2172,20 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__ct__subcmd__wait)
-            opts="-C -n -o -t -k -h --ip --ready --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --status --ip --ready --port --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --status)
+                    COMPREPLY=($(compgen -W "running stopped" -- "${cur}"))
+                    return 0
+                    ;;
+                --port)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --config)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -5644,12 +5652,20 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__vm__subcmd__wait)
-            opts="-C -n -o -t -k -h --ip --ready --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --status --ip --ready --port --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --status)
+                    COMPREPLY=($(compgen -W "running stopped" -- "${cur}"))
+                    return 0
+                    ;;
+                --port)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --config)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0

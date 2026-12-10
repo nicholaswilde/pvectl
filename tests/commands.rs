@@ -6919,6 +6919,7 @@ async fn test_ct_and_vm_wait_wiremock() {
                     target: "caddy".into(),
                     ip: false,
                     ready: false,
+                    ..Default::default()
                 }),
             }),
             cfg_path.clone(),
@@ -6944,6 +6945,7 @@ async fn test_ct_and_vm_wait_wiremock() {
                     target: "101".into(),
                     ip: true,
                     ready: false,
+                    ..Default::default()
                 }),
             }),
             cfg_path.clone(),
@@ -6966,6 +6968,7 @@ async fn test_ct_and_vm_wait_wiremock() {
                     target: "k3s-node1".into(),
                     ip: true,
                     ready: true,
+                    ..Default::default()
                 }),
             }),
             cfg_path.clone(),
@@ -6993,6 +6996,7 @@ async fn test_ct_and_vm_wait_wiremock() {
                     target: "201".into(),
                     ip: false,
                     ready: false,
+                    ..Default::default()
                 }),
             }),
             cfg_path.clone(),
@@ -7013,6 +7017,7 @@ async fn test_ct_and_vm_wait_wiremock() {
                     target: "101".into(),
                     ip: false,
                     ready: false,
+                    ..Default::default()
                 }),
             }),
             cfg_path,
@@ -7024,6 +7029,245 @@ async fn test_ct_and_vm_wait_wiremock() {
     .await
     .unwrap_err();
     assert!(matches!(err_vm_ct, PvectlError::InvalidInput(_)));
+}
+
+#[tokio::test]
+async fn test_ct_and_vm_wait_status_stopped_and_ports() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("nodes.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+
+    // LXC 101: running once, then stopped
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "caddy" }
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "stopped", "name": "caddy" }
+        })))
+        .mount(&server)
+        .await;
+
+    // QEMU 201: running once, then stopped
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "k3s-node1" }
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "stopped", "name": "k3s-node1" }
+        })))
+        .mount(&server)
+        .await;
+
+    // LXC 102 & QEMU 202: running with name "127.0.0.1" and no primary IP so port check uses 127.0.0.1
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/102/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "127.0.0.1" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/102/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/202/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "127.0.0.1" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/202/agent/network-get-interfaces",
+        ))
+        .respond_with(ResponseTemplate::new(500).set_body_string("no agent"))
+        .mount(&server)
+        .await;
+
+    let env_name = "PVECTL_TEST_WAIT_STOPPED_PORTS_TOK";
+    std::env::set_var(env_name, "root@pam!pvectl=sec");
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "json", false);
+
+    // 1. ct wait caddy --status stopped
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Wait(GuestWaitArgs {
+                    target: "caddy".into(),
+                    status: StatusFilter::Stopped,
+                    ..Default::default()
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let ct_stopped: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(ct_stopped["status"], "stopped");
+    assert!(ct_stopped.get("ip").is_none());
+    assert!(ct_stopped.get("ports").is_none());
+
+    // 2. vm wait k3s-node1 --status stopped
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Wait(GuestWaitArgs {
+                    target: "k3s-node1".into(),
+                    status: StatusFilter::Stopped,
+                    ..Default::default()
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let vm_stopped: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(vm_stopped["status"], "stopped");
+
+    // 3. --status stopped + --port fails fast with InvalidInput without API calls
+    let bad_dir = tempdir().unwrap();
+    let bad_cfg_path = write_cfg(
+        bad_dir.path(),
+        "http://127.0.0.1:1",
+        env_name,
+        "json",
+        false,
+    );
+    let mut out = Vec::new();
+    let bad_err = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Wait(GuestWaitArgs {
+                    target: "101".into(),
+                    status: StatusFilter::Stopped,
+                    ports: vec![9000],
+                    ..Default::default()
+                }),
+            }),
+            bad_cfg_path,
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(bad_err, PvectlError::InvalidInput(_)),
+        "{bad_err:?}"
+    );
+
+    // 4. Real TCP listeners for ct wait and vm wait --port <p1> --port <p2>
+    let l1 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let l2 = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let p1 = l1.local_addr().unwrap().port();
+    let p2 = l2.local_addr().unwrap().port();
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Wait(GuestWaitArgs {
+                    target: "102".into(),
+                    ports: vec![p1, p2],
+                    ..Default::default()
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let ct_ports: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(ct_ports["status"], "running");
+    assert_eq!(ct_ports["ports"], json!([p1, p2]));
+
+    let mut out_table = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Wait(GuestWaitArgs {
+                    target: "202".into(),
+                    ports: vec![p1, p2],
+                    ..Default::default()
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            Some("pve04"),
+        ),
+        &mut out_table,
+    )
+    .await
+    .unwrap();
+    let table_str = String::from_utf8(out_table).unwrap();
+    assert!(table_str.contains("PORTS"), "{table_str}");
+    assert!(table_str.contains(&format!("{p1},{p2}")), "{table_str}");
+
+    let mut out_plain = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Wait(GuestWaitArgs {
+                    target: "202".into(),
+                    ports: vec![p1, p2],
+                    ..Default::default()
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out_plain,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(out_plain).unwrap().trim(),
+        format!("pve04\t202\t127.0.0.1\trunning\t{p1},{p2}")
+    );
 }
 
 #[tokio::test]
@@ -7860,6 +8104,7 @@ db = "pve04/201"
                         target: target.into(),
                         ip: false,
                         ready: false,
+                        ..Default::default()
                     }),
                 }),
                 cfg_path.clone(),
@@ -7999,6 +8244,7 @@ db = "pve04/201"
                         target: target.into(),
                         ip: false,
                         ready: false,
+                        ..Default::default()
                     }),
                 }),
                 cfg_path.clone(),
@@ -8066,6 +8312,7 @@ db = "pve04/201"
                     target: "202".into(),
                     ip: false,
                     ready: false,
+                    ..Default::default()
                 }),
             }),
             cfg_path.clone(),
