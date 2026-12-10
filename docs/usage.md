@@ -54,6 +54,7 @@ pvectl -t 10 exec homepage -- <cmd...>
 ```
 
 - **Zero-API LXC fast-path**: Passing `--type lxc` with `-n <node>` (or an `[aliases]` entry) and a numeric `<vmid>` (without `--running`) skips Proxmox API guest discovery and token resolution, invoking `ssh <node> pct exec <vmid>` directly.
+- **Zero-discovery `ct`/`vm` fast-path**: Passing `-n <node>` (or a `<node>/<vmid>` `[aliases]` entry) and a numeric `<vmid>` to `ct` or `vm` (`status`, `config`, `set`, `start`, `stop`, `shutdown`, `restart`, `wait`, `rm`) skips preflight `/lxc`/`/qemu` listing and calls the guest endpoint directly.
 - **Short-TTL guest cache**: For hostname-based batches, set `guest_cache_ttl = 15` (or `PVECTL_GUEST_CACHE_TTL=15`) to reuse discovered guest lists across rapid consecutive runs.
 - **Raw stdout on exit 0**: Single-target execution (`table` or `plain`) writes guest `stdout` verbatim with zero table/tag framing and forwards guest `stderr` to `stderr`.
 - **Exit code propagation**: Non-zero guest exit codes (and signaled QEMU guest-agent processes as `128 + signal`) propagate directly as `pvectl`'s process exit code after flushing output.

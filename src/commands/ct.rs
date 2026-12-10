@@ -15,12 +15,12 @@ use crate::cli::{
 };
 use crate::commands::ip::select_primary_ip;
 use crate::commands::transfer::resolve_qemu_ssh_host;
-use crate::config::{NodeConfig, OutputFormat, ResolvedConfig, ResolvedLxcDefaults};
+use crate::config::{resolve_alias, NodeConfig, OutputFormat, ResolvedConfig, ResolvedLxcDefaults};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
 use crate::pve::client::{CloneOptions, ProxmoxClient, RestoreLxcOptions, VzdumpOptions};
 use crate::pve::models::{GuestInfo, GuestKind, TemplateInfo};
-use crate::pve::{MultiNodeCoordinator, TargetResolveOptions};
+use crate::pve::{try_fast_path_guest, MultiNodeCoordinator, TargetResolveOptions};
 use crate::ssh::{run_ssh, run_ssh_with_input, shell_escape, SshOptions, SshOutput};
 
 use super::templates::{
@@ -1104,6 +1104,25 @@ pub(crate) async fn resolve_expected_guest(
     }
 }
 
+/// Resolve a guest using the zero-discovery fast-path when `-n <node>` (or `<node>/<vmid>`
+/// alias) and a numeric `<vmid>` are available, falling back to [`resolve_expected_guest`].
+pub(crate) async fn resolve_expected_guest_fast_path(
+    coord: &MultiNodeCoordinator,
+    cfg: &ResolvedConfig,
+    target: &str,
+    expected_kind: GuestKind,
+) -> Result<(GuestInfo, NodeConfig, ProxmoxClient)> {
+    let (effective_node, effective_target) =
+        resolve_alias(&cfg.aliases, target, cfg.default_node.as_deref())?;
+    if let Some((guest, node_cfg)) =
+        try_fast_path_guest(cfg, effective_node, effective_target, expected_kind)?
+    {
+        let client = coord.client_for_node(node_cfg)?;
+        return Ok((guest, node_cfg.clone(), client));
+    }
+    resolve_expected_guest(coord, cfg, target, expected_kind).await
+}
+
 pub(crate) async fn run_guest_power(
     target: &str,
     expected_kind: GuestKind,
@@ -1114,7 +1133,7 @@ pub(crate) async fn run_guest_power(
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
     let (guest, node_cfg, client) =
-        resolve_expected_guest(&coord, cfg, target, expected_kind).await?;
+        resolve_expected_guest_fast_path(&coord, cfg, target, expected_kind).await?;
 
     let upid = client
         .guest_power_action(&guest.node, guest.kind, guest.vmid, action)
@@ -1192,11 +1211,18 @@ pub(crate) async fn run_guest_status(
     out: &mut dyn Write,
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, _node, client) = resolve_expected_guest(&coord, cfg, target, expected_kind).await?;
+    let (guest, _node, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, target, expected_kind).await?;
 
     let val = client
         .get_guest_status(&guest.node, guest.kind, guest.vmid)
         .await?;
+    let name = val
+        .get("name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&guest.name)
+        .to_string();
     let status = val
         .get("status")
         .and_then(|v| v.as_str())
@@ -1210,7 +1236,7 @@ pub(crate) async fn run_guest_status(
     let rows = vec![vec![
         guest.node.clone(),
         guest.vmid.to_string(),
-        guest.name.clone(),
+        name,
         styled,
     ]];
     write_output(
@@ -1355,7 +1381,7 @@ pub(crate) async fn run_guest_rm(
 
     let coord = MultiNodeCoordinator::from_config(cfg);
     let (guest, node_cfg, client) =
-        resolve_expected_guest(&coord, cfg, &args.target, expected_kind).await?;
+        resolve_expected_guest_fast_path(&coord, cfg, &args.target, expected_kind).await?;
 
     let upid = client
         .destroy_guest(&guest.node, guest.kind, guest.vmid, args.purge)
@@ -1454,7 +1480,7 @@ pub(crate) async fn run_guest_wait(
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
     let (guest, node_cfg, client) =
-        resolve_expected_guest(&coord, cfg, &args.target, expected_kind).await?;
+        resolve_expected_guest_fast_path(&coord, cfg, &args.target, expected_kind).await?;
 
     let timeout = (cfg.timeout_secs > 0).then(|| Duration::from_secs(cfg.timeout_secs));
     let res = wait_for_guest_with(
@@ -1488,6 +1514,7 @@ pub(crate) async fn wait_for_guest_with<R: RemoteRunner>(
     let deadline = timeout.map(|d| start + d);
     let mut poll_interval = initial_poll;
     let mut last_pending = "running".to_string();
+    let mut resolved_name = guest.name.clone();
 
     loop {
         let mut ready_now = true;
@@ -1499,6 +1526,13 @@ pub(crate) async fn wait_for_guest_with<R: RemoteRunner>(
             .await
         {
             Ok(val) => {
+                if let Some(name) = val
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                {
+                    resolved_name = name.to_string();
+                }
                 let status = val
                     .get("status")
                     .and_then(|v| v.as_str())
@@ -1585,7 +1619,11 @@ pub(crate) async fn wait_for_guest_with<R: RemoteRunner>(
                             } else {
                                 let ssh_host = match discovered_ip.as_deref() {
                                     Some(ip) => ip.to_string(),
-                                    None => resolve_qemu_ssh_host(guest, client).await,
+                                    None => {
+                                        let mut guest_with_name = guest.clone();
+                                        guest_with_name.name = resolved_name.clone();
+                                        resolve_qemu_ssh_host(&guest_with_name, client).await
+                                    }
                                 };
                                 match runner
                                     .exec(&ssh_host, &["true".to_string()], None, &probe_opts)
@@ -1610,7 +1648,7 @@ pub(crate) async fn wait_for_guest_with<R: RemoteRunner>(
             return Ok(GuestWaitResult {
                 node: guest.node.clone(),
                 vmid: guest.vmid,
-                name: guest.name.clone(),
+                name: resolved_name,
                 kind: guest.kind.label().to_string(),
                 status: "running".to_string(),
                 ip: discovered_ip,
@@ -1721,7 +1759,8 @@ pub(crate) async fn run_guest_config(
     out: &mut dyn Write,
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, _node, client) = resolve_expected_guest(&coord, cfg, target, expected_kind).await?;
+    let (guest, _node, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, target, expected_kind).await?;
 
     let val = client
         .get_guest_config(&guest.node, guest.kind, guest.vmid)
@@ -1753,7 +1792,7 @@ pub(crate) async fn run_guest_set(
 
     let coord = MultiNodeCoordinator::from_config(cfg);
     let (guest, _node, client) =
-        resolve_expected_guest(&coord, cfg, &args.target, expected_kind).await?;
+        resolve_expected_guest_fast_path(&coord, cfg, &args.target, expected_kind).await?;
 
     client
         .set_guest_config(&guest.node, guest.kind, guest.vmid, &params)

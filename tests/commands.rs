@@ -7631,3 +7631,591 @@ async fn test_guest_kind_filtered_api_queries() {
     assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/lxc"), 2);
     assert_eq!(count_endpoint(&reqs, "/api2/json/nodes/pve04/qemu"), 2);
 }
+
+#[tokio::test]
+async fn test_ct_vm_zero_discovery_fast_path() {
+    let env_name = "PVECTL_TEST_CT_VM_FAST_PATH_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=secret") };
+
+    // Fast-path server: deliberately does NOT mount /lxc or /qemu listing endpoints.
+    let server = MockServer::start().await;
+
+    // status/current with "name" present for 101 and 201, and omitted for 102 and 202.
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "caddy" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "k3s-node1" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/102/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/202/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running" }
+        })))
+        .mount(&server)
+        .await;
+
+    // config & set
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "hostname": "caddy", "cores": 2 }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "name": "k3s-node1", "memory": 4096 }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    // power actions
+    for action in ["start", "stop", "shutdown", "reboot"] {
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/api2/json/nodes/pve04/lxc/101/status/{action}"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:ct" })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/api2/json/nodes/pve04/qemu/201/status/{action}"
+            )))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:vm" })))
+            .mount(&server)
+            .await;
+    }
+
+    // rm
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/lxc/101"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:ct-rm" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/qemu/201"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:vm-rm" })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "json"
+concurrency = 4
+timeout_secs = 5
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+
+[aliases]
+web = "pve04/101"
+db = "pve04/201"
+"#,
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    // 1. All 9 ct subcommands via explicit -n pve04 + numeric 101 AND alias "web" without -n
+    for (target, node_opt) in [("101", Some("pve04")), ("web", None)] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Status {
+                        target: target.into(),
+                    },
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Plain),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap().trim(),
+            "pve04\t101\tcaddy\trunning"
+        );
+
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Config {
+                        target: target.into(),
+                    },
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let cfg_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(cfg_val["hostname"], "caddy");
+
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Set(GuestSetArgs {
+                        target: target.into(),
+                        pairs: vec!["cores=4".into()],
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let set_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(set_val["vmid"], 101);
+
+        for cmd in [
+            CtCommands::Start {
+                target: target.into(),
+                wait: false,
+            },
+            CtCommands::Stop {
+                target: target.into(),
+                wait: false,
+            },
+            CtCommands::Shutdown {
+                target: target.into(),
+                wait: false,
+            },
+            CtCommands::Restart {
+                target: target.into(),
+                wait: false,
+            },
+        ] {
+            let mut out = Vec::new();
+            pvectl::run(
+                sample_cli(
+                    Commands::Ct(CtArgs { command: cmd }),
+                    cfg_path.clone(),
+                    Some(OutputFormat::Json),
+                    node_opt,
+                ),
+                &mut out,
+            )
+            .await
+            .unwrap();
+        }
+
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Wait(GuestWaitArgs {
+                        target: target.into(),
+                        ip: false,
+                        ready: false,
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let wait_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(wait_val["vmid"], 101);
+        assert_eq!(wait_val["name"], "caddy");
+
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Rm(GuestRmArgs {
+                        target: target.into(),
+                        force: true,
+                        purge: false,
+                        wait: false,
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let rm_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(rm_val["vmid"], 101);
+    }
+
+    // 2. All 9 vm subcommands via explicit -n pve04 + numeric 201 AND alias "db" without -n
+    for (target, node_opt) in [("201", Some("pve04")), ("db", None)] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Vm(VmArgs {
+                    command: VmCommands::Status {
+                        target: target.into(),
+                    },
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Plain),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap().trim(),
+            "pve04\t201\tk3s-node1\trunning"
+        );
+
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Vm(VmArgs {
+                    command: VmCommands::Config {
+                        target: target.into(),
+                    },
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let cfg_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(cfg_val["name"], "k3s-node1");
+
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Vm(VmArgs {
+                    command: VmCommands::Set(GuestSetArgs {
+                        target: target.into(),
+                        pairs: vec!["memory=8192".into()],
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let set_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(set_val["vmid"], 201);
+
+        for cmd in [
+            VmCommands::Start {
+                target: target.into(),
+                wait: false,
+            },
+            VmCommands::Stop {
+                target: target.into(),
+                wait: false,
+            },
+            VmCommands::Shutdown {
+                target: target.into(),
+                wait: false,
+            },
+            VmCommands::Restart {
+                target: target.into(),
+                wait: false,
+            },
+        ] {
+            let mut out = Vec::new();
+            pvectl::run(
+                sample_cli(
+                    Commands::Vm(VmArgs { command: cmd }),
+                    cfg_path.clone(),
+                    Some(OutputFormat::Json),
+                    node_opt,
+                ),
+                &mut out,
+            )
+            .await
+            .unwrap();
+        }
+
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Vm(VmArgs {
+                    command: VmCommands::Wait(GuestWaitArgs {
+                        target: target.into(),
+                        ip: false,
+                        ready: false,
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let wait_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(wait_val["vmid"], 201);
+        assert_eq!(wait_val["name"], "k3s-node1");
+
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Vm(VmArgs {
+                    command: VmCommands::Rm(GuestRmArgs {
+                        target: target.into(),
+                        force: true,
+                        purge: false,
+                        wait: false,
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let rm_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(rm_val["vmid"], 201);
+    }
+
+    // 3. status & wait fall back to synthetic ct-{vmid} / vm-{vmid} when status/current omits "name"
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Status {
+                    target: "102".into(),
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap().trim(),
+        "pve04\t102\tct-102\trunning"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Wait(GuestWaitArgs {
+                    target: "202".into(),
+                    ip: false,
+                    ready: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let wait_fallback: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(wait_fallback["name"], "vm-202");
+
+    // Verify 0 discovery requests hit the server across all fast-path runs
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(
+        reqs.iter()
+            .filter(|r| {
+                r.url.path() == "/api2/json/nodes/pve04/lxc"
+                    || r.url.path() == "/api2/json/nodes/pve04/qemu"
+            })
+            .count(),
+        0
+    );
+
+    // 4. Unknown node (-n missing) with numeric vmid fails with NotFound and 0 HTTP requests
+    server.reset().await;
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Status {
+                    target: "101".into(),
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("missing"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { .. }));
+    assert!(server.received_requests().await.unwrap().is_empty());
+
+    // 5. Fallback to discovery when:
+    //    (a) -n omitted with numeric 101
+    //    (b) -n pve04 with hostname "caddy"
+    //    (c) alias pointing to hostname (web_name = "pve04/caddy")
+    //    (d) -n pve03 overrides alias web = "pve04/101"
+    let srv_pve03 = MockServer::start().await;
+    let srv_pve04 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "vmid": 101, "name": "caddy", "status": "running" }]
+        })))
+        .mount(&srv_pve04)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "caddy" }
+        })))
+        .mount(&srv_pve04)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "vmid": 301, "name": "web", "status": "running" }]
+        })))
+        .mount(&srv_pve03)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve03/lxc/301/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "web" }
+        })))
+        .mount(&srv_pve03)
+        .await;
+
+    let fallback_cfg = dir.path().join("fallback.toml");
+    fs::write(
+        &fallback_cfg,
+        format!(
+            r#"[defaults]
+output = "plain"
+concurrency = 4
+timeout_secs = 5
+insecure = true
+
+[[nodes]]
+name = "pve03"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+
+[aliases]
+web = "pve04/101"
+web_name = "pve04/caddy"
+"#,
+            srv_pve03.uri(),
+            srv_pve04.uri()
+        ),
+    )
+    .unwrap();
+
+    for (target, node_opt, expected_line) in [
+        ("101", None, "pve04\t101\tcaddy\trunning"),
+        ("caddy", Some("pve04"), "pve04\t101\tcaddy\trunning"),
+        ("web_name", None, "pve04\t101\tcaddy\trunning"),
+        ("web", Some("pve03"), "pve03\t301\tweb\trunning"),
+    ] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Status {
+                        target: target.into(),
+                    },
+                }),
+                fallback_cfg.clone(),
+                Some(OutputFormat::Plain),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        assert_eq!(String::from_utf8(out).unwrap().trim(), expected_line);
+    }
+    assert_eq!(
+        srv_pve04
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.path() == "/api2/json/nodes/pve04/lxc")
+            .count(),
+        3
+    );
+    assert_eq!(
+        srv_pve03
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.path() == "/api2/json/nodes/pve03/lxc")
+            .count(),
+        2
+    );
+}

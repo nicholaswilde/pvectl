@@ -174,18 +174,14 @@ pub(crate) fn summaries_to_guest_info(
         .collect()
 }
 
-/// Zero-API LXC fast-path when `--type lxc`, an explicit or aliased node, numeric `<vmid>`,
-/// and `!running_only` are all satisfied.
-pub fn try_fast_path_lxc<'a>(
+/// Zero-API guest fast-path when an explicit or aliased node, numeric `<vmid>`, and known
+/// `GuestKind` are available.
+pub fn try_fast_path_guest<'a>(
     cfg: &'a ResolvedConfig,
     effective_node: Option<&str>,
     effective_target: &str,
-    kind: Option<GuestKind>,
-    running_only: bool,
+    kind: GuestKind,
 ) -> Result<Option<(GuestInfo, &'a NodeConfig)>> {
-    if kind != Some(GuestKind::Lxc) || running_only {
-        return Ok(None);
-    }
     let Some(node_name) = effective_node else {
         return Ok(None);
     };
@@ -199,11 +195,15 @@ pub fn try_fast_path_lxc<'a>(
         .ok_or_else(|| PvectlError::NotFound {
             target: format!("node '{node_name}' in config"),
         })?;
+    let prefix = match kind {
+        GuestKind::Lxc => "ct",
+        GuestKind::Qemu => "vm",
+    };
     let guest = GuestInfo {
         node: node_cfg.name.clone(),
         vmid,
-        name: format!("ct-{vmid}"),
-        kind: GuestKind::Lxc,
+        name: format!("{prefix}-{vmid}"),
+        kind,
         status: "unknown".to_string(),
         cpus: None,
         mem: None,
@@ -211,6 +211,21 @@ pub fn try_fast_path_lxc<'a>(
         uptime: None,
     };
     Ok(Some((guest, node_cfg)))
+}
+
+/// Zero-API LXC fast-path when `--type lxc`, an explicit or aliased node, numeric `<vmid>`,
+/// and `!running_only` are all satisfied.
+pub fn try_fast_path_lxc<'a>(
+    cfg: &'a ResolvedConfig,
+    effective_node: Option<&str>,
+    effective_target: &str,
+    kind: Option<GuestKind>,
+    running_only: bool,
+) -> Result<Option<(GuestInfo, &'a NodeConfig)>> {
+    if kind != Some(GuestKind::Lxc) || running_only {
+        return Ok(None);
+    }
+    try_fast_path_guest(cfg, effective_node, effective_target, GuestKind::Lxc)
 }
 
 /// Coordinates concurrent Proxmox VE API queries across standalone or clustered nodes.
@@ -1172,6 +1187,38 @@ mod tests {
         // Unknown node errors cleanly
         let err = try_fast_path_lxc(&cfg, Some("missing"), "101", Some(GuestKind::Lxc), false)
             .unwrap_err();
+        assert!(matches!(err, PvectlError::NotFound { .. }));
+    }
+
+    #[test]
+    fn test_try_fast_path_guest() {
+        let cfg = test_resolved_cfg("pve04", "https://192.0.2.10:8006", 0);
+
+        for (kind, target, vmid, expected_name) in [
+            (GuestKind::Lxc, " 101 ", 101, "ct-101"),
+            (GuestKind::Qemu, "201", 201, "vm-201"),
+        ] {
+            let (guest, node) = try_fast_path_guest(&cfg, Some("pve04"), target, kind)
+                .unwrap()
+                .expect("expected fast-path hit");
+            assert_eq!(guest.node, "pve04");
+            assert_eq!(guest.vmid, vmid);
+            assert_eq!(guest.name, expected_name);
+            assert_eq!(guest.kind, kind);
+            assert_eq!(guest.status, "unknown");
+            assert_eq!(node.name, "pve04");
+        }
+
+        assert!(try_fast_path_guest(&cfg, None, "101", GuestKind::Lxc)
+            .unwrap()
+            .is_none());
+        assert!(
+            try_fast_path_guest(&cfg, Some("pve04"), "caddy", GuestKind::Qemu)
+                .unwrap()
+                .is_none()
+        );
+
+        let err = try_fast_path_guest(&cfg, Some("missing"), "101", GuestKind::Qemu).unwrap_err();
         assert!(matches!(err, PvectlError::NotFound { .. }));
     }
 
