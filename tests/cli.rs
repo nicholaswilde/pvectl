@@ -5784,6 +5784,7 @@ async fn cli_wiremock_ct_vm_wait_stopped_and_port() {
     assert_eq!(vm_json["ports"], json!([port]));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn test_cli_defaults_token_id_and_env_override_precedence() {
     if !can_execute_binary() {
