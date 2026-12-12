@@ -57,6 +57,7 @@ impl Cli {
             ssh_control_master: None,
             ssh_control_persist: None,
             guest_cache_ttl: None,
+            token_id: None,
         }
     }
 }

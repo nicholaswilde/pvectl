@@ -39,6 +39,7 @@ fn pvectl_bare(xdg_dir: &Path) -> Command {
         "PVECTL_SSH_CONTROL_MASTER",
         "PVECTL_SSH_CONTROL_PERSIST",
         "PVECTL_GUEST_CACHE_TTL",
+        "PVECTL_TOKEN_ID",
     ] {
         cmd.env_remove(var);
     }
@@ -3591,6 +3592,7 @@ fn spawn_pvectl_bare_piped(xdg_dir: &Path, args: &[&str]) -> std::process::Child
         "PVECTL_SSH_CONTROL_MASTER",
         "PVECTL_SSH_CONTROL_PERSIST",
         "PVECTL_GUEST_CACHE_TTL",
+        "PVECTL_TOKEN_ID",
     ] {
         cmd.env_remove(var);
     }
@@ -5780,4 +5782,109 @@ async fn cli_wiremock_ct_vm_wait_stopped_and_port() {
     let vm_json: serde_json::Value = serde_json::from_slice(&vm_out).unwrap();
     assert_eq!(vm_json["status"], "running");
     assert_eq!(vm_json["ports"], json!([port]));
+}
+
+#[tokio::test]
+async fn test_cli_defaults_token_id_and_env_override_precedence() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    let uuid1 = "11111111-1111-1111-1111-111111111111";
+    let uuid2 = "22222222-2222-2222-2222-222222222222";
+
+    Mock::given(method("GET"))
+        .and(path("/pve01/api2/json/version"))
+        .and(wiremock::matchers::header(
+            "authorization",
+            format!("PVEAPIToken=root@pam!default={uuid1}").as_str(),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("version.json")))
+        .expect(2)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/pve01/api2/json/version"))
+        .and(wiremock::matchers::header(
+            "authorization",
+            format!("PVEAPIToken=ops@pve!env={uuid1}").as_str(),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("version.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/pve02/api2/json/version"))
+        .and(wiremock::matchers::header(
+            "authorization",
+            format!("PVEAPIToken=admin@pve!override={uuid2}").as_str(),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("version.json")))
+        .expect(3)
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "json"
+concurrency = 2
+timeout_secs = 5
+insecure = true
+token_id = "root@pam!default"
+
+[[nodes]]
+name = "pve01"
+api_url = "{uri}/pve01"
+token_env = "PVE01_BARE"
+insecure = true
+
+[[nodes]]
+name = "pve02"
+api_url = "{uri}/pve02"
+token_id = "admin@pve!override"
+token_env = "PVE02_BARE"
+insecure = true
+"#,
+            uri = server.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_str = cfg_path.to_str().unwrap();
+    let mock_path = install_mock_ssh(dir.path());
+
+    // 1. [defaults].token_id applies to pve01; per-node token_id applies to pve02
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVE01_BARE", uuid1)
+        .env("PVE02_BARE", uuid2)
+        .args(["--config", cfg_str, "doctor"])
+        .assert()
+        .success();
+
+    // 2. PVECTL_TOKEN_ID overrides [defaults].token_id for pve01; pve02 keeps per-node override
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVE01_BARE", uuid1)
+        .env("PVE02_BARE", uuid2)
+        .env("PVECTL_TOKEN_ID", "ops@pve!env")
+        .args(["--config", cfg_str, "doctor"])
+        .assert()
+        .success();
+
+    // 3. Blank PVECTL_TOKEN_ID is ignored and falls back to [defaults].token_id
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVE01_BARE", uuid1)
+        .env("PVE02_BARE", uuid2)
+        .env("PVECTL_TOKEN_ID", "   ")
+        .args(["--config", cfg_str, "doctor"])
+        .assert()
+        .success();
 }

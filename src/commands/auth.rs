@@ -329,6 +329,7 @@ fn resolve_token_id<'a>(cfg: &'a ResolvedConfig, node: &str) -> Option<&'a str> 
         .iter()
         .find(|n| n.name == node)
         .and_then(|n| n.token_id.as_deref())
+        .or(cfg.default_token_id.as_deref())
 }
 
 fn read_token_from_reader(reader: &mut dyn BufRead) -> Result<String> {
@@ -463,6 +464,7 @@ mod tests {
             ssh_control_persist: crate::config::DEFAULT_SSH_CONTROL_PERSIST_SECS,
             guest_cache_ttl: crate::config::DEFAULT_GUEST_CACHE_TTL_SECS,
             default_node: None,
+            default_token_id: None,
             lxc_defaults: ResolvedLxcDefaults::default(),
             nodes,
             aliases: Default::default(),
@@ -1041,5 +1043,35 @@ mod tests {
             st_cmd_bad_id.detail
         );
         assert!(!st_cmd_bad_id.detail.contains(uuid));
+    }
+
+    #[test]
+    fn test_auth_set_uses_default_token_id_for_unconfigured_node() {
+        let uuid = "12345678-1234-1234-1234-123456789abc";
+        let store = MockKeyring::new();
+        let mut cfg = sample_cfg(vec![], OutputFormat::Json);
+        cfg.default_token_id = Some("root@pam!shared".to_string());
+
+        let mut out = Vec::new();
+        run_with(
+            AuthArgs {
+                command: AuthCommands::Set {
+                    node: "pve-unconfigured".to_string(),
+                    stdin: true,
+                },
+            },
+            &cfg,
+            &store,
+            &mut Cursor::new(format!("{uuid}\n").as_bytes()),
+            |_| panic!("prompt should not be called"),
+            |_| None,
+            &mut out,
+        )
+        .unwrap();
+
+        assert_eq!(
+            store.entries.borrow().get("pve-unconfigured").unwrap(),
+            &format!("PVEAPIToken=root@pam!shared={uuid}")
+        );
     }
 }

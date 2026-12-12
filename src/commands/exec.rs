@@ -528,6 +528,7 @@ fn single_node_client(
         ssh_control_persist: crate::config::DEFAULT_SSH_CONTROL_PERSIST_SECS,
         guest_cache_ttl: crate::config::DEFAULT_GUEST_CACHE_TTL_SECS,
         default_node: None,
+        default_token_id: None,
         lxc_defaults: Default::default(),
         nodes: vec![node_cfg.clone()],
         aliases: Default::default(),

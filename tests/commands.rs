@@ -87,6 +87,7 @@ fn resolved_for(uri: &str, token_env: &str, output: OutputFormat) -> ResolvedCon
         ssh_control_persist: pvectl::config::DEFAULT_SSH_CONTROL_PERSIST_SECS,
         guest_cache_ttl: pvectl::config::DEFAULT_GUEST_CACHE_TTL_SECS,
         default_node: None,
+        default_token_id: None,
         lxc_defaults: ResolvedLxcDefaults::default(),
         nodes: vec![NodeConfig {
             name: "pve04".to_string(),
@@ -9013,6 +9014,7 @@ async fn test_doctor_with_token_id_and_bare_uuid_sends_combined_header() {
         ssh_control_persist: pvectl::config::DEFAULT_SSH_CONTROL_PERSIST_SECS,
         guest_cache_ttl: pvectl::config::DEFAULT_GUEST_CACHE_TTL_SECS,
         default_node: None,
+        default_token_id: None,
         lxc_defaults: ResolvedLxcDefaults::default(),
         nodes: vec![NodeConfig {
             name: "pve04".to_string(),

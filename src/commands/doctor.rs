@@ -359,6 +359,7 @@ mod tests {
             ssh_control_persist: DEFAULT_SSH_CONTROL_PERSIST_SECS,
             guest_cache_ttl: crate::config::DEFAULT_GUEST_CACHE_TTL_SECS,
             default_node: None,
+            default_token_id: None,
             lxc_defaults: ResolvedLxcDefaults::default(),
             nodes: vec![NodeConfig {
                 name: "pve04".to_string(),

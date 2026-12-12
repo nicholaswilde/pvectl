@@ -513,6 +513,7 @@ mod tests {
             ssh_control_persist: 120,
             guest_cache_ttl: crate::config::DEFAULT_GUEST_CACHE_TTL_SECS,
             default_node: None,
+            default_token_id: None,
             lxc_defaults: Default::default(),
             nodes: vec![],
             aliases: Default::default(),

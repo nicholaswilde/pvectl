@@ -1132,6 +1132,7 @@ mod tests {
             ssh_control_persist: crate::config::DEFAULT_SSH_CONTROL_PERSIST_SECS,
             guest_cache_ttl: ttl,
             default_node: None,
+            default_token_id: None,
             lxc_defaults: crate::config::ResolvedLxcDefaults::default(),
             nodes: vec![NodeConfig {
                 name: node_name.to_string(),

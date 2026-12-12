@@ -53,6 +53,7 @@ pub struct DefaultsConfig {
     pub ssh_control_master: Option<bool>,
     pub ssh_control_persist: Option<u64>,
     pub guest_cache_ttl: Option<u64>,
+    pub token_id: Option<String>,
 }
 
 /// LXC creation defaults (`[lxc_defaults]`).
@@ -159,6 +160,7 @@ pub struct CliOverrides {
     pub ssh_control_master: Option<bool>,
     pub ssh_control_persist: Option<u64>,
     pub guest_cache_ttl: Option<u64>,
+    pub token_id: Option<String>,
 }
 
 /// Fully resolved runtime configuration.
@@ -173,6 +175,7 @@ pub struct ResolvedConfig {
     pub ssh_control_persist: u64,
     pub guest_cache_ttl: u64,
     pub default_node: Option<String>,
+    pub default_token_id: Option<String>,
     pub lxc_defaults: ResolvedLxcDefaults,
     pub nodes: Vec<NodeConfig>,
     pub aliases: BTreeMap<String, String>,
@@ -192,6 +195,7 @@ logs_since = "1h"
 # ssh_control_master = true
 # ssh_control_persist = 60
 # guest_cache_ttl = 15
+# token_id = "root@pam!pvectl"
 
 [lxc_defaults]
 unprivileged = false
@@ -310,6 +314,14 @@ pub fn load_config(overrides: &CliOverrides) -> Result<ResolvedConfig> {
             }
         }
     }
+    if effective_overrides.token_id.is_none() {
+        if let Ok(raw) = std::env::var("PVECTL_TOKEN_ID") {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                effective_overrides.token_id = Some(trimmed.to_string());
+            }
+        }
+    }
 
     resolve_config_layers(
         user_cfg.as_ref(),
@@ -359,6 +371,7 @@ pub fn resolve_config_layers(
     let mut ssh_control_master = DEFAULT_SSH_CONTROL_MASTER;
     let mut ssh_control_persist = DEFAULT_SSH_CONTROL_PERSIST_SECS;
     let mut guest_cache_ttl = DEFAULT_GUEST_CACHE_TTL_SECS;
+    let mut default_token_id: Option<String> = None;
     let mut lxc = ResolvedLxcDefaults::default();
     let mut nodes: Vec<NodeConfig> = Vec::new();
     let mut aliases: BTreeMap<String, String> = BTreeMap::new();
@@ -387,6 +400,9 @@ pub fn resolve_config_layers(
         }
         if let Some(ttl) = layer.defaults.guest_cache_ttl {
             guest_cache_ttl = ttl;
+        }
+        if let Some(ref tid) = layer.defaults.token_id {
+            default_token_id = Some(tid.clone());
         }
         merge_lxc_defaults(&mut lxc, &layer.lxc_defaults);
         for node in &layer.nodes {
@@ -422,6 +438,17 @@ pub fn resolve_config_layers(
     if let Some(ttl) = overrides.guest_cache_ttl {
         guest_cache_ttl = ttl;
     }
+    if let Some(ref tid) = overrides.token_id {
+        default_token_id = Some(tid.clone());
+    }
+
+    if let Some(ref fallback_id) = default_token_id {
+        for node in &mut nodes {
+            if node.token_id.is_none() {
+                node.token_id = Some(fallback_id.clone());
+            }
+        }
+    }
 
     if concurrency == 0 {
         return Err(PvectlError::Config(
@@ -439,6 +466,7 @@ pub fn resolve_config_layers(
         ssh_control_persist,
         guest_cache_ttl,
         default_node: overrides.node.clone(),
+        default_token_id,
         lxc_defaults: lxc,
         nodes,
         aliases,
@@ -681,7 +709,7 @@ pub fn normalize_api_token_with_id(raw: &str, token_id: Option<&str>) -> Result<
         return Ok(format!("PVEAPIToken={id}={trimmed}"));
     }
     Err(PvectlError::InvalidInput(
-        "API token must have form 'user@realm!tokenid=secret' (or configure 'token_id' on the node for bare secrets)"
+        "API token must have form 'user@realm!tokenid=secret' (or configure 'token_id' in [defaults], on the node, or via PVECTL_TOKEN_ID for bare secrets)"
             .to_string(),
     ))
 }
@@ -1524,5 +1552,141 @@ token_env = "PVE02_API_TOKEN"
         .unwrap();
         assert_eq!(cfg.nodes[0].token_id.as_deref(), Some("root@pam!pvectl"));
         assert_eq!(cfg.nodes[1].token_id, None);
+    }
+
+    #[test]
+    fn test_default_token_id_precedence_and_node_override() {
+        let mut user_n1 = sample_node("pve01", "https://192.0.2.1:8006");
+        user_n1.token_env = Some("PVECTL_TEST_DEF_TID_P1".to_string());
+        let user_cfg = ConfigFile {
+            defaults: DefaultsConfig {
+                token_id: Some("root@pam!userdef".to_string()),
+                ..Default::default()
+            },
+            nodes: vec![user_n1],
+            ..Default::default()
+        };
+
+        let mut local_n2 = sample_node("pve02", "https://192.0.2.2:8006");
+        local_n2.token_env = Some("PVECTL_TEST_DEF_TID_P2".to_string());
+        local_n2.token_id = Some("admin@pve!node2".to_string());
+        let local_cfg = ConfigFile {
+            defaults: DefaultsConfig {
+                token_id: Some("root@pam!localdef".to_string()),
+                ..Default::default()
+            },
+            nodes: vec![local_n2],
+            ..Default::default()
+        };
+
+        // 1. User [defaults].token_id inherited when no local/override
+        let res_user =
+            resolve_config_layers(Some(&user_cfg), None, &CliOverrides::default(), vec![]).unwrap();
+        assert_eq!(
+            res_user.default_token_id.as_deref(),
+            Some("root@pam!userdef")
+        );
+        assert_eq!(
+            res_user.nodes[0].token_id.as_deref(),
+            Some("root@pam!userdef")
+        );
+
+        // 2. Local [defaults].token_id overrides user [defaults].token_id; per-node token_id wins
+        let res_local = resolve_config_layers(
+            Some(&user_cfg),
+            Some(&local_cfg),
+            &CliOverrides::default(),
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(
+            res_local.default_token_id.as_deref(),
+            Some("root@pam!localdef")
+        );
+        assert_eq!(
+            res_local
+                .nodes
+                .iter()
+                .find(|n| n.name == "pve01")
+                .unwrap()
+                .token_id
+                .as_deref(),
+            Some("root@pam!localdef")
+        );
+        assert_eq!(
+            res_local
+                .nodes
+                .iter()
+                .find(|n| n.name == "pve02")
+                .unwrap()
+                .token_id
+                .as_deref(),
+            Some("admin@pve!node2")
+        );
+
+        // 3. CliOverrides.token_id (PVECTL_TOKEN_ID) overrides [defaults].token_id,
+        //    but per-node [[nodes]].token_id still takes precedence
+        let res_env = resolve_config_layers(
+            Some(&user_cfg),
+            Some(&local_cfg),
+            &CliOverrides {
+                token_id: Some("ops@pve!envdef".to_string()),
+                ..Default::default()
+            },
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(res_env.default_token_id.as_deref(), Some("ops@pve!envdef"));
+        assert_eq!(
+            res_env
+                .nodes
+                .iter()
+                .find(|n| n.name == "pve01")
+                .unwrap()
+                .token_id
+                .as_deref(),
+            Some("ops@pve!envdef")
+        );
+        assert_eq!(
+            res_env
+                .nodes
+                .iter()
+                .find(|n| n.name == "pve02")
+                .unwrap()
+                .token_id
+                .as_deref(),
+            Some("admin@pve!node2")
+        );
+
+        // 4. TOML parsing of [defaults].token_id + resolve_node_token with bare UUIDs
+        let parsed: ConfigFile = toml::from_str(
+            r#"
+[defaults]
+token_id = "root@pam!pvectl"
+
+[[nodes]]
+name = "pve01"
+api_url = "https://192.0.2.1:8006"
+token_env = "PVECTL_TEST_DEF_TID_TOML_1"
+
+[[nodes]]
+name = "pve02"
+api_url = "https://192.0.2.2:8006"
+token_id = "custom@pve!tok2"
+token_env = "PVECTL_TEST_DEF_TID_TOML_2"
+"#,
+        )
+        .unwrap();
+        let resolved =
+            resolve_config_layers(None, Some(&parsed), &CliOverrides::default(), vec![]).unwrap();
+        let uuid = "12345678-1234-1234-1234-123456789abc";
+        std::env::set_var("PVECTL_TEST_DEF_TID_TOML_1", uuid);
+        std::env::set_var("PVECTL_TEST_DEF_TID_TOML_2", uuid);
+        let tok1 = resolve_node_token(&resolved.nodes[0]).unwrap();
+        let tok2 = resolve_node_token(&resolved.nodes[1]).unwrap();
+        std::env::remove_var("PVECTL_TEST_DEF_TID_TOML_1");
+        std::env::remove_var("PVECTL_TEST_DEF_TID_TOML_2");
+        assert_eq!(tok1, format!("PVEAPIToken=root@pam!pvectl={uuid}"));
+        assert_eq!(tok2, format!("PVEAPIToken=custom@pve!tok2={uuid}"));
     }
 }
