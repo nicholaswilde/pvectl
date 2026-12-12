@@ -1,6 +1,6 @@
 [package]
 name = "pvectl"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2021"
 authors = ["Nicholas Wilde"]
 description = "A fast, agent-friendly Rust CLI for Proxmox VE"
