@@ -25,8 +25,9 @@ use crate::ssh::SshOptions;
 
 use super::ct::{
     self, build_net0_value, format_pct_display, natural_cmp, non_empty_ssh_err, pct_exec_vec,
-    poll_dhcp_ipv4, resolve_expected_guest, resolve_template_volid, rollback_ct, template_filename,
-    RemoteRunner, SshRunner, DHCP_POLL_ATTEMPTS, DHCP_POLL_INTERVAL,
+    poll_dhcp_ipv4, resolve_expected_guest_fast_path, resolve_template_volid, rollback_ct,
+    template_filename, verify_fast_path_guest_status, RemoteRunner, SshRunner, DHCP_POLL_ATTEMPTS,
+    DHCP_POLL_INTERVAL,
 };
 
 #[derive(Debug, Clone, Serialize)]
@@ -566,8 +567,9 @@ pub async fn run_ct_export(
     let dumpdir = validate_dumpdir(&args.dumpdir)?;
 
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, node_cfg, client) =
-        resolve_expected_guest(&coord, cfg, &args.target, GuestKind::Lxc).await?;
+    let (mut guest, node_cfg, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, &args.target, GuestKind::Lxc).await?;
+    verify_fast_path_guest_status(&client, &mut guest, GuestKind::Lxc).await?;
 
     let dest_path = join_dumpdir_file(&dumpdir, &dest_filename);
     let volid = format!("{}:vztmpl/{dest_filename}", args.storage);

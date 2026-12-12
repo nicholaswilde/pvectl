@@ -1134,7 +1134,7 @@ pub(crate) async fn resolve_expected_guest_fast_path(
     resolve_expected_guest(coord, cfg, target, expected_kind).await
 }
 
-async fn map_missing_guest_error(
+pub(crate) async fn map_missing_guest_error(
     client: &ProxmoxClient,
     guest: &GuestInfo,
     expected_kind: GuestKind,
@@ -1164,6 +1164,42 @@ async fn map_missing_guest_error(
     PvectlError::NotFound {
         target: format!("{}/{}", guest.node, guest.vmid),
     }
+}
+
+/// On fast-path targets (`status == "unknown"`), probe `/status/current` once to verify guest
+/// existence and expected kind while populating `guest.status` and `guest.name`.
+pub(crate) async fn verify_fast_path_guest_status(
+    client: &ProxmoxClient,
+    guest: &mut GuestInfo,
+    expected_kind: GuestKind,
+) -> Result<()> {
+    if !guest.status.eq_ignore_ascii_case("unknown") {
+        return Ok(());
+    }
+    let val = match client
+        .get_guest_status(&guest.node, expected_kind, guest.vmid)
+        .await
+    {
+        Ok(val) => val,
+        Err(err) => {
+            return Err(map_missing_guest_error(client, guest, expected_kind, err).await);
+        }
+    };
+    if let Some(status) = val
+        .get("status")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        guest.status = status.to_string();
+    }
+    if let Some(name) = val
+        .get("name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        guest.name = name.to_string();
+    }
+    Ok(())
 }
 
 pub(crate) async fn run_guest_power(
@@ -1311,7 +1347,7 @@ pub(crate) async fn run_guest_clone(
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
     let (guest, node_cfg, client) =
-        resolve_expected_guest(&coord, cfg, &args.source, expected_kind).await?;
+        resolve_expected_guest_fast_path(&coord, cfg, &args.source, expected_kind).await?;
 
     let newid = match args.newid {
         Some(id) => id,
@@ -1326,9 +1362,15 @@ pub(crate) async fn run_guest_clone(
         full: args.full,
     };
 
-    let upid = client
+    let upid = match client
         .clone_guest(&guest.node, guest.kind, guest.vmid, &opts)
-        .await?;
+        .await
+    {
+        Ok(upid) => upid,
+        Err(err) => {
+            return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+        }
+    };
 
     let task_status = if args.wait {
         let st = client
@@ -2024,12 +2066,13 @@ async fn run_ct_backup(
     out: &mut dyn Write,
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, _node_cfg, client) =
-        resolve_expected_guest(&coord, cfg, &args.target, GuestKind::Lxc).await?;
+    let (mut guest, _node_cfg, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, &args.target, GuestKind::Lxc).await?;
+    verify_fast_path_guest_status(&client, &mut guest, GuestKind::Lxc).await?;
 
     ensure_no_conflicting_backup_tasks(&client, &guest.node, guest.vmid).await?;
 
-    let upid = client
+    let upid = match client
         .backup_guest(
             &guest.node,
             &VzdumpOptions {
@@ -2039,7 +2082,13 @@ async fn run_ct_backup(
                 mode: args.mode.as_str(),
             },
         )
-        .await?;
+        .await
+    {
+        Ok(upid) => upid,
+        Err(err) => {
+            return Err(map_missing_guest_error(&client, &guest, GuestKind::Lxc, err).await);
+        }
+    };
 
     let task_status = if args.wait {
         let st = client
@@ -2527,14 +2576,28 @@ async fn run_ct_convert(
 ) -> Result<()> {
     let target_unprivileged = args.unprivileged;
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let (guest, node_cfg, client) =
-        resolve_expected_guest(&coord, cfg, &args.target, GuestKind::Lxc).await?;
+    let (mut guest, node_cfg, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, &args.target, GuestKind::Lxc).await?;
 
-    let config = client
+    let config = match client
         .get_guest_config(&guest.node, GuestKind::Lxc, guest.vmid)
-        .await?;
+        .await
+    {
+        Ok(config) => config,
+        Err(err) => {
+            return Err(map_missing_guest_error(&client, &guest, GuestKind::Lxc, err).await);
+        }
+    };
+    if guest.status.eq_ignore_ascii_case("unknown") {
+        if let Some(name) = config
+            .get("hostname")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        {
+            guest.name = name.to_string();
+        }
+    }
     let current_unprivileged = config_is_unprivileged(&config);
-    let was_running = guest.status.eq_ignore_ascii_case("running");
     let target_storage = args
         .target_storage
         .as_deref()
@@ -2572,6 +2635,9 @@ async fn run_ct_convert(
             &res,
         );
     }
+
+    verify_fast_path_guest_status(&client, &mut guest, GuestKind::Lxc).await?;
+    let was_running = guest.status.eq_ignore_ascii_case("running");
 
     if args.dry_run {
         if let Ok(active) = tokio::time::timeout(

@@ -6352,6 +6352,13 @@ async fn test_ct_backup_restore_and_convert_workflows() {
         })))
         .mount(&server)
         .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "caddy" }
+        })))
+        .mount(&server)
+        .await;
 
     let cfg_path = dir.path().join("pvectl-ct.toml");
     fs::write(
@@ -6549,6 +6556,13 @@ web = "pve04/101"
         .and(path("/api2/json/nodes/pve04/lxc/101/config"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "data": { "hostname": "caddy", "unprivileged": 1 }
+        })))
+        .mount(&lock_srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "caddy" }
         })))
         .mount(&lock_srv)
         .await;
@@ -9364,6 +9378,885 @@ k3s = "pve04/201"
     .await
     .unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "vm-running-ok\n");
+
+    unsafe { std::env::remove_var(env_name) };
+}
+
+#[tokio::test]
+async fn test_ct_vm_snap_fast_path_parity() {
+    let env_name = "PVECTL_TEST_FAST_PATH_PARITY_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=secret") };
+
+    // Fast-path server: deliberately does NOT mount /lxc or /qemu listing endpoints.
+    let server = MockServer::start().await;
+
+    // status/current for 101 (running LXC), 102 (stopped LXC), 201 (running QEMU), 99999 (missing)
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "caddy" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/102/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "stopped", "name": "caddy-stopped" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "running", "name": "k3s-node1" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/201/status/current"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve04/lxc/201.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/101/status/current"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve04/qemu-server/101.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/99999/status/current"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve04/lxc/99999.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/99999/status/current"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve04/qemu-server/99999.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+
+    // clone endpoints
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/clone"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "UPID:pve04:00003001:000ABCDE:67521000:vzclone:101:root@pam!pvectl:"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/clone"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "UPID:pve04:00003002:000ABCDF:67521001:qmclone:201:root@pam!pvectl:"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/201/clone"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve04/lxc/201.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/101/clone"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve04/qemu-server/101.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/99999/clone"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve04/lxc/99999.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/99999/clone"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve04/qemu-server/99999.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+
+    // tasks + vzdump
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("source", "active"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/vzdump"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "UPID:pve04:0000C101:00000001:67521200:vzdump:101:root@pam:"
+        })))
+        .mount(&server)
+        .await;
+
+    // config for convert (101, 102, 201 missing lxc, 99999 missing lxc)
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "hostname": "caddy", "unprivileged": 1 }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/102/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "hostname": "caddy-stopped", "unprivileged": 1 }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/201/config"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve04/lxc/201.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/99999/config"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "Configuration file 'nodes/pve04/lxc/99999.conf' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+
+    // snapshots: 101 (LXC), 201 (QEMU with LXC missing-config fallback), 99999 (both missing)
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/snapshot"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("snapshots.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/snapshot"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:ct-snap" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(
+            "/api2/json/nodes/pve04/lxc/101/snapshot/pre-upgrade/rollback",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:ct-rb" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/snapshot/pre-upgrade"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:ct-del" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/snapshot/nope"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "snapshot 'nope' does not exist\n"
+        })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/snapshot"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("snapshots.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/snapshot"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:vm-snap" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/201/snapshot/pre-upgrade/rollback",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:vm-rb" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/snapshot/pre-upgrade"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:vm-del" })))
+        .mount(&server)
+        .await;
+
+    for (vmid, conf_dir) in [
+        (201u64, "lxc"),
+        (99999u64, "lxc"),
+        (99999u64, "qemu-server"),
+    ] {
+        let kind_seg = if conf_dir == "lxc" { "lxc" } else { "qemu" };
+        let msg =
+            format!("Configuration file 'nodes/pve04/{conf_dir}/{vmid}.conf' does not exist\n");
+        for (m, suffix) in [
+            ("GET", ""),
+            ("POST", ""),
+            ("POST", "/pre-upgrade/rollback"),
+            ("DELETE", "/pre-upgrade"),
+        ] {
+            Mock::given(method(m))
+                .and(path(format!(
+                    "/api2/json/nodes/pve04/{kind_seg}/{vmid}/snapshot{suffix}"
+                )))
+                .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+                    "data": null,
+                    "message": msg
+                })))
+                .mount(&server)
+                .await;
+        }
+    }
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "json"
+concurrency = 4
+timeout_secs = 5
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+
+[aliases]
+web = "pve04/101"
+db = "pve04/201"
+"#,
+            server.uri()
+        ),
+    )
+    .unwrap();
+
+    // 1. ct clone & vm clone via -n pve04 + numeric vmid AND alias without -n
+    for (target, node_opt) in [("101", Some("pve04")), ("web", None)] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Clone(GuestCloneArgs {
+                        source: target.into(),
+                        name: Some("caddy-clone".into()),
+                        newid: Some(150),
+                        target_node: None,
+                        storage: None,
+                        full: false,
+                        wait: false,
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(val["source_vmid"], 101);
+        assert_eq!(val["newid"], 150);
+    }
+
+    for (target, node_opt) in [("201", Some("pve04")), ("db", None)] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Vm(VmArgs {
+                    command: VmCommands::Clone(GuestCloneArgs {
+                        source: target.into(),
+                        name: Some("k3s-clone".into()),
+                        newid: Some(250),
+                        target_node: None,
+                        storage: None,
+                        full: false,
+                        wait: false,
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(val["source_vmid"], 201);
+        assert_eq!(val["newid"], 250);
+    }
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Clone(GuestCloneArgs {
+                    source: "201".into(),
+                    name: None,
+                    newid: Some(300),
+                    target_node: None,
+                    storage: None,
+                    full: false,
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Clone(GuestCloneArgs {
+                    source: "101".into(),
+                    name: None,
+                    newid: Some(301),
+                    target_node: None,
+                    storage: None,
+                    full: false,
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+    for cmd in [
+        Commands::Ct(CtArgs {
+            command: CtCommands::Clone(GuestCloneArgs {
+                source: "99999".into(),
+                name: None,
+                newid: Some(302),
+                target_node: None,
+                storage: None,
+                full: false,
+                wait: false,
+            }),
+        }),
+        Commands::Vm(VmArgs {
+            command: VmCommands::Clone(GuestCloneArgs {
+                source: "99999".into(),
+                name: None,
+                newid: Some(303),
+                target_node: None,
+                storage: None,
+                full: false,
+                wait: false,
+            }),
+        }),
+    ] {
+        let mut out = Vec::new();
+        let err = pvectl::run(
+            sample_cli(
+                cmd,
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                Some("pve04"),
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::NotFound { ref target } if target == "pve04/99999"));
+    }
+
+    // 2. ct backup via -n pve04 101 and alias web; wrong-kind & missing do not hit POST /vzdump
+    for (target, node_opt) in [("101", Some("pve04")), ("web", None)] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Backup(CtBackupArgs {
+                        target: target.into(),
+                        storage: Some("local".into()),
+                        compress: ExportCompress::Zstd,
+                        mode: BackupMode::Snapshot,
+                        wait: false,
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(val["vmid"], 101);
+        assert_eq!(val["name"], "caddy");
+    }
+
+    let vzdump_count_before = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path() == "/api2/json/nodes/pve04/vzdump")
+        .count();
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Backup(CtBackupArgs {
+                    target: "201".into(),
+                    storage: None,
+                    compress: ExportCompress::Zstd,
+                    mode: BackupMode::Snapshot,
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Backup(CtBackupArgs {
+                    target: "99999".into(),
+                    storage: None,
+                    compress: ExportCompress::Zstd,
+                    mode: BackupMode::Snapshot,
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { ref target } if target == "pve04/99999"));
+
+    let vzdump_count_after = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path() == "/api2/json/nodes/pve04/vzdump")
+        .count();
+    assert_eq!(vzdump_count_before, vzdump_count_after);
+
+    // 3. ct export via -n pve04 101 and alias web; wrong-kind & missing rejected
+    for (target, node_opt) in [("101", Some("pve04")), ("web", None)] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Export(CtExportArgs {
+                        target: target.into(),
+                        dest: "custom".into(),
+                        compress: ExportCompress::Zstd,
+                        dumpdir: "/var/lib/vz/template/cache".into(),
+                        storage: "local".into(),
+                        force: false,
+                        dry_run: true,
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(val["vmid"], 101);
+        assert_eq!(val["status"], "dry-run");
+    }
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Export(CtExportArgs {
+                    target: "201".into(),
+                    dest: "custom".into(),
+                    compress: ExportCompress::Zstd,
+                    dumpdir: "/var/lib/vz/template/cache".into(),
+                    storage: "local".into(),
+                    force: false,
+                    dry_run: true,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Export(CtExportArgs {
+                    target: "99999".into(),
+                    dest: "custom".into(),
+                    compress: ExportCompress::Zstd,
+                    dumpdir: "/var/lib/vz/template/cache".into(),
+                    storage: "local".into(),
+                    force: false,
+                    dry_run: true,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { ref target } if target == "pve04/99999"));
+
+    // 4. ct convert: unchanged skips status/current; running & stopped preserve stop/start semantics
+    let status_101_before = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path() == "/api2/json/nodes/pve04/lxc/101/status/current")
+        .count();
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Convert(CtConvertArgs {
+                    target: "101".into(),
+                    privileged: false,
+                    unprivileged: true,
+                    backup_storage: "local".into(),
+                    target_storage: None,
+                    dry_run: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let unchanged: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(unchanged["status"], "unchanged");
+    assert_eq!(unchanged["name"], "caddy");
+
+    let status_101_after = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path() == "/api2/json/nodes/pve04/lxc/101/status/current")
+        .count();
+    assert_eq!(status_101_before, status_101_after);
+
+    for (target, node_opt) in [("101", Some("pve04")), ("web", None)] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Ct(CtArgs {
+                    command: CtCommands::Convert(CtConvertArgs {
+                        target: target.into(),
+                        privileged: true,
+                        unprivileged: false,
+                        backup_storage: "local".into(),
+                        target_storage: None,
+                        dry_run: true,
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_opt,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        let cmds = val["commands"].as_array().unwrap();
+        assert_eq!(cmds.first().unwrap(), "pct stop 101");
+        assert!(cmds.iter().any(|c| c == "pct start 101"));
+    }
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Convert(CtConvertArgs {
+                    target: "102".into(),
+                    privileged: true,
+                    unprivileged: false,
+                    backup_storage: "local".into(),
+                    target_storage: None,
+                    dry_run: true,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let stopped_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let stopped_cmds = stopped_val["commands"].as_array().unwrap();
+    assert!(!stopped_cmds.iter().any(|c| c == "pct stop 102"));
+    assert!(!stopped_cmds.iter().any(|c| c == "pct start 102"));
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Convert(CtConvertArgs {
+                    target: "201".into(),
+                    privileged: true,
+                    unprivileged: false,
+                    backup_storage: "local".into(),
+                    target_storage: None,
+                    dry_run: true,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Convert(CtConvertArgs {
+                    target: "99999".into(),
+                    privileged: true,
+                    unprivileged: false,
+                    backup_storage: "local".into(),
+                    target_storage: None,
+                    dry_run: true,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { ref target } if target == "pve04/99999"));
+
+    // 5. snap ls|create|rollback|del for LXC (101/web) and QEMU (201/db)
+    for (target, node_opt) in [
+        ("101", Some("pve04")),
+        ("web", None),
+        ("201", Some("pve04")),
+        ("db", None),
+    ] {
+        for cmd in [
+            SnapCommands::Ls {
+                target: target.into(),
+            },
+            SnapCommands::Create {
+                target: target.into(),
+                name: "s1".into(),
+                description: None,
+                vmstate: false,
+                wait: false,
+            },
+            SnapCommands::Rollback {
+                target: target.into(),
+                name: "pre-upgrade".into(),
+                wait: false,
+            },
+            SnapCommands::Del {
+                target: target.into(),
+                name: "pre-upgrade".into(),
+                wait: false,
+            },
+        ] {
+            let mut out = Vec::new();
+            pvectl::run(
+                sample_cli(
+                    Commands::Snap(SnapArgs { command: cmd }),
+                    cfg_path.clone(),
+                    Some(OutputFormat::Json),
+                    node_opt,
+                ),
+                &mut out,
+            )
+            .await
+            .unwrap();
+        }
+    }
+
+    // snap create --vmstate hits qemu/201/snapshot directly without probing lxc/201/snapshot
+    let lxc_201_snap_before = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path() == "/api2/json/nodes/pve04/lxc/201/snapshot")
+        .count();
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Snap(SnapArgs {
+                command: SnapCommands::Create {
+                    target: "201".into(),
+                    name: "s2".into(),
+                    description: None,
+                    vmstate: true,
+                    wait: false,
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let lxc_201_snap_after = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path() == "/api2/json/nodes/pve04/lxc/201/snapshot")
+        .count();
+    assert_eq!(lxc_201_snap_before, lxc_201_snap_after);
+
+    // snap missing guest (99999) returns NotFound("pve04/99999") across all 4 verbs
+    for cmd in [
+        SnapCommands::Ls {
+            target: "99999".into(),
+        },
+        SnapCommands::Create {
+            target: "99999".into(),
+            name: "s1".into(),
+            description: None,
+            vmstate: false,
+            wait: false,
+        },
+        SnapCommands::Rollback {
+            target: "99999".into(),
+            name: "pre-upgrade".into(),
+            wait: false,
+        },
+        SnapCommands::Del {
+            target: "99999".into(),
+            name: "pre-upgrade".into(),
+            wait: false,
+        },
+    ] {
+        let mut out = Vec::new();
+        let err = pvectl::run(
+            sample_cli(
+                Commands::Snap(SnapArgs { command: cmd }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                Some("pve04"),
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::NotFound { ref target } if target == "pve04/99999"));
+    }
+
+    // snap non-missing API error propagates directly without falling back to qemu
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Snap(SnapArgs {
+                command: SnapCommands::Del {
+                    target: "101".into(),
+                    name: "nope".into(),
+                    wait: false,
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::Api { status: 500, .. }));
+
+    // Verify 0 discovery requests hit the server across all fast-path runs
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(
+        reqs.iter()
+            .filter(|r| {
+                r.url.path() == "/api2/json/nodes/pve04/lxc"
+                    || r.url.path() == "/api2/json/nodes/pve04/qemu"
+            })
+            .count(),
+        0
+    );
+    assert_eq!(
+        reqs.iter()
+            .filter(|r| r.url.path() == "/api2/json/nodes/pve04/qemu/101/snapshot/nope")
+            .count(),
+        0
+    );
 
     unsafe { std::env::remove_var(env_name) };
 }
