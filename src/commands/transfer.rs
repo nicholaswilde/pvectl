@@ -12,7 +12,7 @@ use crate::output::write_output;
 use crate::pve::client::ProxmoxClient;
 use crate::pve::models::{GuestInfo, GuestKind};
 use crate::pve::{
-    resolve_target_with, try_fast_path_lxc, MultiNodeCoordinator, TargetResolveOptions,
+    resolve_target_with, try_fast_path_guest, MultiNodeCoordinator, TargetResolveOptions,
 };
 use crate::ssh::{run_ssh, run_ssh_raw, run_ssh_with_input, shell_escape, SshOptions};
 
@@ -495,47 +495,51 @@ async fn resolve_guest_and_ssh_host(
     let (effective_node, effective_target) = resolve_alias(&cfg.aliases, target, node_filter)?;
     let guest_kind = guest_type.map(GuestTypeFilter::into_guest_kind);
 
-    if let Some((guest, node_cfg)) =
-        try_fast_path_lxc(cfg, effective_node, effective_target, guest_kind, running)?
-    {
-        return Ok((guest, node_cfg.effective_ssh_host().to_string()));
-    }
-
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let (all_guests, warnings, from_cache) = coord
-        .list_guests_cached(cfg, effective_node, guest_kind)
-        .await?;
-    for warn in warnings {
-        eprintln!("warning: {warn}");
-    }
-    let opts = TargetResolveOptions {
-        running_only: running,
-        fuzzy,
-        kind: guest_kind,
+    let fast_path = match guest_kind {
+        Some(kind) if !running => try_fast_path_guest(cfg, effective_node, effective_target, kind)?,
+        _ => None,
     };
-    let guest = match resolve_target_with(effective_target, effective_node, &all_guests, opts) {
-        Ok(g) => g,
-        Err(PvectlError::NotFound { .. }) if from_cache => {
-            let (fresh_guests, fresh_warnings) = coord
-                .list_guests_by_kind(cfg, effective_node, guest_kind)
-                .await?;
-            for warn in fresh_warnings {
-                eprintln!("warning: {warn}");
-            }
-            resolve_target_with(effective_target, effective_node, &fresh_guests, opts)?
+    let (guest, node_cfg) = if let Some((guest, node_cfg)) = fast_path {
+        (guest, node_cfg)
+    } else {
+        let coord = MultiNodeCoordinator::from_config(cfg);
+        let (all_guests, warnings, from_cache) = coord
+            .list_guests_cached(cfg, effective_node, guest_kind)
+            .await?;
+        for warn in warnings {
+            eprintln!("warning: {warn}");
         }
-        Err(err) => return Err(err),
+        let opts = TargetResolveOptions {
+            running_only: running,
+            fuzzy,
+            kind: guest_kind,
+        };
+        let guest = match resolve_target_with(effective_target, effective_node, &all_guests, opts) {
+            Ok(g) => g,
+            Err(PvectlError::NotFound { .. }) if from_cache => {
+                let (fresh_guests, fresh_warnings) = coord
+                    .list_guests_by_kind(cfg, effective_node, guest_kind)
+                    .await?;
+                for warn in fresh_warnings {
+                    eprintln!("warning: {warn}");
+                }
+                resolve_target_with(effective_target, effective_node, &fresh_guests, opts)?
+            }
+            Err(err) => return Err(err),
+        };
+        let node_cfg = cfg
+            .nodes
+            .iter()
+            .find(|n| n.name == guest.node)
+            .ok_or_else(|| PvectlError::NotFound {
+                target: guest.node.clone(),
+            })?;
+        (guest, node_cfg)
     };
-    let node_cfg = cfg
-        .nodes
-        .iter()
-        .find(|n| n.name == guest.node)
-        .ok_or_else(|| PvectlError::NotFound {
-            target: guest.node.clone(),
-        })?;
     let ssh_host = match guest.kind {
         GuestKind::Lxc => node_cfg.effective_ssh_host().to_string(),
         GuestKind::Qemu => {
+            let coord = MultiNodeCoordinator::from_config(cfg);
             let client = coord.client_for_node(node_cfg)?;
             resolve_qemu_ssh_host(&guest, &client).await
         }
@@ -1254,5 +1258,207 @@ mod tests {
                 "expected InvalidInput for {bad_path}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn test_resolve_guest_and_ssh_host_qemu_fast_path() {
+        use std::collections::BTreeMap;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let env_name = "PVECTL_TEST_TRANSFER_VM_FAST_PATH_TOK";
+        unsafe { std::env::set_var(env_name, "root@pam!pvectl=secret") };
+
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/lxc"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": []
+            })))
+            .expect(0)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/qemu"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": []
+            })))
+            .expect(0)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/api2/json/nodes/pve04/qemu/201/agent/network-get-interfaces",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": {
+                    "result": [{
+                        "name": "ens18",
+                        "ip-addresses": [{
+                            "ip-address": "192.168.1.201",
+                            "ip-address-type": "ipv4",
+                            "prefix": 24
+                        }]
+                    }]
+                }
+            })))
+            .expect(2)
+            .mount(&server)
+            .await;
+
+        let base_node_pve04 = crate::config::NodeConfig {
+            name: "pve04".to_string(),
+            api_url: server.uri(),
+            ssh_host: Some("pve04-ssh".to_string()),
+            token_id: None,
+            token_env: Some(env_name.to_string()),
+            token_cmd: None,
+            keyring_user: None,
+            mac: None,
+            broadcast: None,
+            wol_relay: None,
+            insecure: Some(true),
+        };
+        let unreachable_pve03 = crate::config::NodeConfig {
+            name: "pve03".to_string(),
+            api_url: "http://127.0.0.1:1".to_string(),
+            ssh_host: Some("pve03-ssh".to_string()),
+            token_id: None,
+            token_env: Some(env_name.to_string()),
+            token_cmd: None,
+            keyring_user: None,
+            mac: None,
+            broadcast: None,
+            wol_relay: None,
+            insecure: Some(true),
+        };
+        let mut aliases = BTreeMap::new();
+        aliases.insert("k3s".to_string(), "pve04/201".to_string());
+
+        let base_cfg = ResolvedConfig {
+            output: crate::config::OutputFormat::Plain,
+            concurrency: 2,
+            timeout_secs: 5,
+            insecure: true,
+            logs_since: crate::config::DEFAULT_LOGS_SINCE.to_string(),
+            ssh_control_master: crate::config::DEFAULT_SSH_CONTROL_MASTER,
+            ssh_control_persist: crate::config::DEFAULT_SSH_CONTROL_PERSIST_SECS,
+            guest_cache_ttl: crate::config::DEFAULT_GUEST_CACHE_TTL_SECS,
+            default_node: Some("pve04".to_string()),
+            default_token_id: None,
+            lxc_defaults: crate::config::ResolvedLxcDefaults::default(),
+            nodes: vec![base_node_pve04.clone(), unreachable_pve03.clone()],
+            aliases: aliases.clone(),
+            loaded_paths: vec![],
+        };
+
+        // 1. Explicit node + --type vm + numeric vmid skips /lxc and /qemu discovery
+        let (guest, ssh_host) =
+            resolve_guest_and_ssh_host("201", &base_cfg, false, false, Some(GuestTypeFilter::Vm))
+                .await
+                .unwrap();
+        assert_eq!(guest.node, "pve04");
+        assert_eq!(guest.vmid, 201);
+        assert_eq!(guest.kind, GuestKind::Qemu);
+        assert_eq!(ssh_host, "192.168.1.201");
+
+        // 2. Alias k3s = "pve04/201" without default_node also hits QEMU VM fast-path
+        let mut cfg_no_default_node = base_cfg.clone();
+        cfg_no_default_node.default_node = None;
+        let (guest, ssh_host) = resolve_guest_and_ssh_host(
+            "k3s",
+            &cfg_no_default_node,
+            false,
+            false,
+            Some(GuestTypeFilter::Vm),
+        )
+        .await
+        .unwrap();
+        assert_eq!(guest.node, "pve04");
+        assert_eq!(guest.vmid, 201);
+        assert_eq!(ssh_host, "192.168.1.201");
+
+        // 3. Zero-token LXC fast-path still works without token configured
+        let mut cfg_no_tok = base_cfg.clone();
+        cfg_no_tok.nodes[0].token_env = None;
+        let (guest, ssh_host) = resolve_guest_and_ssh_host(
+            "101",
+            &cfg_no_tok,
+            false,
+            false,
+            Some(GuestTypeFilter::Lxc),
+        )
+        .await
+        .unwrap();
+        assert_eq!(guest.kind, GuestKind::Lxc);
+        assert_eq!(ssh_host, "pve04-ssh");
+
+        // 4. Unknown node returns NotFound
+        let mut cfg_missing_node = base_cfg.clone();
+        cfg_missing_node.default_node = Some("missing".to_string());
+        let err = resolve_guest_and_ssh_host(
+            "201",
+            &cfg_missing_node,
+            false,
+            false,
+            Some(GuestTypeFilter::Vm),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::NotFound { .. }), "{err:?}");
+
+        drop(server);
+
+        // 5. running = true bypasses fast-path and queries /qemu discovery
+        let server2 = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/lxc"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": []
+            })))
+            .expect(0)
+            .mount(&server2)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/nodes/pve04/qemu"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": [{ "vmid": 201, "name": "k3s-node1", "status": "running" }]
+            })))
+            .expect(1)
+            .mount(&server2)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(
+                "/api2/json/nodes/pve04/qemu/201/agent/network-get-interfaces",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": {
+                    "result": [{
+                        "name": "ens18",
+                        "ip-addresses": [{
+                            "ip-address": "192.168.1.201",
+                            "ip-address-type": "ipv4",
+                            "prefix": 24
+                        }]
+                    }]
+                }
+            })))
+            .expect(1)
+            .mount(&server2)
+            .await;
+
+        let mut cfg_running = base_cfg;
+        cfg_running.nodes = vec![crate::config::NodeConfig {
+            api_url: server2.uri(),
+            ..base_node_pve04
+        }];
+        let (guest, ssh_host) =
+            resolve_guest_and_ssh_host("201", &cfg_running, true, false, Some(GuestTypeFilter::Vm))
+                .await
+                .unwrap();
+        assert_eq!(guest.name, "k3s-node1");
+        assert_eq!(ssh_host, "192.168.1.201");
+
+        unsafe { std::env::remove_var(env_name) };
     }
 }

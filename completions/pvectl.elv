@@ -76,7 +76,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;exec'= {
             cand --match 'Glob pattern matching guest hostname (e.g. ''web-*'')'
-            cand --type 'Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)'
+            cand --type 'Filter or fast-path by guest type (`--type lxc|vm` with `-n <node>` and numeric `<vmid>` skips guest-list discovery)'
             cand --cwd 'Working directory inside the guest before running the command'
             cand --env 'Environment variable to set inside the guest (KEY=VAL, repeatable)'
             cand --script 'Local script file to execute on the guest(s)'
@@ -103,7 +103,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -m 'File mode in octal (defaults to local file permissions on Unix; e.g. 0755)'
             cand --mode 'File mode in octal (defaults to local file permissions on Unix; e.g. 0755)'
             cand --perms 'File mode in octal (defaults to local file permissions on Unix; e.g. 0755)'
-            cand --type 'Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)'
+            cand --type 'Filter or fast-path by guest type (`--type lxc|vm` with `-n <node>` and numeric `<vmid>` skips guest-list discovery)'
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
             cand -n 'Filter or target a specific Proxmox node'
@@ -124,7 +124,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;pull'= {
-            cand --type 'Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)'
+            cand --type 'Filter or fast-path by guest type (`--type lxc|vm` with `-n <node>` and numeric `<vmid>` skips guest-list discovery)'
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
             cand -n 'Filter or target a specific Proxmox node'

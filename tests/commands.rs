@@ -9151,3 +9151,219 @@ insecure = true
     std::env::remove_var(env_name);
     assert!(matches!(err, PvectlError::NotFound { .. }), "{err:?}");
 }
+
+#[tokio::test]
+async fn test_qemu_vm_zero_discovery_fast_path_exec() {
+    let env_name = "PVECTL_TEST_EXEC_VM_FAST_PATH_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=secret") };
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .expect(0)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .expect(0)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": { "pid": 8001 } })))
+        .expect(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec-status"))
+        .and(query_param("pid", "8001"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "exited": 1, "exitcode": 0, "out-data": "vm-fast-ok\n" }
+        })))
+        .expect(2)
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "plain"
+concurrency = 2
+timeout_secs = 5
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{uri}"
+ssh_host = "pve04"
+token_env = "{env_name}"
+insecure = true
+
+[[nodes]]
+name = "pve03"
+api_url = "http://127.0.0.1:1"
+ssh_host = "pve03"
+token_env = "{env_name}"
+insecure = true
+
+[aliases]
+k3s = "pve04/201"
+"#,
+            uri = server.uri()
+        ),
+    )
+    .unwrap();
+
+    // 1. -n pve04 exec --type vm 201 skips /lxc and /qemu discovery
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Exec(ExecArgs {
+                target: Some("201".into()),
+                all: false,
+                match_glob: None,
+                running: false,
+                guest_type: Some(GuestTypeFilter::Vm),
+                fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
+                stream: false,
+                stdin: false,
+                cmd: vec!["uname".into(), "-a".into()],
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "vm-fast-ok\n");
+
+    // 2. Alias k3s = "pve04/201" without -n also hits QEMU VM fast-path
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Exec(ExecArgs {
+                target: Some("k3s".into()),
+                all: false,
+                match_glob: None,
+                running: false,
+                guest_type: Some(GuestTypeFilter::Vm),
+                fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
+                stream: false,
+                stdin: false,
+                cmd: vec!["uname".into(), "-a".into()],
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "vm-fast-ok\n");
+
+    // 3. -n missing exec --type vm 201 returns NotFound
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Exec(ExecArgs {
+                target: Some("201".into()),
+                all: false,
+                match_glob: None,
+                running: false,
+                guest_type: Some(GuestTypeFilter::Vm),
+                fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
+                stream: false,
+                stdin: false,
+                cmd: vec!["uname".into(), "-a".into()],
+            }),
+            cfg_path,
+            Some(OutputFormat::Plain),
+            Some("missing"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::NotFound { .. }), "{err:?}");
+
+    drop(server);
+
+    // 4. --running forces /qemu discovery
+    let server2 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .expect(0)
+        .mount(&server2)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "vmid": 201, "name": "k3s-node1", "status": "running" }]
+        })))
+        .expect(1)
+        .mount(&server2)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": { "pid": 8002 } })))
+        .expect(1)
+        .mount(&server2)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec-status"))
+        .and(query_param("pid", "8002"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "exited": 1, "exitcode": 0, "out-data": "vm-running-ok\n" }
+        })))
+        .expect(1)
+        .mount(&server2)
+        .await;
+
+    let cfg_path2 = write_cfg(dir.path(), &server2.uri(), env_name, "plain", false);
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Exec(ExecArgs {
+                target: Some("201".into()),
+                all: false,
+                match_glob: None,
+                running: true,
+                guest_type: Some(GuestTypeFilter::Vm),
+                fuzzy: false,
+                cwd: None,
+                env: vec![],
+                script: None,
+                stream: false,
+                stdin: false,
+                cmd: vec!["uname".into(), "-a".into()],
+            }),
+            cfg_path2,
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "vm-running-ok\n");
+
+    unsafe { std::env::remove_var(env_name) };
+}

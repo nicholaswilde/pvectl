@@ -72,7 +72,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand ls" -s t -l timeout -d 'Re
 complete -c pvectl -n "__fish_pvectl_using_subcommand ls" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ls" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l match -d 'Glob pattern matching guest hostname (e.g. \'web-*\')' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l type -d 'Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)' -r -f -a "lxc\t''
+complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l type -d 'Filter or fast-path by guest type (`--type lxc|vm` with `-n <node>` and numeric `<vmid>` skips guest-list discovery)' -r -f -a "lxc\t''
 vm\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l cwd -d 'Working directory inside the guest before running the command' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l env -d 'Environment variable to set inside the guest (KEY=VAL, repeatable)' -r
@@ -92,7 +92,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l stdin -d 'Forward
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand push" -s m -l mode -l perms -d 'File mode in octal (defaults to local file permissions on Unix; e.g. 0755)' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand push" -l type -d 'Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)' -r -f -a "lxc\t''
+complete -c pvectl -n "__fish_pvectl_using_subcommand push" -l type -d 'Filter or fast-path by guest type (`--type lxc|vm` with `-n <node>` and numeric `<vmid>` skips guest-list discovery)' -r -f -a "lxc\t''
 vm\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand push" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand push" -s n -l node -d 'Filter or target a specific Proxmox node' -r
@@ -107,7 +107,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand push" -l running -d 'Restr
 complete -c pvectl -n "__fish_pvectl_using_subcommand push" -l fuzzy -d 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand push" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand push" -s h -l help -d 'Print help'
-complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -l type -d 'Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)' -r -f -a "lxc\t''
+complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -l type -d 'Filter or fast-path by guest type (`--type lxc|vm` with `-n <node>` and numeric `<vmid>` skips guest-list discovery)' -r -f -a "lxc\t''
 vm\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand pull" -s n -l node -d 'Filter or target a specific Proxmox node' -r

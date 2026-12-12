@@ -203,7 +203,7 @@ pub struct ExecArgs {
     #[arg(long)]
     pub running: bool,
 
-    /// Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)
+    /// Filter or fast-path by guest type (`--type lxc|vm` with `-n <node>` and numeric `<vmid>` skips guest-list discovery)
     #[arg(long = "type", value_enum)]
     pub guest_type: Option<GuestTypeFilter>,
 
@@ -258,7 +258,7 @@ pub struct PushArgs {
     #[arg(long)]
     pub running: bool,
 
-    /// Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)
+    /// Filter or fast-path by guest type (`--type lxc|vm` with `-n <node>` and numeric `<vmid>` skips guest-list discovery)
     #[arg(long = "type", value_enum)]
     pub guest_type: Option<GuestTypeFilter>,
 
@@ -297,7 +297,7 @@ pub struct PullArgs {
     #[arg(long)]
     pub running: bool,
 
-    /// Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)
+    /// Filter or fast-path by guest type (`--type lxc|vm` with `-n <node>` and numeric `<vmid>` skips guest-list discovery)
     #[arg(long = "type", value_enum)]
     pub guest_type: Option<GuestTypeFilter>,
 

@@ -61,7 +61,7 @@ _arguments "${_arguments_options[@]}" : \
 (exec)
 _arguments "${_arguments_options[@]}" : \
 '--match=[Glob pattern matching guest hostname (e.g. '\''web-*'\'')]:GLOB:_default' \
-'--type=[Filter or fast-path by guest type (\`--type lxc\` with \`-n <node>\` and numeric \`<vmid>\` skips API discovery)]:GUEST_TYPE:(lxc vm)' \
+'--type=[Filter or fast-path by guest type (\`--type lxc|vm\` with \`-n <node>\` and numeric \`<vmid>\` skips guest-list discovery)]:GUEST_TYPE:(lxc vm)' \
 '--cwd=[Working directory inside the guest before running the command]:DIR:_default' \
 '*--env=[Environment variable to set inside the guest (KEY=VAL, repeatable)]:KEY=VAL:_default' \
 '--script=[Local script file to execute on the guest(s)]:PATH:_files' \
@@ -92,7 +92,7 @@ _arguments "${_arguments_options[@]}" : \
 '-m+[File mode in octal (defaults to local file permissions on Unix; e.g. 0755)]:OCTAL:_default' \
 '--mode=[File mode in octal (defaults to local file permissions on Unix; e.g. 0755)]:OCTAL:_default' \
 '--perms=[File mode in octal (defaults to local file permissions on Unix; e.g. 0755)]:OCTAL:_default' \
-'--type=[Filter or fast-path by guest type (\`--type lxc\` with \`-n <node>\` and numeric \`<vmid>\` skips API discovery)]:GUEST_TYPE:(lxc vm)' \
+'--type=[Filter or fast-path by guest type (\`--type lxc|vm\` with \`-n <node>\` and numeric \`<vmid>\` skips guest-list discovery)]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -116,7 +116,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (pull)
 _arguments "${_arguments_options[@]}" : \
-'--type=[Filter or fast-path by guest type (\`--type lxc\` with \`-n <node>\` and numeric \`<vmid>\` skips API discovery)]:GUEST_TYPE:(lxc vm)' \
+'--type=[Filter or fast-path by guest type (\`--type lxc|vm\` with \`-n <node>\` and numeric \`<vmid>\` skips guest-list discovery)]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \

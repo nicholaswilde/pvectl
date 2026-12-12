@@ -81,7 +81,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         }
         'pvectl;exec' {
             [CompletionResult]::new('--match', '--match', [CompletionResultType]::ParameterName, 'Glob pattern matching guest hostname (e.g. ''web-*'')')
-            [CompletionResult]::new('--type', '--type', [CompletionResultType]::ParameterName, 'Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)')
+            [CompletionResult]::new('--type', '--type', [CompletionResultType]::ParameterName, 'Filter or fast-path by guest type (`--type lxc|vm` with `-n <node>` and numeric `<vmid>` skips guest-list discovery)')
             [CompletionResult]::new('--cwd', '--cwd', [CompletionResultType]::ParameterName, 'Working directory inside the guest before running the command')
             [CompletionResult]::new('--env', '--env', [CompletionResultType]::ParameterName, 'Environment variable to set inside the guest (KEY=VAL, repeatable)')
             [CompletionResult]::new('--script', '--script', [CompletionResultType]::ParameterName, 'Local script file to execute on the guest(s)')
@@ -109,7 +109,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('-m', '-m', [CompletionResultType]::ParameterName, 'File mode in octal (defaults to local file permissions on Unix; e.g. 0755)')
             [CompletionResult]::new('--mode', '--mode', [CompletionResultType]::ParameterName, 'File mode in octal (defaults to local file permissions on Unix; e.g. 0755)')
             [CompletionResult]::new('--perms', '--perms', [CompletionResultType]::ParameterName, 'File mode in octal (defaults to local file permissions on Unix; e.g. 0755)')
-            [CompletionResult]::new('--type', '--type', [CompletionResultType]::ParameterName, 'Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)')
+            [CompletionResult]::new('--type', '--type', [CompletionResultType]::ParameterName, 'Filter or fast-path by guest type (`--type lxc|vm` with `-n <node>` and numeric `<vmid>` skips guest-list discovery)')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
@@ -131,7 +131,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;pull' {
-            [CompletionResult]::new('--type', '--type', [CompletionResultType]::ParameterName, 'Filter or fast-path by guest type (`--type lxc` with `-n <node>` and numeric `<vmid>` skips API discovery)')
+            [CompletionResult]::new('--type', '--type', [CompletionResultType]::ParameterName, 'Filter or fast-path by guest type (`--type lxc|vm` with `-n <node>` and numeric `<vmid>` skips guest-list discovery)')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')

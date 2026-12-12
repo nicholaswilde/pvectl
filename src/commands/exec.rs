@@ -15,7 +15,7 @@ use crate::output::style_prefix;
 use crate::pve::client::ProxmoxClient;
 use crate::pve::models::{GuestInfo, GuestKind};
 use crate::pve::{
-    resolve_target_with, try_fast_path_lxc, MultiNodeCoordinator, TargetResolveOptions,
+    resolve_target_with, try_fast_path_guest, MultiNodeCoordinator, TargetResolveOptions,
 };
 use crate::ssh::{
     run_pct_exec, run_pct_exec_stream, run_pct_exec_stream_with_input, run_pct_exec_with_input,
@@ -340,13 +340,13 @@ pub async fn run(
     } else {
         let t = args.target.as_deref().unwrap_or_default();
         let (effective_node, effective_target) = resolve_alias(&cfg.aliases, t, node_filter)?;
-        if let Some((guest, _)) = try_fast_path_lxc(
-            cfg,
-            effective_node,
-            effective_target,
-            guest_kind,
-            args.running,
-        )? {
+        let fast_path = match guest_kind {
+            Some(kind) if !args.running => {
+                try_fast_path_guest(cfg, effective_node, effective_target, kind)?
+            }
+            _ => None,
+        };
+        if let Some((guest, _)) = fast_path {
             vec![guest]
         } else {
             let (all_guests, warnings, from_cache) = coord

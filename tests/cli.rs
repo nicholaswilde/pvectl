@@ -5889,3 +5889,198 @@ insecure = true
         .assert()
         .success();
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_qemu_vm_zero_discovery_fast_path() {
+    if !can_execute_binary() {
+        return;
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .expect(0)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .expect(0)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/exec"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("agent exec disabled"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/201/agent/network-get-interfaces",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu_interfaces.json")))
+        .expect(5)
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "plain"
+concurrency = 2
+timeout_secs = 10
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{uri}"
+ssh_host = "pve04"
+token_env = "PVECTL_TEST_CLI_VM_FAST_PATH_TOK"
+insecure = true
+
+[[nodes]]
+name = "pve03"
+api_url = "http://127.0.0.1:1"
+ssh_host = "pve03"
+token_env = "PVECTL_TEST_CLI_VM_FAST_PATH_TOK"
+insecure = true
+
+[aliases]
+k3s = "pve04/201"
+"#,
+            uri = server.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_str = cfg_path.to_str().unwrap();
+    let mock_path = install_mock_ssh(dir.path());
+
+    // 1. -n pve04 exec --type vm 201 -- uname -a
+    let cap_exec = dir.path().join("vm-exec-args.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_CLI_VM_FAST_PATH_TOK", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &cap_exec)
+        .env("MOCK_SSH_STDOUT", "vm-exec-ok")
+        .args([
+            "--config", cfg_str, "-n", "pve04", "exec", "--type", "vm", "201", "--", "uname", "-a",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("vm-exec-ok"));
+    let exec_args = fs::read_to_string(&cap_exec).unwrap();
+    assert!(
+        exec_args.lines().any(|l| l == "192.168.1.201"),
+        "expected SSH host 192.168.1.201 in args:\n{exec_args}"
+    );
+
+    // 2. exec --type vm k3s -- uname -a (alias)
+    let cap_alias = dir.path().join("vm-alias-args.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_CLI_VM_FAST_PATH_TOK", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &cap_alias)
+        .env("MOCK_SSH_STDOUT", "vm-alias-ok")
+        .args([
+            "--config", cfg_str, "exec", "--type", "vm", "k3s", "--", "uname", "-a",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("vm-alias-ok"));
+    let alias_args = fs::read_to_string(&cap_alias).unwrap();
+    assert!(
+        alias_args.lines().any(|l| l == "192.168.1.201"),
+        "expected SSH host 192.168.1.201 in alias args:\n{alias_args}"
+    );
+
+    // 3. -n pve04 push --type vm <src> 201:/tmp/f.txt
+    let src_file = dir.path().join("upload.txt");
+    fs::write(&src_file, "hello vm fast-path\n").unwrap();
+    let cap_push_args = dir.path().join("vm-push-args.txt");
+    let cap_push_in = dir.path().join("vm-push-stdin.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_CLI_VM_FAST_PATH_TOK", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &cap_push_args)
+        .env("MOCK_SSH_CAPTURE_STDIN", &cap_push_in)
+        .args([
+            "--config",
+            cfg_str,
+            "-n",
+            "pve04",
+            "push",
+            "--type",
+            "vm",
+            src_file.to_str().unwrap(),
+            "201:/tmp/f.txt",
+        ])
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read_to_string(&cap_push_in).unwrap(),
+        "hello vm fast-path\n"
+    );
+    let push_args = fs::read_to_string(&cap_push_args).unwrap();
+    assert!(
+        push_args.lines().any(|l| l == "192.168.1.201"),
+        "expected SSH host 192.168.1.201 in push args:\n{push_args}"
+    );
+
+    // 4. push --type vm <src> k3s:/tmp/f.txt (alias)
+    let cap_push_alias = dir.path().join("vm-push-alias-args.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_CLI_VM_FAST_PATH_TOK", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &cap_push_alias)
+        .args([
+            "--config",
+            cfg_str,
+            "push",
+            "--type",
+            "vm",
+            src_file.to_str().unwrap(),
+            "k3s:/tmp/f.txt",
+        ])
+        .assert()
+        .success();
+    let push_alias_args = fs::read_to_string(&cap_push_alias).unwrap();
+    assert!(
+        push_alias_args.lines().any(|l| l == "192.168.1.201"),
+        "expected SSH host 192.168.1.201 in push alias args:\n{push_alias_args}"
+    );
+
+    // 5. -n pve04 pull --type vm 201:/tmp/f.txt <dest>
+    let pulled_file = dir.path().join("pulled.txt");
+    let cap_pull_args = dir.path().join("vm-pull-args.txt");
+    pvectl_bare(dir.path())
+        .env("PATH", &mock_path)
+        .env("PVECTL_TEST_CLI_VM_FAST_PATH_TOK", "root@pam!pvectl=secret")
+        .env("MOCK_SSH_CAPTURE_ARGS", &cap_pull_args)
+        .env("MOCK_SSH_STDOUT", "pulled-vm-fast-path")
+        .args([
+            "--config",
+            cfg_str,
+            "-n",
+            "pve04",
+            "pull",
+            "--type",
+            "vm",
+            "201:/tmp/f.txt",
+            pulled_file.to_str().unwrap(),
+        ])
+        .assert()
+        .success();
+    assert_eq!(
+        fs::read_to_string(&pulled_file).unwrap(),
+        "pulled-vm-fast-path\n"
+    );
+    let pull_args = fs::read_to_string(&cap_pull_args).unwrap();
+    assert!(
+        pull_args.lines().any(|l| l == "192.168.1.201"),
+        "expected SSH host 192.168.1.201 in pull args:\n{pull_args}"
+    );
+}
