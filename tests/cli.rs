@@ -3723,7 +3723,8 @@ async fn cli_resolve_command() {
                 { "vmid": 102, "name": "homepage", "status": "running" },
                 { "vmid": 112, "name": "home-assistant", "status": "running" },
                 { "vmid": 113, "name": "dup-ct", "status": "running" },
-                { "vmid": 114, "name": "dup-ct", "status": "running" }
+                { "vmid": 114, "name": "dup-ct", "status": "running" },
+                { "vmid": 115, "name": "v6only", "status": "running" }
             ]
         })))
         .mount(&server)
@@ -3739,7 +3740,30 @@ async fn cli_resolve_command() {
         .and(path("/api2/json/nodes/pve04/lxc/112/interfaces"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "data": [
-                { "name": "eth0", "inet": "10.0.0.112/24" }
+                {
+                    "name": "eth0",
+                    "inet": "10.0.0.112/24",
+                    "ip-addresses": [
+                        { "ip-address": "10.0.0.112", "ip-address-type": "inet", "prefix": 24 },
+                        { "ip-address": "2001:db8::112", "ip-address-type": "inet6", "prefix": 64 }
+                    ]
+                }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/115/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "name": "eth0",
+                    "inet6": "fe80::115/64",
+                    "ip-addresses": [
+                        { "ip-address": "fe80::115", "ip-address-type": "inet6", "prefix": 64 },
+                        { "ip-address": "2001:db8::115", "ip-address-type": "inet6", "prefix": 64 }
+                    ]
+                }
             ]
         })))
         .mount(&server)
@@ -3829,6 +3853,83 @@ async fn cli_resolve_command() {
         .assert()
         .failure()
         .code(1);
+
+    // --with-ip --ipv6 returns IPv6 address
+    let out_v6 = pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .args([
+            "--config",
+            cfg_str,
+            "resolve",
+            "--with-ip",
+            "--ipv6",
+            "-o",
+            "json",
+            "home-assistant",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let v_v6: serde_json::Value = serde_json::from_slice(&out_v6).unwrap();
+    assert_eq!(v_v6["ip"], "2001:db8::112");
+
+    // --with-ip on IPv6-only guest omits "ip" (no silent IPv6 fallback)
+    let out_no_fallback = pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .args([
+            "--config",
+            cfg_str,
+            "resolve",
+            "--with-ip",
+            "-o",
+            "json",
+            "v6only",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let v_no_fallback: serde_json::Value = serde_json::from_slice(&out_no_fallback).unwrap();
+    assert!(v_no_fallback.get("ip").is_none());
+
+    // --with-ip --ipv6 on IPv6-only guest returns IPv6
+    let out_v6_only = pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .args([
+            "--config",
+            cfg_str,
+            "resolve",
+            "--with-ip",
+            "--ipv6",
+            "-o",
+            "json",
+            "v6only",
+        ])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let v_v6_only: serde_json::Value = serde_json::from_slice(&out_v6_only).unwrap();
+    assert_eq!(v_v6_only["ip"], "2001:db8::115");
+
+    // --ipv4 and --ipv6 together fail with clap conflict error
+    pvectl_bare(dir.path())
+        .env("PVECTL_TEST_TOKEN", "user@pam!tok=secret")
+        .args([
+            "--config",
+            cfg_str,
+            "resolve",
+            "--with-ip",
+            "--ipv4",
+            "--ipv6",
+            "home-assistant",
+        ])
+        .assert()
+        .failure();
 }
 
 #[cfg(unix)]

@@ -345,9 +345,17 @@ pub struct ResolveArgs {
     #[arg(long)]
     pub fuzzy: bool,
 
-    /// Also fetch the guest's primary IP address
+    /// Also fetch the guest's primary IP address (defaults to IPv4 unless --ipv6 is set)
     #[arg(long = "with-ip")]
     pub with_ip: bool,
+
+    /// Select IPv4 address only (default for --with-ip; implies --with-ip)
+    #[arg(long, conflicts_with = "ipv6")]
+    pub ipv4: bool,
+
+    /// Select IPv6 address only (implies --with-ip)
+    #[arg(long, conflicts_with = "ipv4")]
+    pub ipv6: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -2690,6 +2698,8 @@ mod tests {
                 assert!(!a.running);
                 assert!(!a.fuzzy);
                 assert!(!a.with_ip);
+                assert!(!a.ipv4);
+                assert!(!a.ipv6);
             }
             _ => panic!("expected resolve"),
         }
@@ -2718,9 +2728,70 @@ mod tests {
                 assert!(a.running);
                 assert!(a.fuzzy);
                 assert!(a.with_ip);
+                assert!(!a.ipv4);
+                assert!(!a.ipv6);
             }
             _ => panic!("expected resolve"),
         }
+
+        match Cli::try_parse_from(["pvectl", "resolve", "--with-ip", "--ipv4", "caddy"])
+            .unwrap()
+            .command
+        {
+            Commands::Resolve(a) => {
+                assert!(a.with_ip);
+                assert!(a.ipv4);
+                assert!(!a.ipv6);
+            }
+            _ => panic!("expected resolve"),
+        }
+
+        match Cli::try_parse_from(["pvectl", "resolve", "--with-ip", "--ipv6", "caddy"])
+            .unwrap()
+            .command
+        {
+            Commands::Resolve(a) => {
+                assert!(a.with_ip);
+                assert!(!a.ipv4);
+                assert!(a.ipv6);
+            }
+            _ => panic!("expected resolve"),
+        }
+
+        match Cli::try_parse_from(["pvectl", "resolve", "--ipv4", "caddy"])
+            .unwrap()
+            .command
+        {
+            Commands::Resolve(a) => {
+                assert!(!a.with_ip);
+                assert!(a.ipv4);
+                assert!(!a.ipv6);
+            }
+            _ => panic!("expected resolve"),
+        }
+
+        match Cli::try_parse_from(["pvectl", "resolve", "--ipv6", "caddy"])
+            .unwrap()
+            .command
+        {
+            Commands::Resolve(a) => {
+                assert!(!a.with_ip);
+                assert!(!a.ipv4);
+                assert!(a.ipv6);
+            }
+            _ => panic!("expected resolve"),
+        }
+
+        assert!(Cli::try_parse_from([
+            "pvectl",
+            "resolve",
+            "--with-ip",
+            "--ipv4",
+            "--ipv6",
+            "caddy",
+        ])
+        .is_err());
+        assert!(Cli::try_parse_from(["pvectl", "resolve", "--ipv4", "--ipv6", "caddy"]).is_err());
 
         let vm = Cli::try_parse_from(["pvectl", "resolve", "--type", "vm", "200"]).unwrap();
         match vm.command {

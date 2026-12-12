@@ -146,7 +146,9 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand resolve" -l concurrency -d
 complete -c pvectl -n "__fish_pvectl_using_subcommand resolve" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand resolve" -l running -d 'Restrict target resolution to running guests'
 complete -c pvectl -n "__fish_pvectl_using_subcommand resolve" -l fuzzy -d 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand resolve" -l with-ip -d 'Also fetch the guest\'s primary IP address'
+complete -c pvectl -n "__fish_pvectl_using_subcommand resolve" -l with-ip -d 'Also fetch the guest\'s primary IP address (defaults to IPv4 unless --ipv6 is set)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand resolve" -l ipv4 -d 'Select IPv4 address only (default for --with-ip; implies --with-ip)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand resolve" -l ipv6 -d 'Select IPv6 address only (implies --with-ip)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand resolve" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand resolve" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ct; and not __fish_seen_subcommand_from create start stop shutdown restart status config set clone export backup restore convert wait rm help" -s C -l config -d 'Explicit configuration file path' -r -F

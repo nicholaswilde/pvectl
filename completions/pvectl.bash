@@ -4016,7 +4016,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__resolve)
-            opts="-C -n -o -t -k -h --type --running --fuzzy --with-ip --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --type --running --fuzzy --with-ip --ipv4 --ipv6 --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

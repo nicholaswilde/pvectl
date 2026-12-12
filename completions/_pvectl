@@ -174,7 +174,9 @@ _arguments "${_arguments_options[@]}" : \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--running[Restrict target resolution to running guests]' \
 '--fuzzy[Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)]' \
-'--with-ip[Also fetch the guest'\''s primary IP address]' \
+'--with-ip[Also fetch the guest'\''s primary IP address (defaults to IPv4 unless --ipv6 is set)]' \
+'(--ipv6)--ipv4[Select IPv4 address only (default for --with-ip; implies --with-ip)]' \
+'(--ipv4)--ipv6[Select IPv6 address only (implies --with-ip)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \

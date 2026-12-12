@@ -4397,6 +4397,8 @@ async fn test_resolve_command() {
                     running: false,
                     fuzzy: false,
                     with_ip: false,
+                    ipv4: false,
+                    ipv6: false,
                 }),
                 cfg_path.clone(),
                 Some(fmt),
@@ -4438,6 +4440,8 @@ async fn test_resolve_command() {
                 running: false,
                 fuzzy: false,
                 with_ip: false,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -4460,6 +4464,8 @@ async fn test_resolve_command() {
                 running: false,
                 fuzzy: false,
                 with_ip: false,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -4481,6 +4487,8 @@ async fn test_resolve_command() {
                     running: false,
                     fuzzy: true,
                     with_ip: false,
+                    ipv4: false,
+                    ipv6: false,
                 }),
                 cfg_path.clone(),
                 Some(OutputFormat::Json),
@@ -4504,6 +4512,8 @@ async fn test_resolve_command() {
                 running: false,
                 fuzzy: false,
                 with_ip: true,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -4530,6 +4540,8 @@ async fn test_resolve_command() {
                 running: false,
                 fuzzy: false,
                 with_ip: true,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Plain),
@@ -4553,6 +4565,8 @@ async fn test_resolve_command() {
                 running: false,
                 fuzzy: false,
                 with_ip: true,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -4577,6 +4591,8 @@ async fn test_resolve_command() {
                 running: false,
                 fuzzy: false,
                 with_ip: false,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -4598,6 +4614,8 @@ async fn test_resolve_command() {
                 running: true,
                 fuzzy: false,
                 with_ip: false,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -4620,6 +4638,8 @@ async fn test_resolve_command() {
                 running: false,
                 fuzzy: false,
                 with_ip: false,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -4643,6 +4663,8 @@ async fn test_resolve_command() {
                 running: true,
                 fuzzy: true,
                 with_ip: true,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -4665,6 +4687,8 @@ async fn test_resolve_command() {
                 running: true,
                 fuzzy: false,
                 with_ip: true,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -4689,6 +4713,8 @@ async fn test_resolve_command() {
                 running: false,
                 fuzzy: false,
                 with_ip: false,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -4709,6 +4735,8 @@ async fn test_resolve_command() {
                 running: false,
                 fuzzy: true,
                 with_ip: false,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -4719,6 +4747,357 @@ async fn test_resolve_command() {
     .await
     .unwrap_err();
     assert!(matches!(err, PvectlError::AmbiguousTarget { .. }));
+}
+
+#[tokio::test]
+async fn test_resolve_with_ip_ipv4_ipv6_flags() {
+    let env_name = "PVECTL_TEST_RESOLVE_IP_FAM_TOK";
+    unsafe { std::env::set_var(env_name, "user@pam!tok=secret") };
+
+    let srv = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 112, "name": "dual-ct", "status": "running" },
+                { "vmid": 114, "name": "v6only-ct", "status": "running" },
+                { "vmid": 115, "name": "v4only-ct", "status": "running" }
+            ]
+        })))
+        .mount(&srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 210, "name": "v6only-vm", "status": "running" }
+            ]
+        })))
+        .mount(&srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/112/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "name": "lo", "inet": "127.0.0.1/8", "inet6": "::1/128" },
+                {
+                    "name": "eth0",
+                    "inet": "10.0.0.112/24",
+                    "inet6": "fe80::1/64",
+                    "ip-addresses": [
+                        { "ip-address": "10.0.0.112", "ip-address-type": "inet", "prefix": 24 },
+                        { "ip-address": "fe80::1", "ip-address-type": "inet6", "prefix": 64 },
+                        { "ip-address": "2001:db8::112", "ip-address-type": "inet6", "prefix": 64 }
+                    ]
+                }
+            ]
+        })))
+        .mount(&srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/114/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "name": "lo", "inet6": "::1/128" },
+                {
+                    "name": "eth0",
+                    "inet6": "fe80::2/64",
+                    "ip-addresses": [
+                        { "ip-address": "fe80::2", "ip-address-type": "inet6", "prefix": 64 },
+                        { "ip-address": "2001:db8::114", "ip-address-type": "inet6", "prefix": 64 }
+                    ]
+                }
+            ]
+        })))
+        .mount(&srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/115/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "name": "eth0", "inet": "10.0.0.115/24", "inet6": "fe80::3/64" }
+            ]
+        })))
+        .mount(&srv)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/210/agent/network-get-interfaces",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "result": [
+                    {
+                        "name": "eth0",
+                        "ip-addresses": [
+                            { "ip-address": "fe80::210", "ip-address-type": "ipv6" },
+                            { "ip-address": "2001:db8::210", "ip-address-type": "ipv6" }
+                        ]
+                    }
+                ]
+            }
+        })))
+        .mount(&srv)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            "[defaults]\noutput = \"json\"\nconcurrency = 4\ntimeout_secs = 5\ninsecure = true\n\
+             [[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\ntoken_env = \"{env_name}\"\ninsecure = true\n",
+            srv.uri()
+        ),
+    )
+    .unwrap();
+
+    // 1. Dual-stack LXC: default --with-ip picks IPv4, --ipv4 picks IPv4, --ipv6 skips fe80:: and picks global IPv6
+    for (with_ip, ipv4, ipv6, expected) in [
+        (true, false, false, "10.0.0.112"),
+        (true, true, false, "10.0.0.112"),
+        (true, false, true, "2001:db8::112"),
+    ] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Resolve(ResolveArgs {
+                    target: "dual-ct".into(),
+                    guest_type: Some(GuestTypeFilter::Lxc),
+                    running: false,
+                    fuzzy: false,
+                    with_ip,
+                    ipv4,
+                    ipv6,
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(v["ip"], expected);
+    }
+
+    // Standalone --ipv6 / --ipv4 imply --with-ip and emit the IP column in Plain output
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "dual-ct".into(),
+                guest_type: Some(GuestTypeFilter::Lxc),
+                running: false,
+                fuzzy: false,
+                with_ip: false,
+                ipv4: false,
+                ipv6: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "lxc\tpve04\t112\tdual-ct\trunning\t2001:db8::112\n"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "dual-ct".into(),
+                guest_type: Some(GuestTypeFilter::Lxc),
+                running: false,
+                fuzzy: false,
+                with_ip: false,
+                ipv4: true,
+                ipv6: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "lxc\tpve04\t112\tdual-ct\trunning\t10.0.0.112\n"
+    );
+
+    // 2. IPv6-only LXC: --with-ip without --ipv6 omits IP (no silent fallback to IPv6)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "v6only-ct".into(),
+                guest_type: None,
+                running: false,
+                fuzzy: false,
+                with_ip: true,
+                ipv4: false,
+                ipv6: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert!(v.get("ip").is_none());
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "v6only-ct".into(),
+                guest_type: None,
+                running: false,
+                fuzzy: false,
+                with_ip: true,
+                ipv4: false,
+                ipv6: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "lxc\tpve04\t114\tv6only-ct\trunning\t-\n"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "v6only-ct".into(),
+                guest_type: None,
+                running: false,
+                fuzzy: false,
+                with_ip: true,
+                ipv4: true,
+                ipv6: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert!(v.get("ip").is_none());
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "v6only-ct".into(),
+                guest_type: None,
+                running: false,
+                fuzzy: false,
+                with_ip: true,
+                ipv4: false,
+                ipv6: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["ip"], "2001:db8::114");
+
+    // 3. IPv4-only LXC with only link-local IPv6: --ipv6 omits IP (no fallback to IPv4 or fe80::)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "v4only-ct".into(),
+                guest_type: None,
+                running: false,
+                fuzzy: false,
+                with_ip: true,
+                ipv4: false,
+                ipv6: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert!(v.get("ip").is_none());
+
+    // 4. IPv6-only QEMU VM: --with-ip omits IP; --with-ip --ipv6 returns IPv6
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "v6only-vm".into(),
+                guest_type: Some(GuestTypeFilter::Vm),
+                running: false,
+                fuzzy: false,
+                with_ip: true,
+                ipv4: false,
+                ipv6: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert!(v.get("ip").is_none());
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Resolve(ResolveArgs {
+                target: "v6only-vm".into(),
+                guest_type: Some(GuestTypeFilter::Vm),
+                running: false,
+                fuzzy: false,
+                with_ip: true,
+                ipv4: false,
+                ipv6: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(v["ip"], "2001:db8::210");
 }
 
 #[tokio::test]
@@ -5531,6 +5910,8 @@ homepage = "pve04/110"
                 running: false,
                 fuzzy: false,
                 with_ip: false,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -5554,6 +5935,8 @@ homepage = "pve04/110"
                 running: false,
                 fuzzy: false,
                 with_ip: false,
+                ipv4: false,
+                ipv6: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),

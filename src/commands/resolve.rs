@@ -40,15 +40,14 @@ pub async fn run(args: ResolveArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -
         )
         .await?;
 
-    let ip = if args.with_ip && guest.status.eq_ignore_ascii_case("running") {
+    let with_ip = args.with_ip || args.ipv4 || args.ipv6;
+    let ip = if with_ip && guest.status.eq_ignore_ascii_case("running") {
         let ifaces_res = match guest.kind {
             GuestKind::Lxc => client.get_lxc_interfaces(&guest.node, guest.vmid).await,
             GuestKind::Qemu => client.get_qemu_interfaces(&guest.node, guest.vmid).await,
         };
         match ifaces_res {
-            Ok(ifaces) => {
-                select_primary_ip(&ifaces, false).or_else(|| select_primary_ip(&ifaces, true))
-            }
+            Ok(ifaces) => select_primary_ip(&ifaces, args.ipv6),
             Err(PvectlError::Api { message, .. }) => {
                 eprintln!(
                     "warning: failed to fetch IP for {}/{}: {message}",
@@ -71,7 +70,7 @@ pub async fn run(args: ResolveArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -
         ip,
     };
 
-    write_resolve_output(&res, args.with_ip, cfg.output, out)
+    write_resolve_output(&res, with_ip, cfg.output, out)
 }
 
 /// Format and write a `ResolveResult` in `json`, `plain`, or `table` format.
