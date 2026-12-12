@@ -954,7 +954,7 @@ mod tests {
         assert!(STARTER_CONFIG.contains("# guest_cache_ttl ="));
         assert!(STARTER_CONFIG.contains("# [aliases]"));
 
-        let example = include_str!("../assets/config.example.toml");
+        let example = include_str!("../assets/config.example.toml").replace("\r\n", "\n");
         let starter_body = STARTER_CONFIG
             .split_once("[defaults]")
             .expect("starter has [defaults]")
