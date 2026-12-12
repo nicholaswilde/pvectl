@@ -218,7 +218,7 @@ impl ProxmoxClient {
             }
             if status.is_server_error() && attempt < max_attempts {
                 let text = resp.text().await.unwrap_or_default();
-                if is_missing_guest_config_message(&text) {
+                if is_permanent_server_error_message(&text) {
                     return Err(PvectlError::Api {
                         node: self.node_name.clone(),
                         status: status.as_u16(),
@@ -897,18 +897,34 @@ fn strip_cidr(addr: &str) -> String {
     addr.split('/').next().unwrap_or(addr).to_string()
 }
 
-pub(crate) fn is_missing_guest_config_message(raw: &str) -> bool {
-    let extracted = serde_json::from_str::<Value>(raw)
+fn extract_error_message(raw: &str) -> String {
+    serde_json::from_str::<Value>(raw)
         .ok()
         .and_then(|v| {
             v.get("message")
                 .and_then(|m| m.as_str())
                 .map(str::to_string)
         })
-        .unwrap_or_else(|| raw.to_string());
-    let lower = extracted.to_ascii_lowercase();
+        .unwrap_or_else(|| raw.to_string())
+}
+
+fn is_missing_guest_config_message_lower(lower: &str) -> bool {
     (lower.contains("configuration file") && lower.contains("does not exist"))
         || (lower.contains(".conf") && lower.contains("does not exist"))
+}
+
+pub(crate) fn is_missing_guest_config_message(raw: &str) -> bool {
+    is_missing_guest_config_message_lower(&extract_error_message(raw).to_ascii_lowercase())
+}
+
+pub(crate) fn is_permanent_server_error_message(raw: &str) -> bool {
+    let lower = extract_error_message(raw).to_ascii_lowercase();
+    is_missing_guest_config_message_lower(&lower)
+        || lower.contains("guest agent is not running")
+        || lower.contains("no qemu guest agent configured")
+        || lower.contains("ct is not running")
+        || ((lower.contains("vm ") || lower.contains("ct ") || lower.contains("container "))
+            && lower.contains("is not running"))
 }
 
 pub(crate) fn is_missing_guest_error(err: &PvectlError) -> bool {
@@ -932,5 +948,42 @@ mod tests {
         assert_eq!(encode_path_segment(upid), upid);
 
         assert_eq!(encode_path_segment("a/b?c#d%e f"), "a%2Fb%3Fc%23d%25e%20f");
+    }
+
+    #[test]
+    fn test_is_permanent_server_error_message() {
+        for msg in [
+            "QEMU guest agent is not running",
+            "No QEMU guest agent configured",
+            "CT is not running",
+            "CT 101 is not running",
+            "VM 121 is not running\n",
+            "Container '101' is not running",
+            "Configuration file 'nodes/pve03/lxc/99999.conf' does not exist\n",
+            r#"{"data":null,"message":"QEMU guest agent is not running\n"}"#,
+            r#"{"data":null,"message":"No QEMU guest agent configured\n"}"#,
+            r#"{"data":null,"message":"CT is not running\n"}"#,
+            r#"{"data":null,"message":"CT 101 is not running\n"}"#,
+            r#"{"data":null,"message":"VM 121 is not running\n"}"#,
+            r#"{"data":null,"message":"Configuration file 'nodes/pve03/qemu-server/99999.conf' does not exist\n"}"#,
+        ] {
+            assert!(
+                is_permanent_server_error_message(msg),
+                "expected permanent error for: {msg}"
+            );
+        }
+
+        for transient in [
+            "internal error",
+            "cluster not ready",
+            "timeout",
+            "",
+            r#"{"data":null,"message":"temporary server overload"}"#,
+        ] {
+            assert!(
+                !is_permanent_server_error_message(transient),
+                "expected retryable error for: {transient}"
+            );
+        }
     }
 }

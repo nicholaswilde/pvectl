@@ -189,6 +189,9 @@ concurrency = 8
 timeout_secs = 30
 insecure = true
 logs_since = "1h"
+# ssh_control_master = true
+# ssh_control_persist = 60
+# guest_cache_ttl = 15
 
 [lxc_defaults]
 unprivileged = false
@@ -197,12 +200,18 @@ bridge = "vmbr0"
 ip = "dhcp"
 ip6 = "slaac"
 template_match = "debian-13-standard"
+# nameserver = "192.168.1.88 192.168.1.250"
+# packages = ["openssh-server", "syncthing"]
+# password_cmd = "pass show proxmox/lxc-default-password"
+# ssh_public_keys = "~/.ssh/id_ed25519.pub"
 
 [[nodes]]
 name = "pve04"
 api_url = "https://192.0.2.10:8006"
 ssh_host = "pve04"
+# token_id = "root@pam!pvectl"
 token_env = "PVE04_API_TOKEN"
+# token_cmd = "pass show proxmox/pve04-api-token"
 insecure = true
 
 [[nodes]]
@@ -214,6 +223,11 @@ mac = "aa:bb:cc:dd:ee:ff"
 broadcast = "192.0.2.255"
 wol_relay = "pve04"
 insecure = true
+
+# Optional guest target aliases (<node>/<vmid> or <node>/<name>)
+# [aliases]
+# homepage = "pve04/110"
+# caddy = "pve04/caddy"
 "#;
 
 /// Return `~/.config/pvectl/config.toml` (or platform equivalent).
@@ -935,6 +949,23 @@ mod tests {
         assert_eq!(parsed.nodes.len(), 2);
         assert_eq!(parsed.defaults.output, Some(OutputFormat::Table));
         assert_eq!(parsed.defaults.logs_since.as_deref(), Some("1h"));
+        assert!(STARTER_CONFIG.contains("# token_id ="));
+        assert!(STARTER_CONFIG.contains("# token_cmd ="));
+        assert!(STARTER_CONFIG.contains("# guest_cache_ttl ="));
+        assert!(STARTER_CONFIG.contains("# [aliases]"));
+
+        let example = include_str!("../assets/config.example.toml");
+        let starter_body = STARTER_CONFIG
+            .split_once("[defaults]")
+            .expect("starter has [defaults]")
+            .1
+            .trim();
+        let example_body = example
+            .split_once("[defaults]")
+            .expect("example has [defaults]")
+            .1
+            .trim();
+        assert_eq!(starter_body, example_body);
     }
 
     #[test]

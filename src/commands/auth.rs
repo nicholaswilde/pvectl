@@ -15,7 +15,7 @@ use crate::output::{style_status, write_output};
 pub enum KeyringProbe {
     Present,
     Missing,
-    Invalid,
+    Invalid(String),
     Unavailable(String),
 }
 
@@ -65,10 +65,11 @@ impl KeyringStore for OsKeyringStore {
             Ok(secret) => {
                 if secret.trim().is_empty() {
                     KeyringProbe::Missing
-                } else if normalize_api_token_with_id(&secret, token_id).is_ok() {
-                    KeyringProbe::Present
                 } else {
-                    KeyringProbe::Invalid
+                    match normalize_api_token_with_id(&secret, token_id) {
+                        Ok(_) => KeyringProbe::Present,
+                        Err(e) => KeyringProbe::Invalid(e.to_string()),
+                    }
                 }
             }
             Err(keyring::Error::NoEntry) => KeyringProbe::Missing,
@@ -220,20 +221,19 @@ pub fn inspect_node_auth(
     if let Some(env_name) = &node.token_env {
         if let Some(val) = env_get(env_name) {
             if !val.trim().is_empty() {
-                return if normalize_api_token_with_id(&val, token_id).is_ok() {
-                    AuthNodeStatus {
+                return match normalize_api_token_with_id(&val, token_id) {
+                    Ok(_) => AuthNodeStatus {
                         node: node.name.clone(),
                         source: TokenSource::Env,
                         account,
                         detail: format!("env var '{env_name}'"),
-                    }
-                } else {
-                    AuthNodeStatus {
+                    },
+                    Err(e) => AuthNodeStatus {
                         node: node.name.clone(),
                         source: TokenSource::Invalid,
                         account,
-                        detail: format!("env var '{env_name}' has invalid token format"),
-                    }
+                        detail: format!("env var '{env_name}': {e}"),
+                    },
                 };
             }
         }
@@ -246,11 +246,11 @@ pub fn inspect_node_auth(
             account: account.clone(),
             detail: format!("keyring ({KEYRING_SERVICE}/{account})"),
         },
-        KeyringProbe::Invalid => AuthNodeStatus {
+        KeyringProbe::Invalid(reason) => AuthNodeStatus {
             node: node.name.clone(),
             source: TokenSource::Invalid,
             account: account.clone(),
-            detail: format!("keyring ({KEYRING_SERVICE}/{account}) has invalid token format"),
+            detail: format!("keyring ({KEYRING_SERVICE}/{account}): {reason}"),
         },
         KeyringProbe::Missing => {
             if let Some(cmd) = &node.token_cmd {
@@ -283,19 +283,19 @@ pub fn inspect_node_auth(
 
 fn inspect_token_cmd(node: &NodeConfig, account: String, cmd: &str) -> AuthNodeStatus {
     match crate::config::run_secret_cmd(cmd, "token_cmd") {
-        Ok(raw) if normalize_api_token_with_id(&raw, node.token_id.as_deref()).is_ok() => {
-            AuthNodeStatus {
+        Ok(raw) => match normalize_api_token_with_id(&raw, node.token_id.as_deref()) {
+            Ok(_) => AuthNodeStatus {
                 node: node.name.clone(),
                 source: TokenSource::Cmd,
                 account,
                 detail: "token_cmd".to_string(),
-            }
-        }
-        Ok(_) => AuthNodeStatus {
-            node: node.name.clone(),
-            source: TokenSource::Invalid,
-            account,
-            detail: "token_cmd returned invalid token format".to_string(),
+            },
+            Err(e) => AuthNodeStatus {
+                node: node.name.clone(),
+                source: TokenSource::Invalid,
+                account,
+                detail: format!("token_cmd: {e}"),
+            },
         },
         Err(e) => AuthNodeStatus {
             node: node.name.clone(),
@@ -427,13 +427,10 @@ mod tests {
                 return KeyringProbe::Unavailable(reason.clone());
             }
             match self.entries.borrow().get(account) {
-                Some(s) if !s.trim().is_empty() => {
-                    if normalize_api_token_with_id(s, token_id).is_ok() {
-                        KeyringProbe::Present
-                    } else {
-                        KeyringProbe::Invalid
-                    }
-                }
+                Some(s) if !s.trim().is_empty() => match normalize_api_token_with_id(s, token_id) {
+                    Ok(_) => KeyringProbe::Present,
+                    Err(e) => KeyringProbe::Invalid(e.to_string()),
+                },
                 _ => KeyringProbe::Missing,
             }
         }
@@ -863,7 +860,17 @@ mod tests {
         bad_node.token_cmd = Some(bad_cmd.to_string());
         let st_bad = inspect_node_auth(&bad_node, &miss_store, |_| None);
         assert_eq!(st_bad.source, TokenSource::Invalid);
-        assert!(st_bad.detail.contains("invalid token format"));
+        assert!(
+            st_bad.detail.starts_with("token_cmd: "),
+            "{}",
+            st_bad.detail
+        );
+        assert!(
+            st_bad.detail.contains("user@realm!tokenid=secret"),
+            "{}",
+            st_bad.detail
+        );
+        assert!(!st_bad.detail.contains("bad-token-format"));
 
         let mut fail_node = node("pve04", None, None);
         fail_node.token_cmd = Some(fail_cmd.to_string());
@@ -954,14 +961,85 @@ mod tests {
         let st_cmd = inspect_node_auth(&n_cmd, &miss_store, |_| None);
         assert_eq!(st_cmd.source, TokenSource::Cmd);
 
-        // 6. inspect_node_auth reports Invalid when token_id is missing or malformed for bare UUID
+        // 6. inspect_node_auth reports Invalid with exact reason across env, keyring, and token_cmd
+        // when token_id is missing or malformed for bare UUID
         let n_no_id = node("pve04", Some("PVE04_BARE_TOK"), None);
         let st_no_id = inspect_node_auth(&n_no_id, &miss_store, |_| Some(uuid.to_string()));
         assert_eq!(st_no_id.source, TokenSource::Invalid);
+        assert!(
+            st_no_id.detail.contains("configure 'token_id'"),
+            "{}",
+            st_no_id.detail
+        );
+        assert!(!st_no_id.detail.contains(uuid));
 
         let mut n_bad_id = node("pve04", Some("PVE04_BARE_TOK"), None);
         n_bad_id.token_id = Some("invalid-id".to_string());
         let st_bad_id = inspect_node_auth(&n_bad_id, &miss_store, |_| Some(uuid.to_string()));
         assert_eq!(st_bad_id.source, TokenSource::Invalid);
+        assert!(
+            st_bad_id
+                .detail
+                .contains("token_id must have form 'user@realm!tokenid'"),
+            "{}",
+            st_bad_id.detail
+        );
+        assert!(!st_bad_id.detail.contains(uuid));
+
+        let kr_no_id = MockKeyring::new();
+        kr_no_id
+            .entries
+            .borrow_mut()
+            .insert("pve04".to_string(), uuid.to_string());
+        let st_kr_no_id = inspect_node_auth(&node("pve04", None, None), &kr_no_id, |_| None);
+        assert_eq!(st_kr_no_id.source, TokenSource::Invalid);
+        assert!(
+            st_kr_no_id.detail.contains("configure 'token_id'"),
+            "{}",
+            st_kr_no_id.detail
+        );
+        assert!(!st_kr_no_id.detail.contains(uuid));
+
+        let mut n_kr_bad_id = node("pve04", None, None);
+        n_kr_bad_id.token_id = Some("invalid-id".to_string());
+        let st_kr_bad_id = inspect_node_auth(&n_kr_bad_id, &kr_no_id, |_| None);
+        assert_eq!(st_kr_bad_id.source, TokenSource::Invalid);
+        assert!(
+            st_kr_bad_id
+                .detail
+                .contains("token_id must have form 'user@realm!tokenid'"),
+            "{}",
+            st_kr_bad_id.detail
+        );
+        assert!(!st_kr_bad_id.detail.contains(uuid));
+
+        #[cfg(unix)]
+        let cmd_bare_err = format!("printf '{uuid}\\n'");
+        #[cfg(windows)]
+        let cmd_bare_err = format!("echo {uuid}");
+        let mut n_cmd_no_id = node("pve04", None, None);
+        n_cmd_no_id.token_cmd = Some(cmd_bare_err.clone());
+        let st_cmd_no_id = inspect_node_auth(&n_cmd_no_id, &miss_store, |_| None);
+        assert_eq!(st_cmd_no_id.source, TokenSource::Invalid);
+        assert!(
+            st_cmd_no_id.detail.contains("configure 'token_id'"),
+            "{}",
+            st_cmd_no_id.detail
+        );
+        assert!(!st_cmd_no_id.detail.contains(uuid));
+
+        let mut n_cmd_bad_id = node("pve04", None, None);
+        n_cmd_bad_id.token_id = Some("invalid-id".to_string());
+        n_cmd_bad_id.token_cmd = Some(cmd_bare_err);
+        let st_cmd_bad_id = inspect_node_auth(&n_cmd_bad_id, &miss_store, |_| None);
+        assert_eq!(st_cmd_bad_id.source, TokenSource::Invalid);
+        assert!(
+            st_cmd_bad_id
+                .detail
+                .contains("token_id must have form 'user@realm!tokenid'"),
+            "{}",
+            st_cmd_bad_id.detail
+        );
+        assert!(!st_cmd_bad_id.detail.contains(uuid));
     }
 }

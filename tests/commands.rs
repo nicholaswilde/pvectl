@@ -577,7 +577,11 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
         .await;
     Mock::given(method("GET"))
         .and(path("/api2/json/nodes/pve04/lxc/102/interfaces"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": []})))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "CT is not running\n"
+        })))
+        .expect(0)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -783,7 +787,12 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
     )
     .await
     .unwrap_err();
-    assert!(matches!(err, PvectlError::NotFound { .. }));
+    assert!(matches!(err, PvectlError::Other(_)), "{err:?}");
+    assert!(
+        err.to_string()
+            .contains("CT pve04/102 (adguard) is not running"),
+        "{err}"
+    );
 
     // snap ls, create, rollback, del
     for cmd in [
@@ -2729,10 +2738,10 @@ fn test_run_with_auth_set_rm_status() {
         }
         fn probe(&self, account: &str, token_id: Option<&str>) -> KeyringProbe {
             match self.0.borrow().get(account) {
-                Some(v) if normalize_api_token_with_id(v, token_id).is_ok() => {
-                    KeyringProbe::Present
-                }
-                Some(_) => KeyringProbe::Invalid,
+                Some(v) => match normalize_api_token_with_id(v, token_id) {
+                    Ok(_) => KeyringProbe::Present,
+                    Err(e) => KeyringProbe::Invalid(e.to_string()),
+                },
                 None => KeyringProbe::Missing,
             }
         }
@@ -2806,6 +2815,9 @@ fn test_run_with_auth_set_rm_status() {
 
     let bad_env = inspect_node_auth(&cfg.nodes[0], &store, |_| Some("bad".to_string()));
     assert_eq!(bad_env.source, TokenSource::Invalid);
+    assert!(bad_env.detail.contains("env var"));
+    assert!(bad_env.detail.contains("user@realm!tokenid=secret"));
+    assert!(!bad_env.detail.contains("bad"));
 
     // rm -> missing
     let mut out = Vec::new();
@@ -9033,4 +9045,107 @@ async fn test_doctor_with_token_id_and_bare_uuid_sends_combined_header() {
     let api_check = arr.iter().find(|c| c["component"] == "pve04:api").unwrap();
     assert_eq!(api_check["status"], "ok");
     assert!(api_check["detail"].as_str().unwrap().contains("Proxmox VE"));
+}
+
+#[tokio::test]
+async fn test_ip_stopped_lxc_fails_fast_and_running_empty_returns_not_found() {
+    let server = MockServer::start().await;
+    let env_name = "PVECTL_TEST_IP_LXC_44";
+    std::env::set_var(env_name, "root@pam!pvectl=tok123");
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/102/interfaces"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "CT is not running\n"
+        })))
+        .expect(0)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/interfaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "plain"
+concurrency = 4
+timeout_secs = 5
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{uri}"
+token_env = "{env_name}"
+insecure = true
+"#,
+            uri = server.uri()
+        ),
+    )
+    .unwrap();
+
+    // Stopped LXC fails fast before calling /lxc/{vmid}/interfaces on API path
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ip(IpArgs {
+                target: "102".into(),
+                guest_type: None,
+                ipv6: false,
+                running: false,
+                fuzzy: false,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::Other(_)), "{err:?}");
+    assert!(
+        err.to_string()
+            .contains("CT pve04/102 (adguard) is not running"),
+        "{err}"
+    );
+
+    // Running LXC with empty interfaces list returns NotFound on API path
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ip(IpArgs {
+                target: "101".into(),
+                guest_type: None,
+                ipv6: false,
+                running: false,
+                fuzzy: false,
+            }),
+            cfg_path,
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    std::env::remove_var(env_name);
+    assert!(matches!(err, PvectlError::NotFound { .. }), "{err:?}");
 }

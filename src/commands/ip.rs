@@ -58,17 +58,19 @@ pub async fn run(args: IpArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
             )
             .await?;
 
+        if !guest.status.eq_ignore_ascii_case("running") {
+            let label = match guest.kind {
+                GuestKind::Lxc => "CT",
+                GuestKind::Qemu => "VM",
+            };
+            return Err(PvectlError::Other(format!(
+                "{label} {}/{} ({}) is not running (status: {})",
+                guest.node, guest.vmid, guest.name, guest.status
+            )));
+        }
         let ifaces = match guest.kind {
             GuestKind::Lxc => client.get_lxc_interfaces(&guest.node, guest.vmid).await?,
-            GuestKind::Qemu => {
-                if !guest.status.eq_ignore_ascii_case("running") {
-                    return Err(PvectlError::Other(format!(
-                        "VM {}/{} ({}) is not running (status: {})",
-                        guest.node, guest.vmid, guest.name, guest.status
-                    )));
-                }
-                client.get_qemu_interfaces(&guest.node, guest.vmid).await?
-            }
+            GuestKind::Qemu => client.get_qemu_interfaces(&guest.node, guest.vmid).await?,
         };
         (guest, ifaces)
     };

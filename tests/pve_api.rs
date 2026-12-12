@@ -1148,3 +1148,58 @@ async fn test_lxc_interfaces_ip_addresses_slaac_ula_ipv6() {
         ]
     );
 }
+
+#[tokio::test]
+async fn test_permanent_500_errors_do_not_retry_and_transient_500_retries() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/ping"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("QEMU guest agent is not running"))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/102/interfaces"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "CT is not running\n"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/version"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("temporary cluster error"))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/version"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("version.json")))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    let err_agent = client.agent_ping("pve04", 201).await.unwrap_err();
+    assert!(
+        matches!(err_agent, PvectlError::Api { status: 500, .. }),
+        "{err_agent:?}"
+    );
+
+    let err_ct = client.get_lxc_interfaces("pve04", 102).await.unwrap_err();
+    assert!(
+        matches!(err_ct, PvectlError::Api { status: 500, .. }),
+        "{err_ct:?}"
+    );
+
+    let ver = client.get_version().await.unwrap();
+    assert_eq!(ver.version, "8.3");
+}
