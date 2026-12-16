@@ -1,18 +1,370 @@
 use std::io::Write;
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use futures::future::join_all;
+use serde::Serialize;
+use serde_json::Value;
 use tokio::sync::Semaphore;
 
-use crate::cli::StorageArgs;
-use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
+use crate::cli::{
+    StorageArgs, StorageCommands, StorageContentArgs, StorageDownloadArgs, StorageRmArgs,
+};
+use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_bytes, style_status, write_output};
+use crate::pve::client::DownloadUrlOptions;
 use crate::pve::models::StorageEntry;
 use crate::pve::MultiNodeCoordinator;
 
-/// List and inspect storage pools across configured Proxmox nodes.
+/// Dispatch `pvectl storage` (pool overview by default, or `content` / `download` / `rm`).
 pub async fn run(args: StorageArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args.command {
+        None => run_list(args, cfg, out).await,
+        Some(StorageCommands::Content(c)) => run_content(c, cfg, out).await,
+        Some(StorageCommands::Download(d)) => run_download(d, cfg, out).await,
+        Some(StorageCommands::Rm(r)) => run_rm(r, cfg, out).await,
+    }
+}
+
+fn resolve_single_node<'a>(cfg: &'a ResolvedConfig, cmd: &str) -> Result<&'a NodeConfig> {
+    if let Some(default_name) = cfg.default_node.as_deref() {
+        return cfg
+            .nodes
+            .iter()
+            .find(|n| n.name == default_name)
+            .ok_or_else(|| PvectlError::NotFound {
+                target: format!("node '{default_name}' in config"),
+            });
+    }
+    if cfg.nodes.len() == 1 {
+        return Ok(&cfg.nodes[0]);
+    }
+    Err(PvectlError::InvalidInput(format!(
+        "{cmd} requires --node <NODE> when multiple nodes are configured"
+    )))
+}
+
+async fn run_content(
+    args: StorageContentArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let storage = args.storage.trim();
+    if storage.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "storage name must not be empty".to_string(),
+        ));
+    }
+    if args.content.as_deref().is_some_and(|c| c.trim().is_empty()) {
+        return Err(PvectlError::InvalidInput(
+            "--content cannot be empty".to_string(),
+        ));
+    }
+    let content_filter = args.content.as_deref().map(str::trim);
+
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
+    let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
+
+    let futures = nodes.into_iter().map(|node_cfg| {
+        let sem = Arc::clone(&sem);
+        let node_cfg = node_cfg.clone();
+        let coord = &coord;
+        async move {
+            let _permit = sem.acquire().await.ok();
+            let client = coord.client_for_node(&node_cfg)?;
+            client
+                .get_storage_content(&node_cfg.name, storage, content_filter)
+                .await
+        }
+    });
+
+    let results = join_all(futures).await;
+    let mut entries = Vec::new();
+    let mut errors = Vec::new();
+    let mut succeeded = 0usize;
+
+    for res in results {
+        match res {
+            Ok(list) => {
+                succeeded += 1;
+                entries.extend(list);
+            }
+            Err(e) => errors.push(e),
+        }
+    }
+
+    if succeeded == 0 && !errors.is_empty() {
+        return Err(errors.remove(0));
+    }
+    for err in errors {
+        eprintln!("warning: {err}");
+    }
+
+    entries.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.volid.cmp(&b.volid)));
+
+    let rows: Vec<Vec<String>> = entries
+        .iter()
+        .map(|e| {
+            let content = e
+                .content
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("-")
+                .to_string();
+            let format = e
+                .format
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("-")
+                .to_string();
+            let size = e.size.map(format_bytes).unwrap_or_else(|| "-".to_string());
+            let vmid = e
+                .vmid
+                .map(|id| id.to_string())
+                .unwrap_or_else(|| "-".to_string());
+            let created = e
+                .ctime
+                .and_then(|ts| DateTime::<Utc>::from_timestamp(ts, 0))
+                .map(|dt| dt.format("%Y-%m-%d %H:%M:%S UTC").to_string())
+                .unwrap_or_else(|| "-".to_string());
+            vec![
+                e.node.clone(),
+                e.volid.clone(),
+                content,
+                format,
+                size,
+                vmid,
+                created,
+            ]
+        })
+        .collect();
+
+    write_output(
+        out,
+        cfg.output,
+        &[
+            "NODE", "VOLID", "CONTENT", "FORMAT", "SIZE", "VMID", "CREATED",
+        ],
+        rows,
+        &entries,
+    )
+}
+
+async fn run_download(
+    args: StorageDownloadArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let storage = args.storage.trim();
+    if storage.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "storage name must not be empty".to_string(),
+        ));
+    }
+    let url = args.url.trim();
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(PvectlError::InvalidInput(format!(
+            "invalid download URL '{url}': expected http:// or https://"
+        )));
+    }
+    let filename = args.filename.trim();
+    if filename.is_empty()
+        || filename.contains('/')
+        || filename.contains('\\')
+        || filename.contains("..")
+    {
+        return Err(PvectlError::InvalidInput(format!(
+            "invalid filename '{}': must be a plain filename without path separators",
+            args.filename
+        )));
+    }
+    let content_lower = args.content.trim().to_ascii_lowercase();
+    if !matches!(content_lower.as_str(), "iso" | "vztmpl") {
+        return Err(PvectlError::InvalidInput(format!(
+            "invalid --content '{}': expected 'iso' or 'vztmpl'",
+            args.content
+        )));
+    }
+    let checksum = args
+        .checksum
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let checksum_algo = args
+        .checksum_algorithm
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if checksum_algo.is_some() && checksum.is_none() {
+        return Err(PvectlError::InvalidInput(
+            "--checksum-algorithm requires --checksum".to_string(),
+        ));
+    }
+
+    let node_cfg = resolve_single_node(cfg, "storage download")?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(node_cfg)?;
+
+    let upid = client
+        .download_storage_url(
+            &node_cfg.name,
+            storage,
+            &DownloadUrlOptions {
+                url,
+                filename,
+                content: &content_lower,
+                checksum,
+                checksum_algorithm: checksum_algo,
+            },
+        )
+        .await?;
+
+    let task_status = if args.wait {
+        let st = client
+            .wait_for_upid_value(&node_cfg.name, &upid, cfg.timeout_secs)
+            .await?;
+        Some(st.exitstatus.unwrap_or_else(|| "OK".to_string()))
+    } else {
+        None
+    };
+
+    #[derive(Serialize)]
+    struct StorageDownloadResult {
+        node: String,
+        storage: String,
+        url: String,
+        filename: String,
+        content: String,
+        upid: Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_status: Option<String>,
+    }
+
+    let res = StorageDownloadResult {
+        node: node_cfg.name.clone(),
+        storage: storage.to_string(),
+        url: url.to_string(),
+        filename: filename.to_string(),
+        content: content_lower,
+        upid,
+        task_status: task_status.clone(),
+    };
+
+    if let Some(status) = task_status {
+        let styled = if cfg.output == OutputFormat::Table {
+            style_status(&status)
+        } else {
+            status
+        };
+        let rows = vec![vec![
+            res.node.clone(),
+            res.storage.clone(),
+            res.filename.clone(),
+            res.content.clone(),
+            styled,
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "STORAGE", "FILENAME", "CONTENT", "STATUS"],
+            rows,
+            &res,
+        )
+    } else {
+        let upid_col = res.upid.as_str().unwrap_or("-").to_string();
+        let rows = vec![vec![
+            res.node.clone(),
+            res.storage.clone(),
+            res.filename.clone(),
+            res.content.clone(),
+            upid_col,
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "STORAGE", "FILENAME", "CONTENT", "UPID"],
+            rows,
+            &res,
+        )
+    }
+}
+
+async fn run_rm(args: StorageRmArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    if !args.force {
+        return Err(PvectlError::InvalidInput(
+            "storage rm requires --force/--yes to confirm deletion".to_string(),
+        ));
+    }
+    let volid = args.volid.trim();
+    let (storage, rest) = volid.split_once(':').ok_or_else(|| {
+        PvectlError::InvalidInput(format!(
+            "invalid volume ID '{volid}': expected '<storage>:<volume>' (e.g. 'local:iso/debian.iso')"
+        ))
+    })?;
+    if storage.trim().is_empty() || rest.trim().is_empty() {
+        return Err(PvectlError::InvalidInput(format!(
+            "invalid volume ID '{volid}': expected '<storage>:<volume>'"
+        )));
+    }
+
+    let node_cfg = resolve_single_node(cfg, "storage rm")?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(node_cfg)?;
+
+    let result = client
+        .delete_storage_content(&node_cfg.name, storage.trim(), volid)
+        .await?;
+
+    let task_status = if args.wait {
+        if let Some(s) = result.as_str().filter(|s| s.trim().starts_with("UPID:")) {
+            let st = client
+                .wait_for_task(&node_cfg.name, s.trim(), cfg.timeout_secs)
+                .await?;
+            Some(st.exitstatus.unwrap_or_else(|| "OK".to_string()))
+        } else {
+            Some("deleted".to_string())
+        }
+    } else {
+        None
+    };
+
+    #[derive(Serialize)]
+    struct StorageRmResult {
+        node: String,
+        storage: String,
+        volid: String,
+        result: Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_status: Option<String>,
+    }
+
+    let res = StorageRmResult {
+        node: node_cfg.name.clone(),
+        storage: storage.trim().to_string(),
+        volid: volid.to_string(),
+        result,
+        task_status: task_status.clone(),
+    };
+    let status_col = task_status.unwrap_or_else(|| "deleted".to_string());
+    let rows = vec![vec![
+        res.node.clone(),
+        res.storage.clone(),
+        res.volid.clone(),
+        status_col,
+    ]];
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "STORAGE", "VOLID", "STATUS"],
+        rows,
+        &res,
+    )
+}
+
+/// List and inspect storage pools across configured Proxmox nodes.
+async fn run_list(args: StorageArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     if args.content.as_deref().is_some_and(|c| c.trim().is_empty()) {
         return Err(PvectlError::InvalidInput(
             "--content cannot be empty".to_string(),

@@ -5,7 +5,11 @@ use futures::future::join_all;
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-use crate::cli::{NodeArgs, NodeCommands, NodeExecArgs, NodePullArgs, NodePushArgs, NodeUsbArgs};
+use crate::cli::{
+    NodeArgs, NodeCommands, NodeExecArgs, NodePullArgs, NodePushArgs, NodeStatsArgs, NodeUsbArgs,
+    RrdTimeframe,
+};
+use crate::commands::ct::format_rrd_cells;
 use crate::commands::exec::{
     build_guest_command, build_stage_script_command, build_staged_script_exec_command,
     parse_env_vars, resolve_exec_timeout, GuestCommand,
@@ -18,7 +22,7 @@ use crate::commands::transfer::{
 use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_prefix, write_output};
-use crate::pve::models::UsbDevice;
+use crate::pve::models::{summarize_rrd, RrdDataPoint, RrdSummary, UsbDevice};
 use crate::pve::MultiNodeCoordinator;
 use crate::ssh::{
     run_ssh, run_ssh_raw, run_ssh_stream, run_ssh_stream_with_input, run_ssh_with_input, SshOptions,
@@ -68,6 +72,7 @@ pub async fn run(
         NodeCommands::Push(push_args) => run_push(push_args, cfg, out).await,
         NodeCommands::Pull(pull_args) => run_pull(pull_args, cfg, out).await,
         NodeCommands::Usb(usb_args) => run_usb(usb_args, cfg, out).await,
+        NodeCommands::Stats(stats_args) => run_stats(stats_args, cfg, out).await,
     }
 }
 
@@ -543,6 +548,97 @@ async fn run_usb(args: NodeUsbArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -
 
     sort_usb_devices(&mut devices);
     render_usb_devices(&devices, cfg.output, out)
+}
+
+async fn run_stats(args: NodeStatsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let node_filter = args.node.as_deref().or(cfg.default_node.as_deref());
+    let nodes = select_nodes(cfg, node_filter)?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
+    let timeframe = args.timeframe;
+
+    let futures = nodes.into_iter().map(|node_cfg| {
+        let sem = Arc::clone(&sem);
+        let node_cfg = node_cfg.clone();
+        let coord = &coord;
+        async move {
+            let _permit = sem.acquire().await.ok();
+            let client = coord.client_for_node(&node_cfg)?;
+            let points = client
+                .get_node_rrddata(&node_cfg.name, timeframe.as_str())
+                .await?;
+            Ok::<_, PvectlError>((node_cfg.name, points))
+        }
+    });
+
+    #[derive(Serialize)]
+    struct NodeStatsResult {
+        node: String,
+        timeframe: RrdTimeframe,
+        summary: RrdSummary,
+        points: Vec<RrdDataPoint>,
+    }
+
+    let mut stats = Vec::new();
+    let mut errors = Vec::new();
+    let mut succeeded = 0usize;
+
+    for res in join_all(futures).await {
+        match res {
+            Ok((node, points)) => {
+                succeeded += 1;
+                let summary = summarize_rrd(&points);
+                stats.push(NodeStatsResult {
+                    node,
+                    timeframe,
+                    summary,
+                    points,
+                });
+            }
+            Err(e) => errors.push(e),
+        }
+    }
+
+    if succeeded == 0 && !errors.is_empty() {
+        return Err(errors.remove(0));
+    }
+    for err in errors {
+        eprintln!("warning: {err}");
+    }
+
+    stats.sort_by(|a, b| a.node.cmp(&b.node));
+
+    let rows: Vec<Vec<String>> = stats
+        .iter()
+        .map(|s| {
+            let cells = format_rrd_cells(&s.summary);
+            vec![
+                s.node.clone(),
+                s.timeframe.as_str().to_string(),
+                cells.cpu,
+                cells.cpu_avg_max,
+                cells.mem,
+                cells.load,
+                cells.net_io,
+            ]
+        })
+        .collect();
+
+    write_output(
+        out,
+        cfg.output,
+        &[
+            "NODE",
+            "TIMEFRAME",
+            "CPU%",
+            "CPU AVG/MAX",
+            "MEM",
+            "LOAD",
+            "NET IN/OUT",
+        ],
+        rows,
+        &stats,
+    )
 }
 
 fn sort_usb_devices(devices: &mut [UsbDevice]) {

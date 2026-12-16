@@ -265,6 +265,10 @@ pub struct PushArgs {
     /// Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)
     #[arg(long)]
     pub fuzzy: bool,
+
+    /// Transfer directly via Proxmox QEMU guest agent API (no SSH; single-file QEMU VMs only)
+    #[arg(long)]
+    pub agent: bool,
 }
 
 impl PushArgs {
@@ -304,6 +308,10 @@ pub struct PullArgs {
     /// Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)
     #[arg(long)]
     pub fuzzy: bool,
+
+    /// Transfer directly via Proxmox QEMU guest agent API (no SSH; single-file QEMU VMs only)
+    #[arg(long)]
+    pub agent: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -368,39 +376,15 @@ pub struct CtArgs {
 pub enum CtCommands {
     /// Create an LXC container (use --dry-run to preview commands)
     Create(CtCreateArgs),
-    /// Start an LXC container
-    Start {
-        /// Container hostname or VMID
-        target: String,
-        /// Wait for the Proxmox task to complete (bounded by --timeout)
-        #[arg(long)]
-        wait: bool,
-    },
-    /// Stop an LXC container
-    Stop {
-        /// Container hostname or VMID
-        target: String,
-        /// Wait for the Proxmox task to complete (bounded by --timeout)
-        #[arg(long)]
-        wait: bool,
-    },
-    /// Gracefully shut down an LXC container
-    Shutdown {
-        /// Container hostname or VMID
-        target: String,
-        /// Wait for the Proxmox task to complete (bounded by --timeout)
-        #[arg(long)]
-        wait: bool,
-    },
-    /// Restart an LXC container
+    /// Start an LXC container (or multiple with --all / --match)
+    Start(GuestPowerArgs),
+    /// Stop an LXC container (or multiple with --all / --match)
+    Stop(GuestPowerArgs),
+    /// Gracefully shut down an LXC container (or multiple with --all / --match)
+    Shutdown(GuestPowerArgs),
+    /// Restart an LXC container (or multiple with --all / --match)
     #[command(alias = "reboot")]
-    Restart {
-        /// Container hostname or VMID
-        target: String,
-        /// Wait for the Proxmox task to complete (bounded by --timeout)
-        #[arg(long)]
-        wait: bool,
-    },
+    Restart(GuestPowerArgs),
     /// Inspect LXC container status
     Status {
         /// Container hostname or VMID
@@ -418,16 +402,48 @@ pub enum CtCommands {
     /// Export an existing LXC container as an OS template (with vzdump lock check)
     Export(CtExportArgs),
     /// Create a vzdump backup archive for an LXC container
-    Backup(CtBackupArgs),
+    Backup(GuestBackupArgs),
     /// Restore an LXC container from a vzdump backup archive
     Restore(CtRestoreArgs),
     /// Convert an LXC container between privileged and unprivileged modes
     Convert(CtConvertArgs),
+    /// Migrate an LXC container to another cluster node
+    Migrate(GuestMigrateArgs),
+    /// Convert an LXC container into a template
+    Template {
+        /// Container hostname, VMID, or alias
+        target: String,
+    },
+    /// Resize an LXC container disk (e.g. `rootfs +10G`)
+    Resize(GuestResizeArgs),
+    /// Manage semicolon-delimited tags on an LXC container
+    Tag(GuestTagArgs),
+    /// Show RRD resource usage stats for an LXC container
+    Stats(GuestStatsArgs),
     /// Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections
     Wait(GuestWaitArgs),
     /// Destroy (remove) an LXC container (requires --force/--yes)
     #[command(alias = "delete", alias = "destroy")]
     Rm(GuestRmArgs),
+}
+
+/// Arguments for guest power actions (`start`, `stop`, `shutdown`, `restart`).
+#[derive(Args, Debug, Clone, Default)]
+pub struct GuestPowerArgs {
+    /// Guest hostname, VMID, or alias (omit when using --all or --match)
+    pub target: Option<String>,
+
+    /// Execute across all discovered guests of this type
+    #[arg(long)]
+    pub all: bool,
+
+    /// Glob pattern matching guest hostname (e.g. 'web-*')
+    #[arg(long = "match", value_name = "GLOB")]
+    pub match_glob: Option<String>,
+
+    /// Wait for the Proxmox task(s) to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
 }
 
 /// Backup mode passed to `vzdump --mode`.
@@ -451,10 +467,10 @@ impl BackupMode {
     }
 }
 
-/// Arguments for creating a vzdump backup of an LXC container (`pvectl ct backup`).
+/// Arguments for creating a vzdump backup of an LXC container or QEMU VM (`pvectl ct|vm backup`).
 #[derive(Args, Debug, Clone)]
-pub struct CtBackupArgs {
-    /// Container hostname, VMID, or alias
+pub struct GuestBackupArgs {
+    /// Guest hostname, VMID, or alias
     pub target: String,
 
     /// Target backup storage pool (Proxmox default when omitted)
@@ -473,6 +489,8 @@ pub struct CtBackupArgs {
     #[arg(long)]
     pub wait: bool,
 }
+
+pub type CtBackupArgs = GuestBackupArgs;
 
 /// Arguments for restoring an LXC container from a backup archive (`pvectl ct restore`).
 #[derive(Args, Debug, Clone)]
@@ -612,34 +630,36 @@ pub struct VmArgs {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum VmCommands {
-    /// Start a QEMU VM
-    Start {
-        /// VM hostname or VMID
-        target: String,
-        /// Wait for the Proxmox task to complete (bounded by --timeout)
-        #[arg(long)]
-        wait: bool,
-    },
-    /// Force-stop a QEMU VM
-    Stop {
-        /// VM hostname or VMID
-        target: String,
-        /// Wait for the Proxmox task to complete (bounded by --timeout)
-        #[arg(long)]
-        wait: bool,
-    },
-    /// Gracefully shut down a QEMU VM (ACPI / guest agent)
-    Shutdown {
-        /// VM hostname or VMID
-        target: String,
-        /// Wait for the Proxmox task to complete (bounded by --timeout)
-        #[arg(long)]
-        wait: bool,
-    },
-    /// Reboot a QEMU VM
+    /// Create a QEMU VM via the Proxmox API (use --dry-run to preview payload)
+    Create(VmCreateArgs),
+    /// Start a QEMU VM (or multiple with --all / --match)
+    Start(GuestPowerArgs),
+    /// Force-stop a QEMU VM (or multiple with --all / --match)
+    Stop(GuestPowerArgs),
+    /// Gracefully shut down a QEMU VM (ACPI / guest agent; or multiple with --all / --match)
+    Shutdown(GuestPowerArgs),
+    /// Reboot a QEMU VM (or multiple with --all / --match)
     #[command(alias = "reboot")]
-    Restart {
-        /// VM hostname or VMID
+    Restart(GuestPowerArgs),
+    /// Suspend a running QEMU VM
+    Suspend {
+        /// VM hostname, VMID, or alias
+        target: String,
+        /// Wait for the Proxmox task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
+    },
+    /// Resume a suspended QEMU VM
+    Resume {
+        /// VM hostname, VMID, or alias
+        target: String,
+        /// Wait for the Proxmox task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
+    },
+    /// Hard-reset a running QEMU VM
+    Reset {
+        /// VM hostname, VMID, or alias
         target: String,
         /// Wait for the Proxmox task to complete (bounded by --timeout)
         #[arg(long)]
@@ -659,11 +679,228 @@ pub enum VmCommands {
     Set(GuestSetArgs),
     /// Clone a QEMU VM or template
     Clone(GuestCloneArgs),
+    /// Create a vzdump backup archive for a QEMU VM
+    Backup(GuestBackupArgs),
+    /// Restore a QEMU VM from a vzdump backup archive
+    Restore(VmRestoreArgs),
+    /// Migrate a QEMU VM to another cluster node
+    Migrate(GuestMigrateArgs),
+    /// Convert a QEMU VM into a template
+    Template {
+        /// VM hostname, VMID, or alias
+        target: String,
+    },
+    /// Resize a QEMU VM disk (e.g. `scsi0 +10G`)
+    Resize(GuestResizeArgs),
+    /// Manage semicolon-delimited tags on a QEMU VM
+    Tag(GuestTagArgs),
+    /// Show RRD resource usage stats for a QEMU VM
+    Stats(GuestStatsArgs),
     /// Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections
     Wait(GuestWaitArgs),
     /// Destroy (remove) a QEMU VM (requires --force/--yes)
     #[command(alias = "delete", alias = "destroy")]
     Rm(GuestRmArgs),
+}
+
+/// Arguments for creating a QEMU VM (`pvectl vm create`).
+#[derive(Args, Debug, Clone)]
+pub struct VmCreateArgs {
+    /// Virtual machine name
+    pub name: String,
+
+    /// Explicit VMID (auto-allocated via cluster/nextid if omitted)
+    #[arg(long)]
+    pub vmid: Option<u64>,
+
+    /// Memory in MiB
+    #[arg(long, default_value_t = 2048)]
+    pub memory: u64,
+
+    /// CPU cores per socket
+    #[arg(long, default_value_t = 2)]
+    pub cores: u32,
+
+    /// CPU sockets
+    #[arg(long, default_value_t = 1)]
+    pub sockets: u32,
+
+    /// Proxmox guest OS type (e.g. 'l26', 'win11')
+    #[arg(long, default_value = "l26")]
+    pub ostype: String,
+
+    /// SCSI controller model
+    #[arg(long, default_value = "virtio-scsi-single")]
+    pub scsihw: String,
+
+    /// Primary disk storage pool (creates scsi0=<storage>:<disk_gb> when set)
+    #[arg(long, value_name = "STORAGE")]
+    pub storage: Option<String>,
+
+    /// Primary disk size in GiB when --storage is set (0 to skip disk)
+    #[arg(long, default_value_t = 32)]
+    pub disk_gb: u32,
+
+    /// Network bridge (creates net0=virtio,bridge=<bridge> when set)
+    #[arg(long, value_name = "BRIDGE")]
+    pub bridge: Option<String>,
+
+    /// ISO volume ID or spec for CD-ROM drive ide2 (e.g. 'local:iso/debian.iso')
+    #[arg(long, value_name = "VOLID")]
+    pub iso: Option<String>,
+
+    /// Disable QEMU guest agent (enabled by default)
+    #[arg(long = "no-agent")]
+    pub no_agent: bool,
+
+    /// Start VM immediately after creation
+    #[arg(long)]
+    pub start: bool,
+
+    /// Extra Proxmox QEMU config key=value pairs (repeatable)
+    #[arg(long = "set", value_name = "KEY=VALUE")]
+    pub set: Vec<String>,
+
+    /// Wait for the Proxmox create task to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
+
+    /// Print planned VM creation payload without creating the VM
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+/// Arguments for restoring a QEMU VM from a backup archive (`pvectl vm restore`).
+#[derive(Args, Debug, Clone)]
+pub struct VmRestoreArgs {
+    /// Destination VMID
+    pub vmid: u64,
+
+    /// Backup archive volume ID or path (e.g. local:backup/vzdump-qemu-201-...vma.zst)
+    pub archive: String,
+
+    /// Target disk storage pool
+    #[arg(long, value_name = "STORAGE")]
+    pub storage: Option<String>,
+
+    /// Overwrite an existing VM with the same VMID
+    #[arg(long)]
+    pub force: bool,
+
+    /// Start VM immediately after restore
+    #[arg(long)]
+    pub start: bool,
+
+    /// Wait for the Proxmox restore task to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
+}
+
+/// Arguments for migrating an LXC container or QEMU VM (`pvectl ct|vm migrate`).
+#[derive(Args, Debug, Clone)]
+pub struct GuestMigrateArgs {
+    /// Guest hostname, VMID, or alias
+    pub target: String,
+
+    /// Destination cluster node name
+    #[arg(long = "to", value_name = "NODE")]
+    pub to: String,
+
+    /// Perform online/live migration (QEMU: online=1; LXC: restart=1)
+    #[arg(long, visible_alias = "restart")]
+    pub online: bool,
+
+    /// Wait for the Proxmox migration task to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
+}
+
+/// Arguments for resizing an LXC container or QEMU VM disk (`pvectl ct|vm resize`).
+#[derive(Args, Debug, Clone)]
+pub struct GuestResizeArgs {
+    /// Guest hostname, VMID, or alias
+    pub target: String,
+
+    /// Disk key to resize (e.g. 'rootfs', 'mp0', 'scsi0', 'virtio0')
+    pub disk: String,
+
+    /// New size or increment (e.g. '+10G', '32G', '+512M')
+    pub size: String,
+}
+
+/// Arguments for managing tags on an LXC container or QEMU VM (`pvectl ct|vm tag`).
+#[derive(Args, Debug, Clone)]
+pub struct GuestTagArgs {
+    #[command(subcommand)]
+    pub command: GuestTagCommands,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum GuestTagCommands {
+    /// Add one or more tags while preserving existing tags
+    Add {
+        /// Guest hostname, VMID, or alias
+        target: String,
+        /// Tag(s) to add (comma/semicolon-separated or repeated)
+        #[arg(required = true, value_name = "TAG")]
+        tags: Vec<String>,
+    },
+    /// Remove one or more tags while preserving remaining tags
+    #[command(alias = "del", alias = "remove")]
+    Rm {
+        /// Guest hostname, VMID, or alias
+        target: String,
+        /// Tag(s) to remove (comma/semicolon-separated or repeated)
+        #[arg(required = true, value_name = "TAG")]
+        tags: Vec<String>,
+    },
+    /// Replace all tags on the guest (or clear all tags with --clear)
+    Set {
+        /// Guest hostname, VMID, or alias
+        target: String,
+        /// Tag(s) to assign (comma/semicolon-separated or repeated)
+        #[arg(required_unless_present = "clear", value_name = "TAG")]
+        tags: Vec<String>,
+        /// Clear all tags from the guest
+        #[arg(long, conflicts_with = "tags")]
+        clear: bool,
+    },
+}
+
+/// RRD telemetry timeframe (`hour`, `day`, `week`, `month`, `year`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ValueEnum, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RrdTimeframe {
+    #[default]
+    Hour,
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+impl RrdTimeframe {
+    /// Query value passed to Proxmox `/rrddata?timeframe=...`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hour => "hour",
+            Self::Day => "day",
+            Self::Week => "week",
+            Self::Month => "month",
+            Self::Year => "year",
+        }
+    }
+}
+
+/// Arguments for inspecting guest RRD resource usage (`pvectl ct|vm stats`).
+#[derive(Args, Debug, Clone)]
+pub struct GuestStatsArgs {
+    /// Guest hostname, VMID, or alias
+    pub target: String,
+
+    /// RRD aggregation timeframe
+    #[arg(long, value_enum, default_value_t = RrdTimeframe::Hour)]
+    pub timeframe: RrdTimeframe,
 }
 
 /// Arguments for polling guest status, primary IP, readiness, and/or TCP ports (`pvectl ct wait`, `pvectl vm wait`).
@@ -719,6 +956,20 @@ pub enum NodeCommands {
 
     /// Inspect host USB devices via the Proxmox VE API (no SSH required)
     Usb(NodeUsbArgs),
+
+    /// Show RRD resource usage stats for Proxmox host node(s)
+    Stats(NodeStatsArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct NodeStatsArgs {
+    /// Optional configured Proxmox node name (defaults to -n/--node or all nodes)
+    #[arg(id = "target_node", value_name = "NODE")]
+    pub node: Option<String>,
+
+    /// RRD aggregation timeframe
+    #[arg(long, value_enum, default_value_t = RrdTimeframe::Hour)]
+    pub timeframe: RrdTimeframe,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -1034,6 +1285,7 @@ pub enum TaskStatusFilter {
 }
 
 #[derive(Args, Debug, Clone)]
+#[command(args_conflicts_with_subcommands = false)]
 pub struct TasksArgs {
     /// Maximum tasks to fetch per node
     #[arg(long, default_value_t = 50)]
@@ -1046,9 +1298,38 @@ pub struct TasksArgs {
     /// Show only failed tasks (alias for --status error)
     #[arg(long)]
     pub errors: bool,
+
+    #[command(subcommand)]
+    pub command: Option<TasksCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum TasksCommands {
+    /// Inspect status of a specific task UPID
+    Status {
+        /// Proxmox task UPID (e.g. UPID:pve04:...)
+        upid: String,
+    },
+    /// Wait for a specific task UPID to complete
+    Wait {
+        /// Proxmox task UPID (e.g. UPID:pve04:...)
+        upid: String,
+        /// Override timeout in seconds (defaults to global --timeout)
+        #[arg(long)]
+        timeout: Option<u64>,
+    },
+    /// Read log lines for a specific task UPID
+    Log {
+        /// Proxmox task UPID (e.g. UPID:pve04:...)
+        upid: String,
+        /// Maximum log lines to fetch
+        #[arg(long)]
+        limit: Option<usize>,
+    },
 }
 
 #[derive(Args, Debug, Clone)]
+#[command(args_conflicts_with_subcommands = false)]
 pub struct StorageArgs {
     /// Filter storage pools by supported content type (e.g. 'iso', 'vztmpl', 'images', 'backup')
     #[arg(long)]
@@ -1057,6 +1338,77 @@ pub struct StorageArgs {
     /// Show only active storage pools
     #[arg(long)]
     pub active: bool,
+
+    #[command(subcommand)]
+    pub command: Option<StorageCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum StorageCommands {
+    /// List volumes inside a storage pool
+    #[command(alias = "ls")]
+    Content(StorageContentArgs),
+    /// Download a remote file URL directly to Proxmox storage
+    Download(StorageDownloadArgs),
+    /// Delete a volume from Proxmox storage (requires --force/--yes)
+    #[command(alias = "delete", alias = "del")]
+    Rm(StorageRmArgs),
+}
+
+/// Arguments for listing storage contents (`pvectl storage content`).
+#[derive(Args, Debug, Clone)]
+pub struct StorageContentArgs {
+    /// Storage pool name (e.g. 'local', 'local-lvm')
+    pub storage: String,
+
+    /// Filter by content type (e.g. 'iso', 'backup', 'vztmpl', 'images')
+    #[arg(long)]
+    pub content: Option<String>,
+}
+
+/// Arguments for downloading a URL directly to Proxmox storage (`pvectl storage download`).
+#[derive(Args, Debug, Clone)]
+pub struct StorageDownloadArgs {
+    /// Target storage pool name (e.g. 'local')
+    pub storage: String,
+
+    /// Remote HTTP/HTTPS URL to download
+    pub url: String,
+
+    /// Target filename on storage
+    #[arg(long, value_name = "NAME")]
+    pub filename: String,
+
+    /// Content type ('iso' or 'vztmpl')
+    #[arg(long, default_value = "iso")]
+    pub content: String,
+
+    /// Optional expected checksum digest
+    #[arg(long)]
+    pub checksum: Option<String>,
+
+    /// Checksum algorithm (e.g. 'sha256', 'sha512', 'md5')
+    #[arg(long = "checksum-algorithm", value_name = "ALGO")]
+    pub checksum_algorithm: Option<String>,
+
+    /// Wait for the download task to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
+}
+
+/// Arguments for deleting a volume from Proxmox storage (`pvectl storage rm`).
+#[derive(Args, Debug, Clone)]
+pub struct StorageRmArgs {
+    /// Volume ID to delete (e.g. 'local:iso/debian.iso')
+    pub volid: String,
+
+    /// Confirm destructive volume removal (required safety guard)
+    #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+    pub force: bool,
+
+    /// Wait for the delete task to complete if Proxmox returns a UPID
+    #[arg(long)]
+    pub wait: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -2004,7 +2356,12 @@ mod tests {
                 .unwrap()
                 .command,
             Commands::Ct(CtArgs {
-                command: CtCommands::Shutdown { target, wait: false }
+                command: CtCommands::Shutdown(GuestPowerArgs {
+                    target: Some(ref target),
+                    wait: false,
+                    all: false,
+                    match_glob: None,
+                })
             }) if target == "101"
         ));
         assert!(matches!(
@@ -2012,7 +2369,12 @@ mod tests {
                 .unwrap()
                 .command,
             Commands::Ct(CtArgs {
-                command: CtCommands::Restart { target, wait: true }
+                command: CtCommands::Restart(GuestPowerArgs {
+                    target: Some(ref target),
+                    wait: true,
+                    all: false,
+                    match_glob: None,
+                })
             }) if target == "101"
         ));
 
@@ -2029,40 +2391,44 @@ mod tests {
                 (
                     Commands::Vm(VmArgs {
                         command:
-                            VmCommands::Start {
-                                target,
+                            VmCommands::Start(GuestPowerArgs {
+                                target: Some(target),
                                 wait: false,
-                            },
+                                ..
+                            }),
                     }),
                     "start",
                 )
                 | (
                     Commands::Vm(VmArgs {
                         command:
-                            VmCommands::Stop {
-                                target,
+                            VmCommands::Stop(GuestPowerArgs {
+                                target: Some(target),
                                 wait: false,
-                            },
+                                ..
+                            }),
                     }),
                     "stop",
                 )
                 | (
                     Commands::Vm(VmArgs {
                         command:
-                            VmCommands::Shutdown {
-                                target,
+                            VmCommands::Shutdown(GuestPowerArgs {
+                                target: Some(target),
                                 wait: false,
-                            },
+                                ..
+                            }),
                     }),
                     "shutdown",
                 )
                 | (
                     Commands::Vm(VmArgs {
                         command:
-                            VmCommands::Restart {
-                                target,
+                            VmCommands::Restart(GuestPowerArgs {
+                                target: Some(target),
                                 wait: false,
-                            },
+                                ..
+                            }),
                     }),
                     "restart",
                 )
@@ -2084,7 +2450,11 @@ mod tests {
                 .unwrap()
                 .command,
             Commands::Ct(CtArgs {
-                command: CtCommands::Start { target, wait: true }
+                command: CtCommands::Start(GuestPowerArgs {
+                    target: Some(ref target),
+                    wait: true,
+                    ..
+                })
             }) if target == "101"
         ));
         assert!(matches!(
@@ -2092,7 +2462,11 @@ mod tests {
                 .unwrap()
                 .command,
             Commands::Vm(VmArgs {
-                command: VmCommands::Shutdown { target, wait: true }
+                command: VmCommands::Shutdown(GuestPowerArgs {
+                    target: Some(ref target),
+                    wait: true,
+                    ..
+                })
             }) if target == "201"
         ));
         assert!(matches!(
@@ -3081,5 +3455,392 @@ mod tests {
         assert!(Cli::try_parse_from(["pvectl", "ct", "wait", "101", "--port", "0"]).is_err());
         assert!(Cli::try_parse_from(["pvectl", "vm", "wait", "201", "--port", "70000"]).is_err());
         assert!(Cli::try_parse_from(["pvectl", "vm", "wait", "201", "--port", "abc"]).is_err());
+    }
+
+    #[test]
+    fn test_parse_tier1_vm_lifecycle_and_bulk_power() {
+        let vm_create_def = Cli::try_parse_from(["pvectl", "vm", "create", "web-vm"]).unwrap();
+        match vm_create_def.command {
+            Commands::Vm(VmArgs {
+                command: VmCommands::Create(a),
+            }) => {
+                assert_eq!(a.name, "web-vm");
+                assert_eq!(a.memory, 2048);
+                assert_eq!(a.cores, 2);
+                assert_eq!(a.sockets, 1);
+                assert_eq!(a.ostype, "l26");
+                assert_eq!(a.scsihw, "virtio-scsi-single");
+                assert_eq!(a.disk_gb, 32);
+                assert!(!a.no_agent);
+                assert!(!a.start);
+                assert!(!a.dry_run);
+            }
+            _ => panic!("expected vm create"),
+        }
+
+        let vm_create_full = Cli::try_parse_from([
+            "pvectl",
+            "-n",
+            "pve04",
+            "vm",
+            "create",
+            "db-vm",
+            "--vmid",
+            "301",
+            "--memory",
+            "4096",
+            "--cores",
+            "4",
+            "--sockets",
+            "2",
+            "--ostype",
+            "win11",
+            "--scsihw",
+            "lsi",
+            "--storage",
+            "local-lvm",
+            "--disk-gb",
+            "64",
+            "--bridge",
+            "vmbr1",
+            "--iso",
+            "local:iso/debian.iso",
+            "--no-agent",
+            "--start",
+            "--set",
+            "balloon=0",
+            "--set",
+            "tags=prod",
+            "--wait",
+            "--dry-run",
+        ])
+        .unwrap();
+        match vm_create_full.command {
+            Commands::Vm(VmArgs {
+                command: VmCommands::Create(a),
+            }) => {
+                assert_eq!(a.vmid, Some(301));
+                assert_eq!(a.memory, 4096);
+                assert_eq!(a.cores, 4);
+                assert_eq!(a.sockets, 2);
+                assert_eq!(a.storage.as_deref(), Some("local-lvm"));
+                assert_eq!(a.bridge.as_deref(), Some("vmbr1"));
+                assert_eq!(a.iso.as_deref(), Some("local:iso/debian.iso"));
+                assert!(a.no_agent);
+                assert!(a.start);
+                assert!(a.wait);
+                assert!(a.dry_run);
+                assert_eq!(a.set, vec!["balloon=0", "tags=prod"]);
+            }
+            _ => panic!("expected vm create full"),
+        }
+
+        let vm_bak = Cli::try_parse_from([
+            "pvectl",
+            "vm",
+            "backup",
+            "201",
+            "--storage",
+            "nas",
+            "--mode",
+            "stop",
+            "--wait",
+        ])
+        .unwrap();
+        assert!(matches!(
+            vm_bak.command,
+            Commands::Vm(VmArgs {
+                command: VmCommands::Backup(GuestBackupArgs {
+                    mode: BackupMode::Stop,
+                    wait: true,
+                    ..
+                })
+            })
+        ));
+
+        let vm_res = Cli::try_parse_from([
+            "pvectl",
+            "vm",
+            "restore",
+            "205",
+            "local:backup/vzdump-qemu-201.vma.zst",
+            "--storage",
+            "local-lvm",
+            "--force",
+            "--start",
+            "--wait",
+        ])
+        .unwrap();
+        assert!(matches!(
+            vm_res.command,
+            Commands::Vm(VmArgs {
+                command: VmCommands::Restore(VmRestoreArgs {
+                    vmid: 205,
+                    force: true,
+                    start: true,
+                    wait: true,
+                    ..
+                })
+            })
+        ));
+
+        for (sub, kind) in [
+            ("suspend", "suspend"),
+            ("resume", "resume"),
+            ("reset", "reset"),
+        ] {
+            let parsed = Cli::try_parse_from(["pvectl", "vm", sub, "201", "--wait"]).unwrap();
+            match (parsed.command, kind) {
+                (
+                    Commands::Vm(VmArgs {
+                        command: VmCommands::Suspend { target, wait: true },
+                    }),
+                    "suspend",
+                )
+                | (
+                    Commands::Vm(VmArgs {
+                        command: VmCommands::Resume { target, wait: true },
+                    }),
+                    "resume",
+                )
+                | (
+                    Commands::Vm(VmArgs {
+                        command: VmCommands::Reset { target, wait: true },
+                    }),
+                    "reset",
+                ) => assert_eq!(target, "201"),
+                _ => panic!("unexpected parse for vm {sub}"),
+            }
+        }
+
+        let bulk_ct = Cli::try_parse_from(["pvectl", "ct", "start", "--all", "--wait"]).unwrap();
+        assert!(matches!(
+            bulk_ct.command,
+            Commands::Ct(CtArgs {
+                command: CtCommands::Start(GuestPowerArgs {
+                    target: None,
+                    all: true,
+                    match_glob: None,
+                    wait: true,
+                })
+            })
+        ));
+
+        let bulk_vm = Cli::try_parse_from(["pvectl", "vm", "stop", "--match", "k3s-*"]).unwrap();
+        assert!(matches!(
+            bulk_vm.command,
+            Commands::Vm(VmArgs {
+                command: VmCommands::Stop(GuestPowerArgs {
+                    target: None,
+                    all: false,
+                    match_glob: Some(ref g),
+                    wait: false,
+                })
+            }) if g == "k3s-*"
+        ));
+    }
+
+    #[test]
+    fn test_parse_tier1_migrate_template_resize_tag_stats() {
+        let ct_mig = Cli::try_parse_from([
+            "pvectl",
+            "ct",
+            "migrate",
+            "101",
+            "--to",
+            "pve02",
+            "--restart",
+            "--wait",
+        ])
+        .unwrap();
+        assert!(matches!(
+            ct_mig.command,
+            Commands::Ct(CtArgs {
+                command: CtCommands::Migrate(GuestMigrateArgs {
+                    ref target,
+                    ref to,
+                    online: true,
+                    wait: true,
+                })
+            }) if target == "101" && to == "pve02"
+        ));
+
+        let vm_tpl = Cli::try_parse_from(["pvectl", "vm", "template", "201"]).unwrap();
+        assert!(matches!(
+            vm_tpl.command,
+            Commands::Vm(VmArgs {
+                command: VmCommands::Template { ref target }
+            }) if target == "201"
+        ));
+
+        let vm_rsz =
+            Cli::try_parse_from(["pvectl", "vm", "resize", "201", "scsi0", "+10G"]).unwrap();
+        assert!(matches!(
+            vm_rsz.command,
+            Commands::Vm(VmArgs {
+                command: VmCommands::Resize(GuestResizeArgs {
+                    ref target,
+                    ref disk,
+                    ref size,
+                })
+            }) if target == "201" && disk == "scsi0" && size == "+10G"
+        ));
+
+        let ct_tag_add =
+            Cli::try_parse_from(["pvectl", "ct", "tag", "add", "101", "prod", "web"]).unwrap();
+        assert!(matches!(
+            ct_tag_add.command,
+            Commands::Ct(CtArgs {
+                command: CtCommands::Tag(GuestTagArgs {
+                    command: GuestTagCommands::Add { ref target, ref tags }
+                })
+            }) if target == "101" && tags == &vec!["prod", "web"]
+        ));
+
+        let vm_tag_clear =
+            Cli::try_parse_from(["pvectl", "vm", "tag", "set", "201", "--clear"]).unwrap();
+        assert!(matches!(
+            vm_tag_clear.command,
+            Commands::Vm(VmArgs {
+                command: VmCommands::Tag(GuestTagArgs {
+                    command: GuestTagCommands::Set { clear: true, .. }
+                })
+            })
+        ));
+        assert!(Cli::try_parse_from(["pvectl", "vm", "tag", "set", "201"]).is_err());
+
+        let ct_stats =
+            Cli::try_parse_from(["pvectl", "ct", "stats", "101", "--timeframe", "week"]).unwrap();
+        assert!(matches!(
+            ct_stats.command,
+            Commands::Ct(CtArgs {
+                command: CtCommands::Stats(GuestStatsArgs {
+                    ref target,
+                    timeframe: RrdTimeframe::Week,
+                })
+            }) if target == "101"
+        ));
+
+        let node_stats =
+            Cli::try_parse_from(["pvectl", "node", "stats", "pve04", "--timeframe", "day"])
+                .unwrap();
+        assert!(matches!(
+            node_stats.command,
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Stats(NodeStatsArgs {
+                    node: Some(ref n),
+                    timeframe: RrdTimeframe::Day,
+                })
+            }) if n == "pve04"
+        ));
+    }
+
+    #[test]
+    fn test_parse_tier1_tasks_storage_and_agent_transfer() {
+        let t_status = Cli::try_parse_from(["pvectl", "tasks", "status", "UPID:pve04:1"]).unwrap();
+        assert!(matches!(
+            t_status.command,
+            Commands::Tasks(TasksArgs {
+                command: Some(TasksCommands::Status { ref upid }),
+                ..
+            }) if upid == "UPID:pve04:1"
+        ));
+
+        let t_wait =
+            Cli::try_parse_from(["pvectl", "tasks", "wait", "UPID:pve04:1", "--timeout", "30"])
+                .unwrap();
+        assert!(matches!(
+            t_wait.command,
+            Commands::Tasks(TasksArgs {
+                command: Some(TasksCommands::Wait {
+                    timeout: Some(30),
+                    ..
+                }),
+                ..
+            })
+        ));
+
+        let t_log =
+            Cli::try_parse_from(["pvectl", "tasks", "log", "UPID:pve04:1", "--limit", "20"])
+                .unwrap();
+        assert!(matches!(
+            t_log.command,
+            Commands::Tasks(TasksArgs {
+                command: Some(TasksCommands::Log {
+                    limit: Some(20),
+                    ..
+                }),
+                ..
+            })
+        ));
+
+        let s_content =
+            Cli::try_parse_from(["pvectl", "storage", "content", "local", "--content", "iso"])
+                .unwrap();
+        assert!(matches!(
+            s_content.command,
+            Commands::Storage(StorageArgs {
+                command: Some(StorageCommands::Content(StorageContentArgs {
+                    ref storage,
+                    content: Some(ref c),
+                })),
+                ..
+            }) if storage == "local" && c == "iso"
+        ));
+
+        let s_dl = Cli::try_parse_from([
+            "pvectl",
+            "storage",
+            "download",
+            "local",
+            "https://example.com/debian.iso",
+            "--filename",
+            "debian.iso",
+            "--content",
+            "iso",
+            "--checksum",
+            "abc",
+            "--checksum-algorithm",
+            "sha256",
+            "--wait",
+        ])
+        .unwrap();
+        assert!(matches!(
+            s_dl.command,
+            Commands::Storage(StorageArgs {
+                command: Some(StorageCommands::Download(StorageDownloadArgs {
+                    wait: true,
+                    ..
+                })),
+                ..
+            })
+        ));
+
+        let s_rm =
+            Cli::try_parse_from(["pvectl", "storage", "rm", "local:iso/debian.iso", "--force"])
+                .unwrap();
+        assert!(matches!(
+            s_rm.command,
+            Commands::Storage(StorageArgs {
+                command: Some(StorageCommands::Rm(StorageRmArgs { force: true, .. })),
+                ..
+            })
+        ));
+
+        let push_agent =
+            Cli::try_parse_from(["pvectl", "push", "--agent", "/tmp/a.txt", "201:/tmp/a.txt"])
+                .unwrap();
+        assert!(matches!(
+            push_agent.command,
+            Commands::Push(PushArgs { agent: true, .. })
+        ));
+
+        let pull_agent =
+            Cli::try_parse_from(["pvectl", "pull", "--agent", "201:/tmp/a.txt", "/tmp/a.txt"])
+                .unwrap();
+        assert!(matches!(
+            pull_agent.command,
+            Commands::Pull(PullArgs { agent: true, .. })
+        ));
     }
 }

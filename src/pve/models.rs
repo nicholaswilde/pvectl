@@ -158,9 +158,10 @@ pub struct SnapshotInfo {
     pub vmstate: Option<u8>,
 }
 
-/// Syslog line entry returned by `/nodes/{node}/syslog`.
+/// Syslog or task log line entry returned by `/nodes/{node}/syslog` or `/nodes/{node}/tasks/{upid}/log`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LogEntry {
+    #[serde(default)]
     pub n: u64,
     pub t: String,
 }
@@ -554,6 +555,282 @@ impl UsbDevice {
     }
 }
 
+fn deserialize_opt_u64_or_string<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<u64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match val {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::Number(n)) => n
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| serde::de::Error::custom(format!("expected unsigned integer, got {n}"))),
+        Some(serde_json::Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                Ok(None)
+            } else {
+                trimmed
+                    .parse::<u64>()
+                    .map(Some)
+                    .map_err(|e| serde::de::Error::custom(format!("invalid u64 '{s}': {e}")))
+            }
+        }
+        Some(other) => Err(serde::de::Error::custom(format!(
+            "expected u64, string, or null, got {other}"
+        ))),
+    }
+}
+
+fn deserialize_opt_bool_or_int<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<bool>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let val = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match val {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::Bool(b)) => Ok(Some(b)),
+        Some(serde_json::Value::Number(n)) => n
+            .as_i64()
+            .map(|v| Some(v != 0))
+            .ok_or_else(|| serde::de::Error::custom(format!("expected integer bool, got {n}"))),
+        Some(serde_json::Value::String(s)) => match s.trim().to_ascii_lowercase().as_str() {
+            "1" | "true" => Ok(Some(true)),
+            "0" | "false" => Ok(Some(false)),
+            other => Err(serde::de::Error::custom(format!(
+                "invalid bool string '{other}'"
+            ))),
+        },
+        Some(other) => Err(serde::de::Error::custom(format!(
+            "expected bool, int, or null, got {other}"
+        ))),
+    }
+}
+
+/// Storage volume entry returned by `/nodes/{node}/storage/{storage}/content`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageContentEntry {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub storage: String,
+    pub volid: String,
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub format: Option<String>,
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub vmid: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ctime: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+}
+
+/// Response from `GET /nodes/{node}/qemu/{vmid}/agent/file-read`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentFileReadResponse {
+    #[serde(default)]
+    pub content: String,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub truncated: Option<bool>,
+}
+
+/// RRD telemetry datapoint returned by `/nodes/{node}/rrddata` or `/nodes/{node}/{kind}/{vmid}/rrddata`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RrdDataPoint {
+    pub time: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maxcpu: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memused: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memtotal: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mem: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maxmem: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swapused: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swaptotal: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rootused: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roottotal: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maxdisk: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diskread: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diskwrite: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub netin: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub netout: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loadavg: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iowait: Option<f64>,
+}
+
+impl RrdDataPoint {
+    /// Memory used in bytes (node uses `memused`, guest uses `mem`).
+    pub fn mem_used(&self) -> Option<f64> {
+        self.memused.or(self.mem)
+    }
+
+    /// Total memory in bytes (node uses `memtotal`, guest uses `maxmem`).
+    pub fn mem_total(&self) -> Option<f64> {
+        self.memtotal.or(self.maxmem)
+    }
+
+    /// Disk/root used in bytes (node uses `rootused`, guest uses `disk`).
+    pub fn disk_used(&self) -> Option<f64> {
+        self.rootused.or(self.disk)
+    }
+
+    /// Disk/root total in bytes (node uses `roottotal`, guest uses `maxdisk`).
+    pub fn disk_total(&self) -> Option<f64> {
+        self.roottotal.or(self.maxdisk)
+    }
+
+    /// Returns true if at least one metric field is populated.
+    pub fn has_metrics(&self) -> bool {
+        self.cpu.is_some()
+            || self.mem_used().is_some()
+            || self.mem_total().is_some()
+            || self.disk_used().is_some()
+            || self.disk_total().is_some()
+            || self.diskread.is_some()
+            || self.diskwrite.is_some()
+            || self.netin.is_some()
+            || self.netout.is_some()
+            || self.loadavg.is_some()
+    }
+}
+
+/// Aggregated summary of RRD datapoints for compact display and JSON output.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RrdSummary {
+    pub samples: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latest_time: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_current_pct: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_avg_pct: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_max_pct: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mem_used: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mem_total: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mem_pct: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loadavg: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk_read_bps: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk_write_bps: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub net_in_bps: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub net_out_bps: Option<f64>,
+}
+
+/// Summarize RRD telemetry datapoints in timestamp order, ignoring null trailing buckets per metric.
+pub fn summarize_rrd(points: &[RrdDataPoint]) -> RrdSummary {
+    let mut ordered: Vec<&RrdDataPoint> = points.iter().collect();
+    ordered.sort_by_key(|p| p.time);
+
+    let mut latest_time: Option<i64> = None;
+    let mut cpu_current_pct: Option<f64> = None;
+    let mut cpu_sum = 0.0_f64;
+    let mut cpu_count = 0usize;
+    let mut cpu_max_pct: Option<f64> = None;
+    let mut mem_used_f: Option<f64> = None;
+    let mut mem_total_f: Option<f64> = None;
+    let mut loadavg: Option<f64> = None;
+    let mut disk_read_bps: Option<f64> = None;
+    let mut disk_write_bps: Option<f64> = None;
+    let mut net_in_bps: Option<f64> = None;
+    let mut net_out_bps: Option<f64> = None;
+
+    for p in &ordered {
+        if p.has_metrics() {
+            latest_time = Some(p.time);
+        }
+        if let Some(c) = p.cpu.filter(|v| v.is_finite()) {
+            let pct = c * 100.0;
+            cpu_current_pct = Some(pct);
+            cpu_sum += pct;
+            cpu_count += 1;
+            cpu_max_pct = Some(cpu_max_pct.map_or(pct, |m| m.max(pct)));
+        }
+        if let Some(m) = p.mem_used().filter(|v| v.is_finite() && *v >= 0.0) {
+            mem_used_f = Some(m);
+        }
+        if let Some(m) = p.mem_total().filter(|v| v.is_finite() && *v >= 0.0) {
+            mem_total_f = Some(m);
+        }
+        if let Some(l) = p.loadavg.filter(|v| v.is_finite()) {
+            loadavg = Some(l);
+        }
+        if let Some(r) = p.diskread.filter(|v| v.is_finite() && *v >= 0.0) {
+            disk_read_bps = Some(r);
+        }
+        if let Some(w) = p.diskwrite.filter(|v| v.is_finite() && *v >= 0.0) {
+            disk_write_bps = Some(w);
+        }
+        if let Some(i) = p.netin.filter(|v| v.is_finite() && *v >= 0.0) {
+            net_in_bps = Some(i);
+        }
+        if let Some(o) = p.netout.filter(|v| v.is_finite() && *v >= 0.0) {
+            net_out_bps = Some(o);
+        }
+    }
+
+    if latest_time.is_none() {
+        latest_time = ordered.last().map(|p| p.time);
+    }
+
+    let mem_used = mem_used_f.map(|v| v.round() as u64);
+    let mem_total = mem_total_f.map(|v| v.round() as u64);
+    let mem_pct = match (mem_used, mem_total) {
+        (Some(u), Some(t)) if t > 0 => Some((u as f64 / t as f64) * 100.0),
+        _ => None,
+    };
+
+    RrdSummary {
+        samples: points.len(),
+        latest_time,
+        cpu_current_pct,
+        cpu_avg_pct: (cpu_count > 0).then(|| cpu_sum / cpu_count as f64),
+        cpu_max_pct,
+        mem_used,
+        mem_total,
+        mem_pct,
+        loadavg,
+        disk_read_bps,
+        disk_write_bps,
+        net_in_bps,
+        net_out_bps,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -711,5 +988,155 @@ mod tests {
         let minimal: UsbDevice = serde_json::from_str("{}").unwrap();
         assert_eq!(minimal.usb_id(), "-");
         assert_eq!(minimal.speed, None);
+    }
+
+    #[test]
+    fn test_storage_content_agent_file_read_and_log_entry_deserialization() {
+        let content: StorageContentEntry = serde_json::from_str(
+            r#"{
+                "volid": "local:backup/vzdump-qemu-201.vma.zst",
+                "content": "backup",
+                "format": "vma.zst",
+                "size": 1024,
+                "vmid": "201",
+                "ctime": 1700000000
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(content.vmid, Some(201));
+
+        let num_vmid: StorageContentEntry =
+            serde_json::from_str(r#"{"volid":"local:iso/a.iso","vmid":105}"#).unwrap();
+        assert_eq!(num_vmid.vmid, Some(105));
+
+        let rd0: AgentFileReadResponse =
+            serde_json::from_str(r#"{"content":"abc","truncated":0}"#).unwrap();
+        assert_eq!(rd0.truncated, Some(false));
+        let rd1: AgentFileReadResponse =
+            serde_json::from_str(r#"{"content":"abc","truncated":1}"#).unwrap();
+        assert_eq!(rd1.truncated, Some(true));
+        let rdb: AgentFileReadResponse =
+            serde_json::from_str(r#"{"content":"abc","truncated":true}"#).unwrap();
+        assert_eq!(rdb.truncated, Some(true));
+        let rd_none: AgentFileReadResponse = serde_json::from_str(r#"{"content":"abc"}"#).unwrap();
+        assert_eq!(rd_none.truncated, None);
+
+        let log_no_n: LogEntry = serde_json::from_str(r#"{"t":"TASK OK"}"#).unwrap();
+        assert_eq!(log_no_n.n, 0);
+        assert_eq!(log_no_n.t, "TASK OK");
+    }
+
+    #[test]
+    fn test_summarize_rrd_node_guest_and_trailing_nulls() {
+        let empty = summarize_rrd(&[]);
+        assert_eq!(empty.samples, 0);
+        assert_eq!(empty.cpu_current_pct, None);
+
+        // Out-of-order + trailing null bucket + node fields (memused/memtotal)
+        let node_pts = vec![
+            RrdDataPoint {
+                time: 200,
+                cpu: Some(0.25),
+                maxcpu: Some(8.0),
+                memused: Some(400.0),
+                memtotal: Some(1000.0),
+                mem: None,
+                maxmem: None,
+                swapused: None,
+                swaptotal: None,
+                rootused: None,
+                roottotal: None,
+                disk: None,
+                maxdisk: None,
+                diskread: None,
+                diskwrite: None,
+                netin: Some(2000.0),
+                netout: Some(1000.0),
+                loadavg: Some(1.5),
+                iowait: None,
+            },
+            RrdDataPoint {
+                time: 100,
+                cpu: Some(0.05),
+                maxcpu: None,
+                memused: Some(200.0),
+                memtotal: Some(1000.0),
+                mem: None,
+                maxmem: None,
+                swapused: None,
+                swaptotal: None,
+                rootused: None,
+                roottotal: None,
+                disk: None,
+                maxdisk: None,
+                diskread: None,
+                diskwrite: None,
+                netin: None,
+                netout: None,
+                loadavg: None,
+                iowait: None,
+            },
+            RrdDataPoint {
+                time: 300,
+                cpu: None,
+                maxcpu: None,
+                memused: None,
+                memtotal: None,
+                mem: None,
+                maxmem: None,
+                swapused: None,
+                swaptotal: None,
+                rootused: None,
+                roottotal: None,
+                disk: None,
+                maxdisk: None,
+                diskread: None,
+                diskwrite: None,
+                netin: None,
+                netout: None,
+                loadavg: None,
+                iowait: None,
+            },
+        ];
+        let s = summarize_rrd(&node_pts);
+        assert_eq!(s.samples, 3);
+        assert_eq!(s.latest_time, Some(200));
+        assert!((s.cpu_current_pct.unwrap() - 25.0).abs() < 1e-6);
+        assert!((s.cpu_avg_pct.unwrap() - 15.0).abs() < 1e-6);
+        assert!((s.cpu_max_pct.unwrap() - 25.0).abs() < 1e-6);
+        assert_eq!(s.mem_used, Some(400));
+        assert_eq!(s.mem_total, Some(1000));
+        assert!((s.mem_pct.unwrap() - 40.0).abs() < 1e-6);
+        assert!((s.loadavg.unwrap() - 1.5).abs() < 1e-6);
+        assert_eq!(s.net_in_bps, Some(2000.0));
+
+        // Guest fields (mem/maxmem, diskread/diskwrite)
+        let guest_pts = vec![RrdDataPoint {
+            time: 500,
+            cpu: Some(0.5),
+            maxcpu: None,
+            memused: None,
+            memtotal: None,
+            mem: Some(500.0),
+            maxmem: Some(2000.0),
+            swapused: None,
+            swaptotal: None,
+            rootused: None,
+            roottotal: None,
+            disk: Some(100.0),
+            maxdisk: Some(1000.0),
+            diskread: Some(4096.0),
+            diskwrite: Some(8192.0),
+            netin: None,
+            netout: None,
+            loadavg: None,
+            iowait: None,
+        }];
+        let gs = summarize_rrd(&guest_pts);
+        assert_eq!(gs.mem_used, Some(500));
+        assert_eq!(gs.mem_total, Some(2000));
+        assert!((gs.mem_pct.unwrap() - 25.0).abs() < 1e-6);
+        assert_eq!(gs.disk_read_bps, Some(4096.0));
+        assert_eq!(gs.disk_write_bps, Some(8192.0));
     }
 }

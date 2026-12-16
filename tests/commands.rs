@@ -7,12 +7,15 @@ use clap_complete::Shell;
 use pvectl::cli::{
     AuthArgs, AuthCommands, BackupMode, Cli, ClusterArgs, ClusterCommands, Commands, CtArgs,
     CtBackupArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtExportArgs, CtRestoreArgs, ExecArgs,
-    ExportCompress, GuestCloneArgs, GuestRmArgs, GuestSetArgs, GuestTypeFilter, GuestWaitArgs,
-    IpArgs, LogLevel, LogsArgs, LsArgs, NodeArgs, NodeCommands, NodeExecArgs, NodePullArgs,
-    NodePushArgs, NodeUsbArgs, PullArgs, PushArgs, ResolveArgs, ResourceTypeFilter, SnapArgs,
-    SnapCommands, StatusFilter, StorageArgs, TaskStatusFilter, TasksArgs, TemplatesArgs,
-    TemplatesCommands, TemplatesPruneArgs, TemplatesRefreshArgs, TemplatesUploadArgs, VmArgs,
-    VmCommands, WakeArgs,
+    ExportCompress, GuestBackupArgs, GuestCloneArgs, GuestMigrateArgs, GuestPowerArgs,
+    GuestResizeArgs, GuestRmArgs, GuestSetArgs, GuestStatsArgs, GuestTagArgs, GuestTagCommands,
+    GuestTypeFilter, GuestWaitArgs, IpArgs, LogLevel, LogsArgs, LsArgs, NodeArgs, NodeCommands,
+    NodeExecArgs, NodePullArgs, NodePushArgs, NodeStatsArgs, NodeUsbArgs, PullArgs, PushArgs,
+    ResolveArgs, ResourceTypeFilter, RrdTimeframe, SnapArgs, SnapCommands, StatusFilter,
+    StorageArgs, StorageCommands, StorageContentArgs, StorageDownloadArgs, StorageRmArgs,
+    TaskStatusFilter, TasksArgs, TasksCommands, TemplatesArgs, TemplatesCommands,
+    TemplatesPruneArgs, TemplatesRefreshArgs, TemplatesUploadArgs, VmArgs, VmCommands,
+    VmCreateArgs, VmRestoreArgs, WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, normalize_api_token_with_id,
@@ -1262,22 +1265,22 @@ async fn test_run_ct_exec_and_wake() {
 
     // ct start/stop/shutdown/restart/status + error on QEMU VM
     for cmd in [
-        CtCommands::Start {
-            target: "101".into(),
-            wait: false,
-        },
-        CtCommands::Stop {
-            target: "101".into(),
-            wait: false,
-        },
-        CtCommands::Shutdown {
-            target: "101".into(),
-            wait: false,
-        },
-        CtCommands::Restart {
-            target: "101".into(),
-            wait: false,
-        },
+        CtCommands::Start(GuestPowerArgs {
+            target: Some("101".into()),
+            ..Default::default()
+        }),
+        CtCommands::Stop(GuestPowerArgs {
+            target: Some("101".into()),
+            ..Default::default()
+        }),
+        CtCommands::Shutdown(GuestPowerArgs {
+            target: Some("101".into()),
+            ..Default::default()
+        }),
+        CtCommands::Restart(GuestPowerArgs {
+            target: Some("101".into()),
+            ..Default::default()
+        }),
         CtCommands::Status {
             target: "101".into(),
         },
@@ -1296,14 +1299,14 @@ async fn test_run_ct_exec_and_wake() {
         .unwrap();
     }
     for bad_ct in [
-        CtCommands::Start {
-            target: "k3s-node1".into(),
-            wait: false,
-        },
-        CtCommands::Shutdown {
-            target: "k3s-node1".into(),
-            wait: false,
-        },
+        CtCommands::Start(GuestPowerArgs {
+            target: Some("k3s-node1".into()),
+            ..Default::default()
+        }),
+        CtCommands::Shutdown(GuestPowerArgs {
+            target: Some("k3s-node1".into()),
+            ..Default::default()
+        }),
         CtCommands::Status {
             target: "k3s-node1".into(),
         },
@@ -1328,31 +1331,31 @@ async fn test_run_ct_exec_and_wake() {
     // vm start/stop/shutdown/restart/status across table/json/plain + error on LXC
     for (cmd, expected_word) in [
         (
-            VmCommands::Start {
-                target: "k3s-node1".into(),
-                wait: false,
-            },
+            VmCommands::Start(GuestPowerArgs {
+                target: Some("k3s-node1".into()),
+                ..Default::default()
+            }),
             "start",
         ),
         (
-            VmCommands::Stop {
-                target: "201".into(),
-                wait: false,
-            },
+            VmCommands::Stop(GuestPowerArgs {
+                target: Some("201".into()),
+                ..Default::default()
+            }),
             "stop",
         ),
         (
-            VmCommands::Shutdown {
-                target: "k3s-node1".into(),
-                wait: false,
-            },
+            VmCommands::Shutdown(GuestPowerArgs {
+                target: Some("k3s-node1".into()),
+                ..Default::default()
+            }),
             "shutdown",
         ),
         (
-            VmCommands::Restart {
-                target: "201".into(),
-                wait: false,
-            },
+            VmCommands::Restart(GuestPowerArgs {
+                target: Some("201".into()),
+                ..Default::default()
+            }),
             "reboot",
         ),
         (
@@ -1391,10 +1394,10 @@ async fn test_run_ct_exec_and_wake() {
         }
     }
     for bad_vm in [
-        VmCommands::Start {
-            target: "101".into(),
-            wait: false,
-        },
+        VmCommands::Start(GuestPowerArgs {
+            target: Some("101".into()),
+            ..Default::default()
+        }),
         VmCommands::Status {
             target: "101".into(),
         },
@@ -1750,6 +1753,7 @@ async fn test_run_ct_exec_and_wake() {
             running: false,
             guest_type: None,
             fuzzy: false,
+            agent: false,
         },
         PushArgs {
             paths: vec![
@@ -1762,6 +1766,7 @@ async fn test_run_ct_exec_and_wake() {
             running: false,
             guest_type: None,
             fuzzy: false,
+            agent: false,
         },
         PushArgs {
             paths: vec![sample_file.to_string_lossy().into_owned(), "caddy:".into()],
@@ -1771,6 +1776,7 @@ async fn test_run_ct_exec_and_wake() {
             running: false,
             guest_type: None,
             fuzzy: false,
+            agent: false,
         },
         PushArgs {
             paths: vec![
@@ -1786,6 +1792,7 @@ async fn test_run_ct_exec_and_wake() {
             running: false,
             guest_type: None,
             fuzzy: false,
+            agent: false,
         },
         PushArgs {
             paths: vec![
@@ -1798,6 +1805,7 @@ async fn test_run_ct_exec_and_wake() {
             running: false,
             guest_type: None,
             fuzzy: false,
+            agent: false,
         },
         PushArgs {
             paths: vec![
@@ -1811,6 +1819,7 @@ async fn test_run_ct_exec_and_wake() {
             running: false,
             guest_type: None,
             fuzzy: false,
+            agent: false,
         },
         PushArgs {
             paths: vec![
@@ -1823,6 +1832,7 @@ async fn test_run_ct_exec_and_wake() {
             running: false,
             guest_type: None,
             fuzzy: false,
+            agent: false,
         },
         PushArgs {
             paths: vec![
@@ -1836,6 +1846,7 @@ async fn test_run_ct_exec_and_wake() {
             running: false,
             guest_type: None,
             fuzzy: false,
+            agent: false,
         },
     ] {
         let mut out = Vec::new();
@@ -1858,6 +1869,7 @@ async fn test_run_ct_exec_and_wake() {
             running: false,
             guest_type: None,
             fuzzy: false,
+            agent: false,
         },
         PullArgs {
             remote: "caddy:/etc/dir/".into(),
@@ -1866,6 +1878,7 @@ async fn test_run_ct_exec_and_wake() {
             running: false,
             guest_type: None,
             fuzzy: false,
+            agent: false,
         },
         PullArgs {
             remote: "caddy:/etc/dir/".into(),
@@ -1874,6 +1887,7 @@ async fn test_run_ct_exec_and_wake() {
             running: false,
             guest_type: None,
             fuzzy: false,
+            agent: false,
         },
     ] {
         let mut out = Vec::new();
@@ -2170,24 +2184,27 @@ async fn test_wait_polling_and_tasks_command() {
     // ct start/stop/shutdown --wait across Table/Json/Plain
     for (cmd, fmt) in [
         (
-            CtCommands::Start {
-                target: "101".into(),
+            CtCommands::Start(GuestPowerArgs {
+                target: Some("101".into()),
                 wait: true,
-            },
+                ..Default::default()
+            }),
             OutputFormat::Table,
         ),
         (
-            CtCommands::Stop {
-                target: "101".into(),
+            CtCommands::Stop(GuestPowerArgs {
+                target: Some("101".into()),
                 wait: true,
-            },
+                ..Default::default()
+            }),
             OutputFormat::Json,
         ),
         (
-            CtCommands::Shutdown {
-                target: "101".into(),
+            CtCommands::Shutdown(GuestPowerArgs {
+                target: Some("101".into()),
                 wait: true,
-            },
+                ..Default::default()
+            }),
             OutputFormat::Plain,
         ),
     ] {
@@ -2210,10 +2227,11 @@ async fn test_wait_polling_and_tasks_command() {
     // ct restart --wait timeout (timeout = 1s)
     let mut timeout_cli = sample_cli(
         Commands::Ct(CtArgs {
-            command: CtCommands::Restart {
-                target: "101".into(),
+            command: CtCommands::Restart(GuestPowerArgs {
+                target: Some("101".into()),
                 wait: true,
-            },
+                ..Default::default()
+            }),
         }),
         cfg_path.clone(),
         None,
@@ -2229,10 +2247,11 @@ async fn test_wait_polling_and_tasks_command() {
     pvectl::run(
         sample_cli(
             Commands::Vm(VmArgs {
-                command: VmCommands::Start {
-                    target: "201".into(),
+                command: VmCommands::Start(GuestPowerArgs {
+                    target: Some("201".into()),
                     wait: true,
-                },
+                    ..Default::default()
+                }),
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -2249,10 +2268,11 @@ async fn test_wait_polling_and_tasks_command() {
     let vm_fail = pvectl::run(
         sample_cli(
             Commands::Vm(VmArgs {
-                command: VmCommands::Shutdown {
-                    target: "201".into(),
+                command: VmCommands::Shutdown(GuestPowerArgs {
+                    target: Some("201".into()),
                     wait: true,
-                },
+                    ..Default::default()
+                }),
             }),
             cfg_path.clone(),
             None,
@@ -2330,6 +2350,7 @@ async fn test_wait_polling_and_tasks_command() {
                     limit: 50,
                     status: None,
                     errors: false,
+                    command: None,
                 }),
                 cfg_path.clone(),
                 Some(fmt),
@@ -2350,6 +2371,7 @@ async fn test_wait_polling_and_tasks_command() {
                 limit: 10,
                 status: Some(TaskStatusFilter::Running),
                 errors: false,
+                command: None,
             },
             "00001001",
             "00001002",
@@ -2359,6 +2381,7 @@ async fn test_wait_polling_and_tasks_command() {
                 limit: 10,
                 status: Some(TaskStatusFilter::Ok),
                 errors: false,
+                command: None,
             },
             "00001002",
             "00001003",
@@ -2368,6 +2391,7 @@ async fn test_wait_polling_and_tasks_command() {
                 limit: 10,
                 status: Some(TaskStatusFilter::Error),
                 errors: true,
+                command: None,
             },
             "00001003",
             "00001002",
@@ -2398,6 +2422,7 @@ async fn test_wait_polling_and_tasks_command() {
                 limit: 10,
                 status: Some(TaskStatusFilter::Ok),
                 errors: true,
+                command: None,
             }),
             cfg_path,
             None,
@@ -2437,6 +2462,7 @@ async fn test_wait_polling_and_tasks_command() {
             limit: 50,
             status: None,
             errors: false,
+            command: None,
         },
         &multi_cfg,
         &mut out,
@@ -2475,6 +2501,7 @@ async fn test_run_storage_subcommand() {
                 Commands::Storage(StorageArgs {
                     content: None,
                     active: false,
+                    command: None,
                 }),
                 cfg_path.clone(),
                 Some(fmt),
@@ -2522,6 +2549,7 @@ async fn test_run_storage_subcommand() {
             Commands::Storage(StorageArgs {
                 content: Some("iso".to_string()),
                 active: false,
+                command: None,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Plain),
@@ -2543,6 +2571,7 @@ async fn test_run_storage_subcommand() {
             Commands::Storage(StorageArgs {
                 content: None,
                 active: true,
+                command: None,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Plain),
@@ -2564,6 +2593,7 @@ async fn test_run_storage_subcommand() {
             Commands::Storage(StorageArgs {
                 content: Some("iso".to_string()),
                 active: true,
+                command: None,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Plain),
@@ -2585,6 +2615,7 @@ async fn test_run_storage_subcommand() {
             Commands::Storage(StorageArgs {
                 content: Some("images".to_string()),
                 active: false,
+                command: None,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Plain),
@@ -2605,6 +2636,7 @@ async fn test_run_storage_subcommand() {
             Commands::Storage(StorageArgs {
                 content: Some("  ".to_string()),
                 active: false,
+                command: None,
             }),
             cfg_path,
             None,
@@ -2643,6 +2675,7 @@ async fn test_run_storage_subcommand() {
         StorageArgs {
             content: None,
             active: false,
+            command: None,
         },
         &multi_cfg,
         &mut out,
@@ -2663,6 +2696,7 @@ async fn test_run_storage_subcommand() {
         StorageArgs {
             content: None,
             active: false,
+            command: None,
         },
         &dead_cfg,
         &mut out,
@@ -7053,6 +7087,7 @@ async fn test_push_pull_running_and_fuzzy_resolution() {
                 running: true,
                 guest_type: None,
                 fuzzy: false,
+                agent: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -7074,6 +7109,7 @@ async fn test_push_pull_running_and_fuzzy_resolution() {
                 running: true,
                 guest_type: None,
                 fuzzy: false,
+                agent: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -7100,6 +7136,7 @@ async fn test_push_pull_running_and_fuzzy_resolution() {
                 running: false,
                 guest_type: None,
                 fuzzy: false,
+                agent: false,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -7122,6 +7159,7 @@ async fn test_push_pull_running_and_fuzzy_resolution() {
                 running: true,
                 guest_type: None,
                 fuzzy: true,
+                agent: false,
             }),
             cfg_path,
             Some(OutputFormat::Json),
@@ -8484,22 +8522,22 @@ db = "pve04/201"
         assert_eq!(set_val["vmid"], 101);
 
         for cmd in [
-            CtCommands::Start {
-                target: target.into(),
-                wait: false,
-            },
-            CtCommands::Stop {
-                target: target.into(),
-                wait: false,
-            },
-            CtCommands::Shutdown {
-                target: target.into(),
-                wait: false,
-            },
-            CtCommands::Restart {
-                target: target.into(),
-                wait: false,
-            },
+            CtCommands::Start(GuestPowerArgs {
+                target: Some(target.into()),
+                ..Default::default()
+            }),
+            CtCommands::Stop(GuestPowerArgs {
+                target: Some(target.into()),
+                ..Default::default()
+            }),
+            CtCommands::Shutdown(GuestPowerArgs {
+                target: Some(target.into()),
+                ..Default::default()
+            }),
+            CtCommands::Restart(GuestPowerArgs {
+                target: Some(target.into()),
+                ..Default::default()
+            }),
         ] {
             let mut out = Vec::new();
             pvectl::run(
@@ -8624,22 +8662,22 @@ db = "pve04/201"
         assert_eq!(set_val["vmid"], 201);
 
         for cmd in [
-            VmCommands::Start {
-                target: target.into(),
-                wait: false,
-            },
-            VmCommands::Stop {
-                target: target.into(),
-                wait: false,
-            },
-            VmCommands::Shutdown {
-                target: target.into(),
-                wait: false,
-            },
-            VmCommands::Restart {
-                target: target.into(),
-                wait: false,
-            },
+            VmCommands::Start(GuestPowerArgs {
+                target: Some(target.into()),
+                ..Default::default()
+            }),
+            VmCommands::Stop(GuestPowerArgs {
+                target: Some(target.into()),
+                ..Default::default()
+            }),
+            VmCommands::Shutdown(GuestPowerArgs {
+                target: Some(target.into()),
+                ..Default::default()
+            }),
+            VmCommands::Restart(GuestPowerArgs {
+                target: Some(target.into()),
+                ..Default::default()
+            }),
         ] {
             let mut out = Vec::new();
             pvectl::run(
@@ -10640,6 +10678,970 @@ db = "pve04/201"
             .count(),
         0
     );
+
+    unsafe { std::env::remove_var(env_name) };
+}
+
+#[tokio::test]
+async fn test_tier1_vm_lifecycle_parity_and_fast_path() {
+    let server = MockServer::start().await;
+    let env_name = "PVECTL_CMD_TEST_T1_VM_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=sec") };
+
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "table", false);
+
+    // nextid + vm create + task wait
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/nextid"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": 305 })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .and(body_json(json!({
+            "vmid": 305,
+            "name": "app-vm",
+            "memory": 4096,
+            "cores": 4,
+            "sockets": 1,
+            "ostype": "l26",
+            "scsihw": "virtio-scsi-single",
+            "scsi0": "local-lvm:40",
+            "net0": "virtio,bridge=vmbr0",
+            "agent": "1"
+        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:createvm" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/tasks/UPID:pve04:createvm/status",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "stopped", "exitstatus": "OK" }
+        })))
+        .mount(&server)
+        .await;
+
+    // 1. vm create --dry-run (no POST)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Create(VmCreateArgs {
+                    name: "app-vm".into(),
+                    vmid: Some(305),
+                    memory: 4096,
+                    cores: 4,
+                    sockets: 1,
+                    ostype: "l26".into(),
+                    scsihw: "virtio-scsi-single".into(),
+                    storage: Some("local-lvm".into()),
+                    disk_gb: 40,
+                    bridge: Some("vmbr0".into()),
+                    iso: None,
+                    no_agent: false,
+                    start: false,
+                    set: vec![],
+                    wait: false,
+                    dry_run: true,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let dry_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(dry_val["status"], "dry-run");
+    assert_eq!(dry_val["scsi0"], "local-lvm:40");
+
+    // 2. vm create real + --wait
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Create(VmCreateArgs {
+                    name: "app-vm".into(),
+                    vmid: None,
+                    memory: 4096,
+                    cores: 4,
+                    sockets: 1,
+                    ostype: "l26".into(),
+                    scsihw: "virtio-scsi-single".into(),
+                    storage: Some("local-lvm".into()),
+                    disk_gb: 40,
+                    bridge: Some("vmbr0".into()),
+                    iso: None,
+                    no_agent: false,
+                    start: false,
+                    set: vec![],
+                    wait: true,
+                    dry_run: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let create_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(create_val["vmid"], 305);
+    assert_eq!(create_val["task_status"], "OK");
+
+    // 3. vm suspend, resume, reset via fast-path (-n pve04 201)
+    for action in ["suspend", "resume", "reset"] {
+        Mock::given(method("POST"))
+            .and(path(format!(
+                "/api2/json/nodes/pve04/qemu/201/status/{action}"
+            )))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "data": format!("UPID:vm-{action}") })),
+            )
+            .mount(&server)
+            .await;
+
+        let cmd = match action {
+            "suspend" => VmCommands::Suspend {
+                target: "201".into(),
+                wait: false,
+            },
+            "resume" => VmCommands::Resume {
+                target: "201".into(),
+                wait: false,
+            },
+            _ => VmCommands::Reset {
+                target: "201".into(),
+                wait: false,
+            },
+        };
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Vm(VmArgs { command: cmd }),
+                cfg_path.clone(),
+                Some(OutputFormat::Plain),
+                Some("pve04"),
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let txt = String::from_utf8(out).unwrap();
+        assert!(txt.contains(action), "{txt}");
+    }
+
+    // 4. vm backup & vm restore
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/status/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "vmid": 201, "name": "k3s-node1", "status": "running" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/vzdump"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:vmbak" })),
+        )
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Backup(GuestBackupArgs {
+                    target: "201".into(),
+                    storage: Some("local".into()),
+                    compress: ExportCompress::Zstd,
+                    mode: BackupMode::Snapshot,
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let bak_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(bak_val["vmid"], 201);
+    assert_eq!(bak_val["upid"], "UPID:pve04:vmbak");
+
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .and(body_json(json!({
+            "vmid": 310,
+            "archive": "local:backup/vzdump-qemu-201.vma.zst",
+            "storage": "local-lvm",
+            "force": 1,
+            "start": 1
+        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:vmres" })),
+        )
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Restore(VmRestoreArgs {
+                    vmid: 310,
+                    archive: "local:backup/vzdump-qemu-201.vma.zst".into(),
+                    storage: Some("local-lvm".into()),
+                    force: true,
+                    start: true,
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out).unwrap().contains("UPID:pve04:vmres"));
+
+    // Verify 0 GET discovery requests hit /lxc or /qemu
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(
+        reqs.iter()
+            .filter(|r| {
+                r.method.as_str() == "GET"
+                    && (r.url.path() == "/api2/json/nodes/pve04/lxc"
+                        || r.url.path() == "/api2/json/nodes/pve04/qemu")
+            })
+            .count(),
+        0
+    );
+
+    unsafe { std::env::remove_var(env_name) };
+}
+
+#[tokio::test]
+async fn test_tier1_migrate_template_resize_tag_and_bulk_power() {
+    let server = MockServer::start().await;
+    let env_name = "PVECTL_CMD_TEST_T1_LIFE_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=sec") };
+
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "table", false);
+
+    // migrate
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/migrate"))
+        .and(body_json(json!({ "target": "pve02", "restart": 1 })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:mig" })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Migrate(GuestMigrateArgs {
+                    target: "101".into(),
+                    to: "pve02".into(),
+                    online: true,
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let mig_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(mig_val["to"], "pve02");
+
+    // Same-node migrate rejected
+    let mut out = Vec::new();
+    let same_err = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Migrate(GuestMigrateArgs {
+                    target: "101".into(),
+                    to: "pve04".into(),
+                    online: false,
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            None,
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(same_err, PvectlError::InvalidInput(_)));
+
+    // template + resize
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/template"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/resize"))
+        .and(body_json(json!({ "disk": "scsi0", "size": "+10G" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Template {
+                    target: "201".into(),
+                },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out).unwrap().contains("templated"));
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Resize(GuestResizeArgs {
+                    target: "201".into(),
+                    disk: "scsi0".into(),
+                    size: "+10G".into(),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out).unwrap().contains("scsi0\t+10G"));
+
+    // negative size rejected
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Vm(VmArgs {
+                    command: VmCommands::Resize(GuestResizeArgs {
+                        target: "201".into(),
+                        disk: "scsi0".into(),
+                        size: "-5G".into(),
+                    }),
+                }),
+                cfg_path.clone(),
+                None,
+                Some("pve04"),
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::InvalidInput(_)
+    ));
+
+    // tag add -> rm -> set --clear (read-modify-write preserves existing tags)
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "hostname": "caddy", "tags": "prod;infra" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .and(body_json(json!({ "tags": "prod;infra;web" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Tag(GuestTagArgs {
+                    command: GuestTagCommands::Add {
+                        target: "101".into(),
+                        tags: vec!["web".into(), "PROD".into()],
+                    },
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let tag_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(tag_val["tags_raw"], "prod;infra;web");
+
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .and(body_json(json!({ "tags": "prod" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Tag(GuestTagArgs {
+                    command: GuestTagCommands::Rm {
+                        target: "101".into(),
+                        tags: vec!["INFRA".into()],
+                    },
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out)
+        .unwrap()
+        .contains("pve04\t101\tct-101\tprod"));
+
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/config"))
+        .and(body_json(json!({ "tags": "" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Tag(GuestTagArgs {
+                    command: GuestTagCommands::Set {
+                        target: "101".into(),
+                        tags: vec![],
+                        clear: true,
+                    },
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out).unwrap().contains("\t-"));
+
+    // Bulk power: ct start --match 'web-*' with partial failure
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "vmid": 101, "name": "web-1", "status": "stopped" },
+                { "vmid": 102, "name": "web-2", "status": "stopped" },
+                { "vmid": 103, "name": "db-1", "status": "stopped" }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/status/start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:101" })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/102/status/start"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("locked"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/103/status/start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:103" })))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    let bulk_err = pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Start(GuestPowerArgs {
+                    target: None,
+                    all: false,
+                    match_glob: Some("web-*".into()),
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(bulk_err
+        .to_string()
+        .contains("1 of 2 start operations failed"));
+    let bulk_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(bulk_json.as_array().unwrap().len(), 2);
+    assert_eq!(bulk_json[0]["upid"], "UPID:101");
+    assert!(bulk_json[1]["error"].as_str().unwrap().contains("locked"));
+
+    unsafe { std::env::remove_var(env_name) };
+}
+
+#[tokio::test]
+async fn test_tier1_tasks_storage_agent_transfer_and_rrd_stats() {
+    let server = MockServer::start().await;
+    let env_name = "PVECTL_CMD_TEST_T1_OPS_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=sec") };
+
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "table", false);
+
+    // #54 tasks status / wait / log (auto node resolution from UPID without -n!)
+    let upid = "UPID:pve04:00001001:00000001:67521000:vzdump:101:root@pam:";
+    Mock::given(method("GET"))
+        .and(path(format!("/api2/json/nodes/pve04/tasks/{upid}/status")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "upid": upid,
+                "node": "pve04",
+                "type": "vzdump",
+                "id": "101",
+                "user": "root@pam",
+                "status": "stopped",
+                "exitstatus": "OK"
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/api2/json/nodes/pve04/tasks/{upid}/log")))
+        .and(query_param("limit", "10"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "n": 1, "t": "INFO: backup ok" }, { "n": 2, "t": "TASK OK" }]
+        })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Tasks(TasksArgs {
+                limit: 50,
+                status: None,
+                errors: false,
+                command: Some(TasksCommands::Status { upid: upid.into() }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out)
+        .unwrap()
+        .contains("vzdump\t101\tstopped\tOK"));
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Tasks(TasksArgs {
+                limit: 50,
+                status: None,
+                errors: false,
+                command: Some(TasksCommands::Wait {
+                    upid: upid.into(),
+                    timeout: Some(5),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let tw: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(tw["exitstatus"], "OK");
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Tasks(TasksArgs {
+                limit: 50,
+                status: None,
+                errors: false,
+                command: Some(TasksCommands::Log {
+                    upid: upid.into(),
+                    limit: Some(10),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let log_txt = String::from_utf8(out).unwrap();
+    assert!(log_txt.contains("1\tINFO: backup ok"));
+    assert!(log_txt.contains("2\tTASK OK"));
+
+    // #55 storage content / download / rm
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage/local/content"))
+        .and(query_param("content", "iso"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{
+                "volid": "local:iso/debian.iso",
+                "content": "iso",
+                "format": "iso",
+                "size": 104857600,
+                "ctime": 1700000000
+            }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/storage/local/download-url"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": upid })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(
+            "/api2/json/nodes/pve04/storage/local/content/local:iso%2Fdebian.iso",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::Content(StorageContentArgs {
+                    storage: "local".into(),
+                    content: Some("iso".into()),
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out)
+        .unwrap()
+        .contains("local:iso/debian.iso\tiso\tiso\t100M"));
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::Download(StorageDownloadArgs {
+                    storage: "local".into(),
+                    url: "https://example.com/debian.iso".into(),
+                    filename: "debian.iso".into(),
+                    content: "iso".into(),
+                    checksum: None,
+                    checksum_algorithm: None,
+                    wait: true,
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let dl_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(dl_val["task_status"], "OK");
+
+    // storage rm without --force fails
+    let mut out = Vec::new();
+    assert!(matches!(
+        pvectl::run(
+            sample_cli(
+                Commands::Storage(StorageArgs {
+                    content: None,
+                    active: false,
+                    command: Some(StorageCommands::Rm(StorageRmArgs {
+                        volid: "local:iso/debian.iso".into(),
+                        force: false,
+                        wait: false,
+                    })),
+                }),
+                cfg_path.clone(),
+                None,
+                Some("pve04"),
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap_err(),
+        PvectlError::InvalidInput(_)
+    ));
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::Rm(StorageRmArgs {
+                    volid: "local:iso/debian.iso".into(),
+                    force: true,
+                    wait: false,
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(out).unwrap().contains("deleted"));
+
+    // #56 push/pull --agent (fast-path --type vm -n pve04 201:..., zero discovery)
+    let local_src = dir.path().join("hello.txt");
+    fs::write(&local_src, "hello-agent\n").unwrap();
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/file-write"))
+        .and(body_json(json!({
+            "file": "/tmp/hello.txt",
+            "content": "hello-agent\n",
+            "encode": 1
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Push(PushArgs {
+                paths: vec![
+                    local_src.to_string_lossy().into_owned(),
+                    "201:/tmp/hello.txt".into(),
+                ],
+                mode: None,
+                mkdir: false,
+                recursive: false,
+                running: false,
+                guest_type: Some(GuestTypeFilter::Vm),
+                fuzzy: false,
+                agent: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let push_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(push_val["bytes"], 12);
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/file-read"))
+        .and(query_param("file", "/tmp/hello.txt"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "content": "from-guest\n", "truncated": 0 }
+        })))
+        .mount(&server)
+        .await;
+
+    let pull_dest = dir.path().join("pulled.txt");
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Pull(PullArgs {
+                remote: "201:/tmp/hello.txt".into(),
+                local: pull_dest.clone(),
+                recursive: false,
+                running: false,
+                guest_type: Some(GuestTypeFilter::Vm),
+                fuzzy: false,
+                agent: true,
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(fs::read_to_string(&pull_dest).unwrap(), "from-guest\n");
+
+    // Truncated response returns error
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/file-read"))
+        .and(query_param("file", "/tmp/huge.bin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "content": "partial", "truncated": 1 }
+        })))
+        .mount(&server)
+        .await;
+    let mut out = Vec::new();
+    let trunc_err = pvectl::run(
+        sample_cli(
+            Commands::Pull(PullArgs {
+                remote: "201:/tmp/huge.bin".into(),
+                local: dir.path().join("huge.bin"),
+                recursive: false,
+                running: false,
+                guest_type: Some(GuestTypeFilter::Vm),
+                fuzzy: false,
+                agent: true,
+            }),
+            cfg_path.clone(),
+            None,
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(trunc_err.to_string().contains("truncated"));
+
+    // #57 node stats & ct/vm stats
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/rrddata"))
+        .and(query_param("timeframe", "day"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{
+                "time": 1000,
+                "cpu": 0.15,
+                "memused": 2147483648.0,
+                "memtotal": 8589934592.0,
+                "loadavg": 0.75,
+                "netin": 1048576.0,
+                "netout": 524288.0
+            }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/rrddata"))
+        .and(query_param("timeframe", "hour"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{
+                "time": 1000,
+                "cpu": 0.25,
+                "mem": 536870912.0,
+                "maxmem": 1073741824.0,
+                "diskread": 2048.0,
+                "diskwrite": 4096.0,
+                "netin": 1024.0,
+                "netout": 2048.0
+            }]
+        })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Stats(NodeStatsArgs {
+                    node: Some("pve04".into()),
+                    timeframe: RrdTimeframe::Day,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let n_stats = String::from_utf8(out).unwrap();
+    assert!(n_stats.contains("pve04\tday\t15.0%\t15.0%/15.0%\t2.0G/8.0G (25%)\t0.75"));
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Stats(GuestStatsArgs {
+                    target: "101".into(),
+                    timeframe: RrdTimeframe::Hour,
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let ct_stats_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(ct_stats_val["vmid"], 101);
+    assert_eq!(ct_stats_val["summary"]["cpu_current_pct"], 25.0);
 
     unsafe { std::env::remove_var(env_name) };
 }

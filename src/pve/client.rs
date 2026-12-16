@@ -10,9 +10,10 @@ use url::Url;
 
 use crate::error::{PvectlError, Result};
 use crate::pve::models::{
-    AgentExecStart, AgentExecStatus, ClusterStatusEntry, GuestKind, GuestSummary, InterfaceInfo,
-    LogEntry, NodeInfo, QemuAgentNetworksResponse, RawLxcInterface, SnapshotInfo, StorageEntry,
-    TaskEntry, TaskStatus, TemplateInfo, UsbDevice, VersionInfo,
+    AgentExecStart, AgentExecStatus, AgentFileReadResponse, ClusterStatusEntry, GuestKind,
+    GuestSummary, InterfaceInfo, LogEntry, NodeInfo, QemuAgentNetworksResponse, RawLxcInterface,
+    RrdDataPoint, SnapshotInfo, StorageContentEntry, StorageEntry, TaskEntry, TaskStatus,
+    TemplateInfo, UsbDevice, VersionInfo,
 };
 
 #[derive(Deserialize)]
@@ -54,6 +55,44 @@ pub struct RestoreLxcOptions<'a> {
     pub storage: Option<&'a str>,
     pub unprivileged: Option<bool>,
     pub force: bool,
+}
+
+/// Parameters for `POST /nodes/{node}/qemu` (create VM).
+#[derive(Debug, Clone)]
+pub struct CreateVmOptions<'a> {
+    pub vmid: u64,
+    pub name: &'a str,
+    pub memory: u64,
+    pub cores: u32,
+    pub sockets: u32,
+    pub ostype: &'a str,
+    pub scsihw: &'a str,
+    pub disk: Option<&'a str>,
+    pub net0: Option<&'a str>,
+    pub iso: Option<&'a str>,
+    pub agent: bool,
+    pub start: bool,
+    pub extra: &'a BTreeMap<String, String>,
+}
+
+/// Parameters for `POST /nodes/{node}/qemu` with `archive` (restore VM).
+#[derive(Debug, Clone)]
+pub struct RestoreVmOptions<'a> {
+    pub vmid: u64,
+    pub archive: &'a str,
+    pub storage: Option<&'a str>,
+    pub force: bool,
+    pub start: bool,
+}
+
+/// Parameters for `POST /nodes/{node}/storage/{storage}/download-url`.
+#[derive(Debug, Clone)]
+pub struct DownloadUrlOptions<'a> {
+    pub url: &'a str,
+    pub filename: &'a str,
+    pub content: &'a str,
+    pub checksum: Option<&'a str>,
+    pub checksum_algorithm: Option<&'a str>,
 }
 
 /// Async Proxmox VE `/api2/json` REST API client.
@@ -876,6 +915,223 @@ impl ProxmoxClient {
                 ))
             })?;
         self.wait_for_task(node, upid, timeout_secs).await
+    }
+
+    /// Create a QEMU VM via `POST /nodes/{node}/qemu` (returns task UPID).
+    pub async fn create_vm(&self, node: &str, opts: &CreateVmOptions<'_>) -> Result<Value> {
+        let path = format!("nodes/{node}/qemu");
+        let mut payload = json!({
+            "vmid": opts.vmid,
+            "name": opts.name,
+            "memory": opts.memory,
+            "cores": opts.cores,
+            "sockets": opts.sockets,
+            "ostype": opts.ostype,
+            "scsihw": opts.scsihw,
+        });
+        if let Some(disk) = opts.disk {
+            payload["scsi0"] = json!(disk);
+        }
+        if let Some(net0) = opts.net0 {
+            payload["net0"] = json!(net0);
+        }
+        if let Some(iso) = opts.iso {
+            payload["ide2"] = json!(iso);
+        }
+        if opts.agent {
+            payload["agent"] = json!("1");
+        }
+        if opts.start {
+            payload["start"] = json!(1);
+        }
+        for (k, v) in opts.extra {
+            payload[k] = json!(v);
+        }
+        self.request(Method::POST, &path, Some(&payload)).await
+    }
+
+    /// Restore a QEMU VM from a vzdump archive via `POST /nodes/{node}/qemu` (`archive=...`).
+    pub async fn restore_vm(&self, node: &str, opts: &RestoreVmOptions<'_>) -> Result<Value> {
+        let path = format!("nodes/{node}/qemu");
+        let mut payload = json!({
+            "vmid": opts.vmid,
+            "archive": opts.archive,
+        });
+        if let Some(storage) = opts.storage {
+            payload["storage"] = json!(storage);
+        }
+        if opts.force {
+            payload["force"] = json!(1);
+        }
+        if opts.start {
+            payload["start"] = json!(1);
+        }
+        self.request(Method::POST, &path, Some(&payload)).await
+    }
+
+    /// Migrate a guest to another cluster node (`POST /nodes/{node}/{kind}/{vmid}/migrate`).
+    pub async fn migrate_guest(
+        &self,
+        node: &str,
+        kind: GuestKind,
+        vmid: u64,
+        target: &str,
+        online: bool,
+    ) -> Result<Value> {
+        let path = format!("nodes/{node}/{}/{vmid}/migrate", kind.api_segment());
+        let mut payload = json!({ "target": target });
+        if online {
+            match kind {
+                GuestKind::Qemu => payload["online"] = json!(1),
+                GuestKind::Lxc => payload["restart"] = json!(1),
+            }
+        }
+        self.request(Method::POST, &path, Some(&payload)).await
+    }
+
+    /// Convert a guest into a template (`POST /nodes/{node}/{kind}/{vmid}/template`).
+    pub async fn template_guest(&self, node: &str, kind: GuestKind, vmid: u64) -> Result<Value> {
+        let path = format!("nodes/{node}/{}/{vmid}/template", kind.api_segment());
+        self.request(Method::POST, &path, None).await
+    }
+
+    /// Resize a guest disk (`PUT /nodes/{node}/{kind}/{vmid}/resize`).
+    pub async fn resize_guest_disk(
+        &self,
+        node: &str,
+        kind: GuestKind,
+        vmid: u64,
+        disk: &str,
+        size: &str,
+    ) -> Result<Value> {
+        let path = format!("nodes/{node}/{}/{vmid}/resize", kind.api_segment());
+        let payload = json!({ "disk": disk, "size": size });
+        self.request(Method::PUT, &path, Some(&payload)).await
+    }
+
+    /// Fetch task log lines (`GET /nodes/{node}/tasks/{upid}/log`).
+    pub async fn get_task_log(
+        &self,
+        node: &str,
+        upid: &str,
+        limit: Option<usize>,
+    ) -> Result<Vec<LogEntry>> {
+        let encoded_upid = encode_path_segment(upid);
+        let mut path = format!("nodes/{node}/tasks/{encoded_upid}/log");
+        if let Some(n) = limit {
+            path.push_str(&format!("?limit={n}"));
+        }
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// List volumes in a storage pool (`GET /nodes/{node}/storage/{storage}/content`).
+    pub async fn get_storage_content(
+        &self,
+        node: &str,
+        storage: &str,
+        content: Option<&str>,
+    ) -> Result<Vec<StorageContentEntry>> {
+        let encoded_storage = encode_path_segment(storage);
+        let mut path = format!("nodes/{node}/storage/{encoded_storage}/content");
+        if let Some(ct) = content {
+            let qs = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("content", ct)
+                .finish();
+            path.push('?');
+            path.push_str(&qs);
+        }
+        let mut items: Vec<StorageContentEntry> = self.request(Method::GET, &path, None).await?;
+        for item in &mut items {
+            if item.node.is_empty() {
+                item.node = node.to_string();
+            }
+            if item.storage.is_empty() {
+                item.storage = storage.to_string();
+            }
+        }
+        Ok(items)
+    }
+
+    /// Download a remote file URL directly to node storage (`POST /nodes/{node}/storage/{storage}/download-url`).
+    pub async fn download_storage_url(
+        &self,
+        node: &str,
+        storage: &str,
+        opts: &DownloadUrlOptions<'_>,
+    ) -> Result<Value> {
+        let encoded_storage = encode_path_segment(storage);
+        let path = format!("nodes/{node}/storage/{encoded_storage}/download-url");
+        let mut payload = json!({
+            "url": opts.url,
+            "filename": opts.filename,
+            "content": opts.content,
+        });
+        if let Some(cs) = opts.checksum {
+            payload["checksum"] = json!(cs);
+        }
+        if let Some(algo) = opts.checksum_algorithm {
+            payload["checksum-algorithm"] = json!(algo);
+        }
+        self.request(Method::POST, &path, Some(&payload)).await
+    }
+
+    /// Read a file inside a QEMU VM via the Guest Agent (`GET /nodes/{node}/qemu/{vmid}/agent/file-read`).
+    pub async fn agent_file_read(
+        &self,
+        node: &str,
+        vmid: u64,
+        file: &str,
+    ) -> Result<AgentFileReadResponse> {
+        let qs = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("file", file)
+            .finish();
+        let path = format!("nodes/{node}/qemu/{vmid}/agent/file-read?{qs}");
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Write a file inside a QEMU VM via the Guest Agent (`POST /nodes/{node}/qemu/{vmid}/agent/file-write`).
+    pub async fn agent_file_write(
+        &self,
+        node: &str,
+        vmid: u64,
+        file: &str,
+        content: &str,
+        encode: Option<bool>,
+    ) -> Result<()> {
+        let path = format!("nodes/{node}/qemu/{vmid}/agent/file-write");
+        let mut payload = json!({
+            "file": file,
+            "content": content,
+        });
+        if let Some(enc) = encode {
+            payload["encode"] = json!(if enc { 1 } else { 0 });
+        }
+        let _: Value = self.request(Method::POST, &path, Some(&payload)).await?;
+        Ok(())
+    }
+
+    /// Fetch RRD telemetry datapoints for a Proxmox node (`GET /nodes/{node}/rrddata`).
+    pub async fn get_node_rrddata(&self, node: &str, timeframe: &str) -> Result<Vec<RrdDataPoint>> {
+        let qs = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("timeframe", timeframe)
+            .finish();
+        let path = format!("nodes/{node}/rrddata?{qs}");
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Fetch RRD telemetry datapoints for a guest (`GET /nodes/{node}/{kind}/{vmid}/rrddata`).
+    pub async fn get_guest_rrddata(
+        &self,
+        node: &str,
+        kind: GuestKind,
+        vmid: u64,
+        timeframe: &str,
+    ) -> Result<Vec<RrdDataPoint>> {
+        let qs = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("timeframe", timeframe)
+            .finish();
+        let path = format!("nodes/{node}/{}/{vmid}/rrddata?{qs}", kind.api_segment());
+        self.request(Method::GET, &path, None).await
     }
 }
 

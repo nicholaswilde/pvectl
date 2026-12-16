@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::cli::{GuestTypeFilter, PullArgs, PushArgs};
 use crate::commands::ip::select_primary_ip;
-use crate::config::{resolve_alias, ResolvedConfig};
+use crate::config::{resolve_alias, NodeConfig, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::write_output;
 use crate::pve::client::ProxmoxClient;
@@ -15,6 +15,11 @@ use crate::pve::{
     resolve_target_with, try_fast_path_guest, MultiNodeCoordinator, TargetResolveOptions,
 };
 use crate::ssh::{run_ssh, run_ssh_raw, run_ssh_with_input, shell_escape, SshOptions};
+
+/// Maximum UTF-8 payload size accepted by Proxmox `agent/file-write` (`encode=1`).
+pub const AGENT_FILE_WRITE_MAX_BYTES: usize = 61_440;
+/// Maximum raw binary payload size accepted by Proxmox `agent/file-write` when base64-encoded (`encode=0`).
+pub const AGENT_FILE_WRITE_MAX_BINARY_BYTES: usize = 46_080;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TransferResult {
@@ -484,13 +489,64 @@ pub fn extract_tar_to_dir(
     Ok(results)
 }
 
-async fn resolve_guest_and_ssh_host(
+const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Standard RFC 4648 base64 encoder without extra crate dependencies.
+pub(crate) fn base64_encode(input: &[u8]) -> String {
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(B64_TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(B64_TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            B64_TABLE[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            B64_TABLE[(n & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// Encode file bytes for Proxmox `agent/file-write` (`(content, encode_flag)`).
+///
+/// UTF-8 text without NUL bytes uses `encode=true` up to `61_440` bytes; binary payloads
+/// are base64-encoded with `encode=false` up to `46_080` raw bytes.
+pub fn encode_agent_write_payload(bytes: &[u8]) -> Result<(String, bool)> {
+    if !bytes.contains(&0) {
+        if let Ok(text) = std::str::from_utf8(bytes) {
+            if bytes.len() <= AGENT_FILE_WRITE_MAX_BYTES {
+                return Ok((text.to_string(), true));
+            }
+            return Err(PvectlError::InvalidInput(format!(
+                "file size {} bytes exceeds Proxmox QEMU guest-agent file-write limit ({AGENT_FILE_WRITE_MAX_BYTES} bytes UTF-8 / {AGENT_FILE_WRITE_MAX_BINARY_BYTES} bytes binary); omit --agent to use SSH",
+                bytes.len()
+            )));
+        }
+    }
+    if bytes.len() <= AGENT_FILE_WRITE_MAX_BINARY_BYTES {
+        return Ok((base64_encode(bytes), false));
+    }
+    Err(PvectlError::InvalidInput(format!(
+        "binary file size {} bytes exceeds Proxmox QEMU guest-agent file-write limit ({AGENT_FILE_WRITE_MAX_BINARY_BYTES} bytes binary / {AGENT_FILE_WRITE_MAX_BYTES} bytes UTF-8); omit --agent to use SSH",
+        bytes.len()
+    )))
+}
+
+async fn resolve_guest_and_node(
     target: &str,
     cfg: &ResolvedConfig,
     running: bool,
     fuzzy: bool,
     guest_type: Option<GuestTypeFilter>,
-) -> Result<(GuestInfo, String)> {
+) -> Result<(GuestInfo, NodeConfig)> {
     let node_filter = cfg.default_node.as_deref();
     let (effective_node, effective_target) = resolve_alias(&cfg.aliases, target, node_filter)?;
     let guest_kind = guest_type.map(GuestTypeFilter::into_guest_kind);
@@ -499,52 +555,66 @@ async fn resolve_guest_and_ssh_host(
         Some(kind) if !running => try_fast_path_guest(cfg, effective_node, effective_target, kind)?,
         _ => None,
     };
-    let (guest, node_cfg) = if let Some((guest, node_cfg)) = fast_path {
-        (guest, node_cfg)
-    } else {
-        let coord = MultiNodeCoordinator::from_config(cfg);
-        let (all_guests, warnings, from_cache) = coord
-            .list_guests_cached(cfg, effective_node, guest_kind)
-            .await?;
-        for warn in warnings {
-            eprintln!("warning: {warn}");
-        }
-        let opts = TargetResolveOptions {
-            running_only: running,
-            fuzzy,
-            kind: guest_kind,
-        };
-        let guest = match resolve_target_with(effective_target, effective_node, &all_guests, opts) {
-            Ok(g) => g,
-            Err(PvectlError::NotFound { .. }) if from_cache => {
-                let (fresh_guests, fresh_warnings) = coord
-                    .list_guests_by_kind(cfg, effective_node, guest_kind)
-                    .await?;
-                for warn in fresh_warnings {
-                    eprintln!("warning: {warn}");
-                }
-                resolve_target_with(effective_target, effective_node, &fresh_guests, opts)?
-            }
-            Err(err) => return Err(err),
-        };
-        let node_cfg = cfg
-            .nodes
-            .iter()
-            .find(|n| n.name == guest.node)
-            .ok_or_else(|| PvectlError::NotFound {
-                target: guest.node.clone(),
-            })?;
-        (guest, node_cfg)
+    if let Some((guest, node_cfg)) = fast_path {
+        return Ok((guest, node_cfg.clone()));
+    }
+
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (all_guests, warnings, from_cache) = coord
+        .list_guests_cached(cfg, effective_node, guest_kind)
+        .await?;
+    for warn in warnings {
+        eprintln!("warning: {warn}");
+    }
+    let opts = TargetResolveOptions {
+        running_only: running,
+        fuzzy,
+        kind: guest_kind,
     };
-    let ssh_host = match guest.kind {
-        GuestKind::Lxc => node_cfg.effective_ssh_host().to_string(),
+    let guest = match resolve_target_with(effective_target, effective_node, &all_guests, opts) {
+        Ok(g) => g,
+        Err(PvectlError::NotFound { .. }) if from_cache => {
+            let (fresh_guests, fresh_warnings) = coord
+                .list_guests_by_kind(cfg, effective_node, guest_kind)
+                .await?;
+            for warn in fresh_warnings {
+                eprintln!("warning: {warn}");
+            }
+            resolve_target_with(effective_target, effective_node, &fresh_guests, opts)?
+        }
+        Err(err) => return Err(err),
+    };
+    let node_cfg = cfg
+        .nodes
+        .iter()
+        .find(|n| n.name == guest.node)
+        .cloned()
+        .ok_or_else(|| PvectlError::NotFound {
+            target: guest.node.clone(),
+        })?;
+    Ok((guest, node_cfg))
+}
+
+async fn resolve_ssh_host_for_guest(
+    guest: &GuestInfo,
+    node_cfg: &NodeConfig,
+    cfg: &ResolvedConfig,
+) -> Result<String> {
+    match guest.kind {
+        GuestKind::Lxc => Ok(node_cfg.effective_ssh_host().to_string()),
         GuestKind::Qemu => {
             let coord = MultiNodeCoordinator::from_config(cfg);
             let client = coord.client_for_node(node_cfg)?;
-            resolve_qemu_ssh_host(&guest, &client).await
+            Ok(resolve_qemu_ssh_host(guest, &client).await)
         }
-    };
-    Ok((guest, ssh_host))
+    }
+}
+
+fn is_ssh_unreachable_error(err: &PvectlError) -> bool {
+    matches!(
+        err,
+        PvectlError::Ssh { .. } | PvectlError::ExecFailed { exit_code: 255, .. }
+    )
 }
 
 /// Resolve the SSH host for a QEMU VM via Guest Agent primary IP (IPv4 preferred, then IPv6),
@@ -576,6 +646,67 @@ fn check_ssh_exit(
     Err(PvectlError::ExecFailed {
         exit_code,
         message: msg,
+    })
+}
+
+async fn push_single_file_via_agent(
+    guest: &GuestInfo,
+    client: &ProxmoxClient,
+    target: &str,
+    file: &PlannedPushFile,
+) -> Result<TransferResult> {
+    let payload = std::fs::read(&file.local)?;
+    let (content, encode) = encode_agent_write_payload(&payload)?;
+    client
+        .agent_file_write(
+            &guest.node,
+            guest.vmid,
+            &file.remote_path,
+            &content,
+            Some(encode),
+        )
+        .await?;
+
+    Ok(TransferResult {
+        direction: "push".to_string(),
+        node: guest.node.clone(),
+        vmid: guest.vmid,
+        name: guest.name.clone(),
+        local: file.local.display().to_string(),
+        remote: format!("{target}:{}", file.remote_path),
+        bytes: payload.len(),
+        mode: None,
+    })
+}
+
+async fn pull_single_file_via_agent(
+    guest: &GuestInfo,
+    client: &ProxmoxClient,
+    remote_path: &str,
+    dest_path: &Path,
+    remote_spec: &str,
+) -> Result<TransferResult> {
+    let resp = client
+        .agent_file_read(&guest.node, guest.vmid, remote_path)
+        .await?;
+    if resp.truncated == Some(true) {
+        return Err(PvectlError::Other(format!(
+            "QEMU guest-agent file-read truncated '{}' on {}/{} (exceeds 16 MiB guest-agent limit); omit --agent to use SSH",
+            remote_path, guest.node, guest.vmid
+        )));
+    }
+    let bytes = resp.content.into_bytes();
+    std::fs::write(dest_path, &bytes)?;
+
+    Ok(TransferResult {
+        direction: "pull".to_string(),
+        node: guest.node.clone(),
+        vmid: guest.vmid,
+        name: guest.name.clone(),
+        local: dest_path.display().to_string(),
+        remote: remote_spec.to_string(),
+        bytes: bytes.len(),
+        mode: None,
     })
 }
 
@@ -626,6 +757,12 @@ async fn push_single_file(
 }
 
 pub async fn run_push(args: PushArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    if args.agent && args.recursive {
+        return Err(PvectlError::InvalidInput(
+            "--agent cannot be used with --recursive".to_string(),
+        ));
+    }
+
     let (sources, remote_spec) = args.split_sources_and_remote()?;
     let (target, remote_path) = parse_remote_spec(remote_spec)?;
     let plan = plan_push(
@@ -636,12 +773,34 @@ pub async fn run_push(args: PushArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
         args.mkdir,
     )?;
 
-    let (guest, ssh_host) =
-        resolve_guest_and_ssh_host(target, cfg, args.running, args.fuzzy, args.guest_type).await?;
+    let (guest, node_cfg) =
+        resolve_guest_and_node(target, cfg, args.running, args.fuzzy, args.guest_type).await?;
+
+    if args.agent {
+        if guest.kind != GuestKind::Qemu {
+            return Err(PvectlError::InvalidInput(format!(
+                "--agent is only supported for QEMU VMs (target '{target}' is LXC)"
+            )));
+        }
+        let coord = MultiNodeCoordinator::from_config(cfg);
+        let client = coord.client_for_node(&node_cfg)?;
+        if !plan.is_batch {
+            let result =
+                push_single_file_via_agent(&guest, &client, target, &plan.files[0]).await?;
+            return render_transfer_result(&result, cfg.output, out);
+        }
+        let mut results = Vec::with_capacity(plan.files.len());
+        for file in &plan.files {
+            results.push(push_single_file_via_agent(&guest, &client, target, file).await?);
+        }
+        return render_transfer_results(&results, cfg.output, out);
+    }
+
+    let ssh_host = resolve_ssh_host_for_guest(&guest, &node_cfg, cfg).await?;
     let ssh_opts = SshOptions::from_config(cfg, cfg.timeout_secs, false);
 
     if !plan.is_batch {
-        let result = push_single_file(
+        match push_single_file(
             &guest,
             &ssh_host,
             target,
@@ -649,8 +808,26 @@ pub async fn run_push(args: PushArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
             args.mkdir,
             &ssh_opts,
         )
-        .await?;
-        return render_transfer_result(&result, cfg.output, out);
+        .await
+        {
+            Ok(result) => return render_transfer_result(&result, cfg.output, out),
+            Err(err)
+                if guest.kind == GuestKind::Qemu
+                    && !args.mkdir
+                    && args.mode.is_none()
+                    && is_ssh_unreachable_error(&err) =>
+            {
+                let coord = MultiNodeCoordinator::from_config(cfg);
+                let client = coord.client_for_node(&node_cfg)?;
+                if let Ok(result) =
+                    push_single_file_via_agent(&guest, &client, target, &plan.files[0]).await
+                {
+                    return render_transfer_result(&result, cfg.output, out);
+                }
+                return Err(err);
+            }
+            Err(err) => return Err(err),
+        }
     }
 
     if !plan.remote_dirs.is_empty() {
@@ -678,6 +855,12 @@ pub async fn run_push(args: PushArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
 }
 
 pub async fn run_pull(args: PullArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    if args.agent && args.recursive {
+        return Err(PvectlError::InvalidInput(
+            "--agent cannot be used with --recursive".to_string(),
+        ));
+    }
+
     let (target, remote_path) = parse_remote_spec(&args.remote)?;
     if args.recursive {
         if args.local.exists() && !args.local.is_dir() {
@@ -686,9 +869,9 @@ pub async fn run_pull(args: PullArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
                 args.local.display()
             )));
         }
-        let (guest, ssh_host) =
-            resolve_guest_and_ssh_host(target, cfg, args.running, args.fuzzy, args.guest_type)
-                .await?;
+        let (guest, node_cfg) =
+            resolve_guest_and_node(target, cfg, args.running, args.fuzzy, args.guest_type).await?;
+        let ssh_host = resolve_ssh_host_for_guest(&guest, &node_cfg, cfg).await?;
         let ssh_opts = SshOptions::from_config(cfg, cfg.timeout_secs, false);
         let remote_cmd = match guest.kind {
             GuestKind::Lxc => build_lxc_pull_recursive_remote_cmd(guest.vmid, remote_path),
@@ -715,23 +898,65 @@ pub async fn run_pull(args: PullArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
     }
 
     let dest_path = resolve_pull_dest(&args.local, remote_path)?;
-    let (guest, ssh_host) =
-        resolve_guest_and_ssh_host(target, cfg, args.running, args.fuzzy, args.guest_type).await?;
+    let (guest, node_cfg) =
+        resolve_guest_and_node(target, cfg, args.running, args.fuzzy, args.guest_type).await?;
+
+    if args.agent {
+        if guest.kind != GuestKind::Qemu {
+            return Err(PvectlError::InvalidInput(format!(
+                "--agent is only supported for QEMU VMs (target '{target}' is LXC)"
+            )));
+        }
+        let coord = MultiNodeCoordinator::from_config(cfg);
+        let client = coord.client_for_node(&node_cfg)?;
+        let result =
+            pull_single_file_via_agent(&guest, &client, remote_path, &dest_path, &args.remote)
+                .await?;
+        return render_transfer_result(&result, cfg.output, out);
+    }
+
+    let ssh_host = resolve_ssh_host_for_guest(&guest, &node_cfg, cfg).await?;
     let ssh_opts = SshOptions::from_config(cfg, cfg.timeout_secs, false);
 
     let remote_cmd = match guest.kind {
         GuestKind::Lxc => build_lxc_pull_remote_cmd(guest.vmid, remote_path),
         GuestKind::Qemu => build_qemu_pull_remote_cmd(remote_path),
     };
-    let raw = run_ssh_raw(&ssh_host, &remote_cmd, &ssh_opts).await?;
+    let raw = match run_ssh_raw(&ssh_host, &remote_cmd, &ssh_opts).await {
+        Ok(raw) => raw,
+        Err(err) if guest.kind == GuestKind::Qemu && is_ssh_unreachable_error(&err) => {
+            let coord = MultiNodeCoordinator::from_config(cfg);
+            let client = coord.client_for_node(&node_cfg)?;
+            if let Ok(result) =
+                pull_single_file_via_agent(&guest, &client, remote_path, &dest_path, &args.remote)
+                    .await
+            {
+                return render_transfer_result(&result, cfg.output, out);
+            }
+            return Err(err);
+        }
+        Err(err) => return Err(err),
+    };
 
-    check_ssh_exit(
+    if let Err(err) = check_ssh_exit(
         raw.exit_code,
         &raw.stderr,
         "pull from",
         &guest.node,
         &guest.name,
-    )?;
+    ) {
+        if guest.kind == GuestKind::Qemu && is_ssh_unreachable_error(&err) {
+            let coord = MultiNodeCoordinator::from_config(cfg);
+            let client = coord.client_for_node(&node_cfg)?;
+            if let Ok(result) =
+                pull_single_file_via_agent(&guest, &client, remote_path, &dest_path, &args.remote)
+                    .await
+            {
+                return render_transfer_result(&result, cfg.output, out);
+            }
+        }
+        return Err(err);
+    }
 
     std::fs::write(&dest_path, &raw.stdout)?;
 
@@ -798,6 +1023,19 @@ fn render_transfer_results(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn resolve_guest_and_ssh_host(
+        target: &str,
+        cfg: &ResolvedConfig,
+        running: bool,
+        fuzzy: bool,
+        guest_type: Option<GuestTypeFilter>,
+    ) -> Result<(GuestInfo, String)> {
+        let (guest, node_cfg) =
+            resolve_guest_and_node(target, cfg, running, fuzzy, guest_type).await?;
+        let ssh_host = resolve_ssh_host_for_guest(&guest, &node_cfg, cfg).await?;
+        Ok((guest, ssh_host))
+    }
 
     #[test]
     fn test_parse_remote_spec() {
@@ -1460,5 +1698,47 @@ mod tests {
         assert_eq!(ssh_host, "192.168.1.201");
 
         unsafe { std::env::remove_var(env_name) };
+    }
+
+    #[test]
+    fn test_base64_encode_and_agent_payload_limits() {
+        // RFC 4648 test vectors
+        assert_eq!(base64_encode(b""), "");
+        assert_eq!(base64_encode(b"f"), "Zg==");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert_eq!(base64_encode(b"foo"), "Zm9v");
+        assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
+        assert_eq!(base64_encode(b"fooba"), "Zm9vYmE=");
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64_encode(&[0xff, 0x00, 0xfe]), "/wD+");
+
+        let (text, enc) = encode_agent_write_payload(b"hello world\n").unwrap();
+        assert_eq!(text, "hello world\n");
+        assert!(enc);
+
+        let exact_utf8 = vec![b'a'; AGENT_FILE_WRITE_MAX_BYTES];
+        let (t_max, enc_max) = encode_agent_write_payload(&exact_utf8).unwrap();
+        assert_eq!(t_max.len(), AGENT_FILE_WRITE_MAX_BYTES);
+        assert!(enc_max);
+
+        let too_big_utf8 = vec![b'a'; AGENT_FILE_WRITE_MAX_BYTES + 1];
+        assert!(matches!(
+            encode_agent_write_payload(&too_big_utf8).unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
+
+        let bin = vec![0x00, 0x01, 0x80, 0xff];
+        let (b64, enc_bin) = encode_agent_write_payload(&bin).unwrap();
+        assert_eq!(b64, "AAGA/w==");
+        assert!(!enc_bin);
+
+        let exact_bin = vec![0x00_u8; AGENT_FILE_WRITE_MAX_BINARY_BYTES];
+        assert!(encode_agent_write_payload(&exact_bin).is_ok());
+
+        let too_big_bin = vec![0x00_u8; AGENT_FILE_WRITE_MAX_BINARY_BYTES + 1];
+        assert!(matches!(
+            encode_agent_write_payload(&too_big_bin).unwrap_err(),
+            PvectlError::InvalidInput(_)
+        ));
     }
 }

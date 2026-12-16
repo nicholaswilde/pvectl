@@ -1,27 +1,35 @@
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::future::Future;
 use std::io::Write;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use futures::future::join_all;
+use globset::Glob;
 use serde::Serialize;
 use serde_json::Value;
+use tokio::sync::Semaphore;
 
 use crate::cli::{
-    BackupMode, CtArgs, CtBackupArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtRestoreArgs,
-    ExportCompress, GuestCloneArgs, GuestRmArgs, GuestSetArgs, GuestWaitArgs, StatusFilter,
+    BackupMode, CtArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtRestoreArgs, ExportCompress,
+    GuestBackupArgs, GuestCloneArgs, GuestMigrateArgs, GuestPowerArgs, GuestResizeArgs,
+    GuestRmArgs, GuestSetArgs, GuestStatsArgs, GuestTagArgs, GuestTagCommands, GuestWaitArgs,
+    RrdTimeframe, StatusFilter,
 };
 use crate::commands::ip::select_primary_ip;
 use crate::commands::transfer::resolve_qemu_ssh_host;
 use crate::config::{resolve_alias, NodeConfig, OutputFormat, ResolvedConfig, ResolvedLxcDefaults};
 use crate::error::{PvectlError, Result};
-use crate::output::{style_status, write_output};
+use crate::output::{format_bytes, format_rate, style_status, write_output};
 use crate::pve::client::{
     is_missing_guest_error, CloneOptions, ProxmoxClient, RestoreLxcOptions, VzdumpOptions,
 };
-use crate::pve::models::{GuestInfo, GuestKind, TemplateInfo};
+use crate::pve::models::{
+    summarize_rrd, GuestInfo, GuestKind, RrdDataPoint, RrdSummary, TemplateInfo,
+};
 use crate::pve::{try_fast_path_guest, MultiNodeCoordinator, TargetResolveOptions};
 use crate::ssh::{run_ssh, run_ssh_with_input, shell_escape, SshOptions, SshOutput};
 
@@ -86,17 +94,17 @@ impl RemoteRunner for SshRunner {
 pub async fn run(args: CtArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     match args.command {
         CtCommands::Create(create_args) => run_create(create_args, cfg, out).await,
-        CtCommands::Start { target, wait } => {
-            run_guest_power(&target, GuestKind::Lxc, "start", wait, cfg, out).await
+        CtCommands::Start(power_args) => {
+            run_guest_power_args(power_args, GuestKind::Lxc, "start", cfg, out).await
         }
-        CtCommands::Stop { target, wait } => {
-            run_guest_power(&target, GuestKind::Lxc, "stop", wait, cfg, out).await
+        CtCommands::Stop(power_args) => {
+            run_guest_power_args(power_args, GuestKind::Lxc, "stop", cfg, out).await
         }
-        CtCommands::Shutdown { target, wait } => {
-            run_guest_power(&target, GuestKind::Lxc, "shutdown", wait, cfg, out).await
+        CtCommands::Shutdown(power_args) => {
+            run_guest_power_args(power_args, GuestKind::Lxc, "shutdown", cfg, out).await
         }
-        CtCommands::Restart { target, wait } => {
-            run_guest_power(&target, GuestKind::Lxc, "reboot", wait, cfg, out).await
+        CtCommands::Restart(power_args) => {
+            run_guest_power_args(power_args, GuestKind::Lxc, "reboot", cfg, out).await
         }
         CtCommands::Status { target } => run_guest_status(&target, GuestKind::Lxc, cfg, out).await,
         CtCommands::Config { target } => run_guest_config(&target, GuestKind::Lxc, cfg, out).await,
@@ -107,9 +115,24 @@ pub async fn run(args: CtArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
         CtCommands::Export(export_args) => {
             crate::commands::templates::run_ct_export(export_args, cfg, out).await
         }
-        CtCommands::Backup(backup_args) => run_ct_backup(backup_args, cfg, out).await,
+        CtCommands::Backup(backup_args) => {
+            run_guest_backup(backup_args, GuestKind::Lxc, cfg, out).await
+        }
         CtCommands::Restore(restore_args) => run_ct_restore(restore_args, cfg, out).await,
         CtCommands::Convert(convert_args) => run_ct_convert(convert_args, cfg, out).await,
+        CtCommands::Migrate(migrate_args) => {
+            run_guest_migrate(migrate_args, GuestKind::Lxc, cfg, out).await
+        }
+        CtCommands::Template { target } => {
+            run_guest_template(&target, GuestKind::Lxc, cfg, out).await
+        }
+        CtCommands::Resize(resize_args) => {
+            run_guest_resize(resize_args, GuestKind::Lxc, cfg, out).await
+        }
+        CtCommands::Tag(tag_args) => run_guest_tag(tag_args, GuestKind::Lxc, cfg, out).await,
+        CtCommands::Stats(stats_args) => {
+            run_guest_stats(stats_args, GuestKind::Lxc, cfg, out).await
+        }
         CtCommands::Wait(wait_args) => run_guest_wait(wait_args, GuestKind::Lxc, cfg, out).await,
         CtCommands::Rm(rm_args) => run_guest_rm(rm_args, GuestKind::Lxc, cfg, out).await,
     }
@@ -1202,6 +1225,217 @@ pub(crate) async fn verify_fast_path_guest_status(
     Ok(())
 }
 
+pub(crate) async fn run_guest_power_args(
+    args: GuestPowerArgs,
+    expected_kind: GuestKind,
+    action: &str,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let is_bulk = args.all || args.match_glob.is_some();
+    if args.target.is_some() && is_bulk {
+        return Err(PvectlError::InvalidInput(
+            "cannot combine <TARGET> with --all or --match".to_string(),
+        ));
+    }
+    if args.target.is_none() && !is_bulk {
+        return Err(PvectlError::InvalidInput(
+            "specify <TARGET>, --all, or --match <GLOB>".to_string(),
+        ));
+    }
+    if let Some(target) = args.target {
+        return run_guest_power(&target, expected_kind, action, args.wait, cfg, out).await;
+    }
+
+    let matcher = args
+        .match_glob
+        .as_deref()
+        .map(|pat| {
+            Glob::new(pat)
+                .map(|g| g.compile_matcher())
+                .map_err(|e| PvectlError::InvalidInput(format!("invalid glob '{pat}': {e}")))
+        })
+        .transpose()?;
+
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (all_guests, warnings) = coord
+        .list_guests_by_kind(cfg, cfg.default_node.as_deref(), Some(expected_kind))
+        .await?;
+    for warn in warnings {
+        eprintln!("warning: {warn}");
+    }
+
+    let mut targets: Vec<GuestInfo> = all_guests
+        .into_iter()
+        .filter(|g| matcher.as_ref().is_none_or(|m| m.is_match(&g.name)))
+        .collect();
+    targets.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.vmid.cmp(&b.vmid)));
+
+    if targets.is_empty() {
+        return Err(PvectlError::NotFound {
+            target: format!("matching {} guests", expected_kind.label()),
+        });
+    }
+
+    let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
+    let wait = args.wait;
+    let futures = targets.into_iter().map(|guest| {
+        let sem = Arc::clone(&sem);
+        let coord = &coord;
+        async move {
+            let _permit = sem.acquire().await.ok();
+            let res: Result<(&NodeConfig, Value, Option<String>)> = async {
+                let node_cfg =
+                    cfg.nodes
+                        .iter()
+                        .find(|n| n.name == guest.node)
+                        .ok_or_else(|| PvectlError::NotFound {
+                            target: guest.node.clone(),
+                        })?;
+                let client = coord.client_for_node(node_cfg)?;
+                let upid = client
+                    .guest_power_action(&guest.node, expected_kind, guest.vmid, action)
+                    .await?;
+                let task_status = if wait {
+                    let st = client
+                        .wait_for_upid_value(&guest.node, &upid, cfg.timeout_secs)
+                        .await?;
+                    Some(st.exitstatus.unwrap_or_else(|| "OK".to_string()))
+                } else {
+                    None
+                };
+                Ok((node_cfg, upid, task_status))
+            }
+            .await;
+            match res {
+                Ok((node_cfg, upid, task_status)) => Ok((guest, node_cfg, upid, task_status)),
+                Err(err) => Err((guest, err)),
+            }
+        }
+    });
+
+    #[derive(Serialize)]
+    struct BulkPowerResult {
+        node: String,
+        vmid: u64,
+        name: String,
+        action: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        upid: Option<Value>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_status: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    }
+
+    let mut results = Vec::new();
+    let mut touched_nodes: HashSet<String> = HashSet::new();
+    let mut failed_count = 0usize;
+
+    for outcome in join_all(futures).await {
+        match outcome {
+            Ok((guest, node_cfg, upid, task_status)) => {
+                if touched_nodes.insert(node_cfg.name.clone()) {
+                    crate::pve::invalidate_guest_cache(node_cfg);
+                }
+                results.push(BulkPowerResult {
+                    node: guest.node,
+                    vmid: guest.vmid,
+                    name: guest.name,
+                    action: action.to_string(),
+                    upid: Some(upid),
+                    task_status,
+                    error: None,
+                });
+            }
+            Err((guest, err)) => {
+                failed_count += 1;
+                results.push(BulkPowerResult {
+                    node: guest.node,
+                    vmid: guest.vmid,
+                    name: guest.name,
+                    action: action.to_string(),
+                    upid: None,
+                    task_status: wait.then(|| "ERROR".to_string()),
+                    error: Some(err.to_string()),
+                });
+            }
+        }
+    }
+
+    if wait {
+        let rows = results
+            .iter()
+            .map(|r| {
+                let raw = r
+                    .error
+                    .as_deref()
+                    .or(r.task_status.as_deref())
+                    .unwrap_or("OK");
+                let status = if cfg.output == OutputFormat::Table {
+                    let key = if r.error.is_some() { "error" } else { raw };
+                    let styled = style_status(key);
+                    if r.error.is_some() {
+                        format!("{styled}: {raw}")
+                    } else {
+                        styled
+                    }
+                } else {
+                    raw.to_string()
+                };
+                vec![
+                    r.node.clone(),
+                    r.vmid.to_string(),
+                    r.name.clone(),
+                    r.action.clone(),
+                    status,
+                ]
+            })
+            .collect();
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "NAME", "ACTION", "STATUS"],
+            rows,
+            &results,
+        )?;
+    } else {
+        let rows = results
+            .iter()
+            .map(|r| {
+                let col = r
+                    .error
+                    .as_ref()
+                    .map(|e| format!("ERROR: {e}"))
+                    .or_else(|| r.upid.as_ref().and_then(|v| v.as_str()).map(str::to_string))
+                    .unwrap_or_else(|| "-".to_string());
+                vec![
+                    r.node.clone(),
+                    r.vmid.to_string(),
+                    r.name.clone(),
+                    r.action.clone(),
+                    col,
+                ]
+            })
+            .collect();
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "NAME", "ACTION", "UPID"],
+            rows,
+            &results,
+        )?;
+    }
+
+    if failed_count > 0 {
+        return Err(PvectlError::Other(format!(
+            "{failed_count} of {} {action} operations failed",
+            results.len()
+        )));
+    }
+    Ok(())
+}
+
 pub(crate) async fn run_guest_power(
     target: &str,
     expected_kind: GuestKind,
@@ -2047,7 +2281,7 @@ pub(crate) async fn run_guest_set(
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct CtBackupResult {
+struct GuestBackupResult {
     node: String,
     vmid: u64,
     name: String,
@@ -2060,15 +2294,16 @@ struct CtBackupResult {
     task_status: Option<String>,
 }
 
-async fn run_ct_backup(
-    args: CtBackupArgs,
+pub(crate) async fn run_guest_backup(
+    args: GuestBackupArgs,
+    expected_kind: GuestKind,
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
     let (mut guest, _node_cfg, client) =
-        resolve_expected_guest_fast_path(&coord, cfg, &args.target, GuestKind::Lxc).await?;
-    verify_fast_path_guest_status(&client, &mut guest, GuestKind::Lxc).await?;
+        resolve_expected_guest_fast_path(&coord, cfg, &args.target, expected_kind).await?;
+    verify_fast_path_guest_status(&client, &mut guest, expected_kind).await?;
 
     ensure_no_conflicting_backup_tasks(&client, &guest.node, guest.vmid).await?;
 
@@ -2086,7 +2321,7 @@ async fn run_ct_backup(
     {
         Ok(upid) => upid,
         Err(err) => {
-            return Err(map_missing_guest_error(&client, &guest, GuestKind::Lxc, err).await);
+            return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
         }
     };
 
@@ -2099,7 +2334,7 @@ async fn run_ct_backup(
         None
     };
 
-    let res = CtBackupResult {
+    let res = GuestBackupResult {
         node: guest.node,
         vmid: guest.vmid,
         name: guest.name,
@@ -2878,6 +3113,555 @@ pub fn render_bootstrap_script_with_packages(packages: &[String]) -> String {
            (grep -q '^PubkeyAuthentication yes' /etc/ssh/sshd_config || echo 'PubkeyAuthentication yes' >> /etc/ssh/sshd_config) && \
            systemctl enable --now ssh && systemctl restart ssh; \
          fi"
+    )
+}
+
+/// Parsed and formatted RRD metric cells shared between `node stats` and `ct|vm stats`.
+pub(crate) struct RrdDisplayCells {
+    pub cpu: String,
+    pub cpu_avg_max: String,
+    pub mem: String,
+    pub disk_rw: String,
+    pub net_io: String,
+    pub load: String,
+}
+
+pub(crate) fn format_rrd_cells(s: &RrdSummary) -> RrdDisplayCells {
+    let cpu = s
+        .cpu_current_pct
+        .map(|v| format!("{v:.1}%"))
+        .unwrap_or_else(|| "-".to_string());
+    let cpu_avg_max = match (s.cpu_avg_pct, s.cpu_max_pct) {
+        (Some(avg), Some(max)) => format!("{avg:.1}%/{max:.1}%"),
+        _ => "-".to_string(),
+    };
+    let mem = match (s.mem_used, s.mem_total) {
+        (Some(used), Some(total)) if total > 0 => {
+            let pct = s.mem_pct.unwrap_or(0.0);
+            format!("{}/{} ({pct:.0}%)", format_bytes(used), format_bytes(total))
+        }
+        (Some(used), _) => format_bytes(used),
+        _ => "-".to_string(),
+    };
+    let disk_rw = match (s.disk_read_bps, s.disk_write_bps) {
+        (Some(r), Some(w)) => format!("{}/{}", format_rate(r), format_rate(w)),
+        (Some(r), None) => format!("{}/-", format_rate(r)),
+        (None, Some(w)) => format!("-/{}", format_rate(w)),
+        (None, None) => "-".to_string(),
+    };
+    let net_io = match (s.net_in_bps, s.net_out_bps) {
+        (Some(i), Some(o)) => format!("{}/{}", format_rate(i), format_rate(o)),
+        (Some(i), None) => format!("{}/-", format_rate(i)),
+        (None, Some(o)) => format!("-/{}", format_rate(o)),
+        (None, None) => "-".to_string(),
+    };
+    let load = s
+        .loadavg
+        .map(|v| format!("{v:.2}"))
+        .unwrap_or_else(|| "-".to_string());
+    RrdDisplayCells {
+        cpu,
+        cpu_avg_max,
+        mem,
+        disk_rw,
+        net_io,
+        load,
+    }
+}
+
+pub(crate) async fn run_guest_migrate(
+    args: GuestMigrateArgs,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let target_node = args.to.trim();
+    if target_node.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "--to <NODE> must not be empty".to_string(),
+        ));
+    }
+
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, node_cfg, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, &args.target, expected_kind).await?;
+
+    if target_node == guest.node {
+        return Err(PvectlError::InvalidInput(format!(
+            "guest {}/{} is already on node '{}'",
+            guest.node, guest.vmid, guest.node
+        )));
+    }
+
+    let upid = match client
+        .migrate_guest(
+            &guest.node,
+            guest.kind,
+            guest.vmid,
+            target_node,
+            args.online,
+        )
+        .await
+    {
+        Ok(upid) => upid,
+        Err(err) => {
+            return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+        }
+    };
+
+    let task_status = if args.wait {
+        let st = client
+            .wait_for_upid_value(&guest.node, &upid, cfg.timeout_secs)
+            .await?;
+        Some(st.exitstatus.unwrap_or_else(|| "OK".to_string()))
+    } else {
+        None
+    };
+
+    crate::pve::invalidate_guest_cache(&node_cfg);
+    if let Some(dest_cfg) = cfg.nodes.iter().find(|n| n.name == target_node) {
+        crate::pve::invalidate_guest_cache(dest_cfg);
+    }
+
+    #[derive(Serialize)]
+    struct MigrateResult {
+        node: String,
+        vmid: u64,
+        name: String,
+        to: String,
+        online: bool,
+        upid: Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_status: Option<String>,
+    }
+
+    let res = MigrateResult {
+        node: guest.node,
+        vmid: guest.vmid,
+        name: guest.name,
+        to: target_node.to_string(),
+        online: args.online,
+        upid,
+        task_status: task_status.clone(),
+    };
+    let online_col = if res.online { "yes" } else { "no" }.to_string();
+
+    if let Some(status) = task_status {
+        let styled = if cfg.output == OutputFormat::Table {
+            style_status(&status)
+        } else {
+            status
+        };
+        let rows = vec![vec![
+            res.node.clone(),
+            res.vmid.to_string(),
+            res.name.clone(),
+            res.to.clone(),
+            online_col,
+            styled,
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "NAME", "TARGET", "ONLINE", "STATUS"],
+            rows,
+            &res,
+        )
+    } else {
+        let upid_col = res.upid.as_str().unwrap_or("-").to_string();
+        let rows = vec![vec![
+            res.node.clone(),
+            res.vmid.to_string(),
+            res.name.clone(),
+            res.to.clone(),
+            online_col,
+            upid_col,
+        ]];
+        write_output(
+            out,
+            cfg.output,
+            &["NODE", "VMID", "NAME", "TARGET", "ONLINE", "UPID"],
+            rows,
+            &res,
+        )
+    }
+}
+
+pub(crate) async fn run_guest_template(
+    target: &str,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, node_cfg, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, target, expected_kind).await?;
+
+    let result = match client
+        .template_guest(&guest.node, guest.kind, guest.vmid)
+        .await
+    {
+        Ok(val) => val,
+        Err(err) => {
+            return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+        }
+    };
+    crate::pve::invalidate_guest_cache(&node_cfg);
+
+    #[derive(Serialize)]
+    struct TemplateResult {
+        node: String,
+        vmid: u64,
+        name: String,
+        status: String,
+        result: Value,
+    }
+
+    let res = TemplateResult {
+        node: guest.node,
+        vmid: guest.vmid,
+        name: guest.name,
+        status: "templated".to_string(),
+        result,
+    };
+    let rows = vec![vec![
+        res.node.clone(),
+        res.vmid.to_string(),
+        res.name.clone(),
+        res.status.clone(),
+    ]];
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "VMID", "NAME", "STATUS"],
+        rows,
+        &res,
+    )
+}
+
+pub(crate) async fn run_guest_resize(
+    args: GuestResizeArgs,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let disk = args.disk.trim();
+    if disk.is_empty()
+        || !disk
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return Err(PvectlError::InvalidInput(format!(
+            "invalid disk identifier '{}'",
+            args.disk
+        )));
+    }
+    let size = args.size.trim();
+    if size.is_empty() || size.starts_with('-') || size.chars().any(char::is_whitespace) {
+        return Err(PvectlError::InvalidInput(format!(
+            "invalid disk size '{}': expected e.g. '+10G' or '32G'",
+            args.size
+        )));
+    }
+
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, _node_cfg, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, &args.target, expected_kind).await?;
+
+    let result = match client
+        .resize_guest_disk(&guest.node, guest.kind, guest.vmid, disk, size)
+        .await
+    {
+        Ok(val) => val,
+        Err(err) => {
+            return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+        }
+    };
+
+    #[derive(Serialize)]
+    struct ResizeResult {
+        node: String,
+        vmid: u64,
+        name: String,
+        disk: String,
+        size: String,
+        status: String,
+        result: Value,
+    }
+
+    let res = ResizeResult {
+        node: guest.node,
+        vmid: guest.vmid,
+        name: guest.name,
+        disk: disk.to_string(),
+        size: size.to_string(),
+        status: "resized".to_string(),
+        result,
+    };
+    let rows = vec![vec![
+        res.node.clone(),
+        res.vmid.to_string(),
+        res.name.clone(),
+        res.disk.clone(),
+        res.size.clone(),
+        res.status.clone(),
+    ]];
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "VMID", "NAME", "DISK", "SIZE", "STATUS"],
+        rows,
+        &res,
+    )
+}
+
+/// Parse semicolon/comma/whitespace-delimited Proxmox `tags` config string into deduplicated tags.
+pub fn parse_tags_config(raw: Option<&str>) -> Vec<String> {
+    let mut out = Vec::new();
+    let Some(text) = raw else {
+        return out;
+    };
+    for part in text.split([';', ',', ' ', '\t', '\n']) {
+        let t = part.trim();
+        if !t.is_empty() && !out.iter().any(|e: &String| e.eq_ignore_ascii_case(t)) {
+            out.push(t.to_string());
+        }
+    }
+    out
+}
+
+/// Normalize and validate CLI tag inputs (comma/semicolon-separated or repeated args).
+pub fn normalize_input_tags(raw: &[String]) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for item in raw {
+        for part in item.split([';', ',']) {
+            let t = part.trim();
+            if t.is_empty() {
+                continue;
+            }
+            if !t
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+            {
+                return Err(PvectlError::InvalidInput(format!(
+                    "invalid tag '{t}': expected [a-zA-Z0-9._-]"
+                )));
+            }
+            if !out.iter().any(|e: &String| e.eq_ignore_ascii_case(t)) {
+                out.push(t.to_string());
+            }
+        }
+    }
+    if out.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "at least one non-empty tag is required".to_string(),
+        ));
+    }
+    Ok(out)
+}
+
+/// Merge `to_add` onto `existing` tags, preserving order and preventing duplicates (case-insensitive).
+pub fn apply_tag_add(existing: &[String], to_add: &[String]) -> Vec<String> {
+    let mut out = existing.to_vec();
+    for tag in to_add {
+        if !out.iter().any(|e| e.eq_ignore_ascii_case(tag)) {
+            out.push(tag.clone());
+        }
+    }
+    out
+}
+
+/// Remove `to_rm` from `existing` tags while preserving order of remaining tags (case-insensitive).
+pub fn apply_tag_rm(existing: &[String], to_rm: &[String]) -> Vec<String> {
+    existing
+        .iter()
+        .filter(|e| !to_rm.iter().any(|r| r.eq_ignore_ascii_case(e)))
+        .cloned()
+        .collect()
+}
+
+pub(crate) async fn run_guest_tag(
+    args: GuestTagArgs,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    enum TagOp {
+        Add(Vec<String>),
+        Rm(Vec<String>),
+        Set(Vec<String>),
+    }
+
+    let (target, op) = match args.command {
+        GuestTagCommands::Add { target, tags } => {
+            (target, TagOp::Add(normalize_input_tags(&tags)?))
+        }
+        GuestTagCommands::Rm { target, tags } => (target, TagOp::Rm(normalize_input_tags(&tags)?)),
+        GuestTagCommands::Set {
+            target,
+            tags,
+            clear,
+        } => {
+            let next = if clear {
+                Vec::new()
+            } else {
+                normalize_input_tags(&tags)?
+            };
+            (target, TagOp::Set(next))
+        }
+    };
+
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, _node_cfg, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, &target, expected_kind).await?;
+
+    let final_tags = match op {
+        TagOp::Set(next) => next,
+        TagOp::Add(to_add) => {
+            let config = match client
+                .get_guest_config(&guest.node, guest.kind, guest.vmid)
+                .await
+            {
+                Ok(val) => val,
+                Err(err) => {
+                    return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+                }
+            };
+            let existing = parse_tags_config(config.get("tags").and_then(|v| v.as_str()));
+            apply_tag_add(&existing, &to_add)
+        }
+        TagOp::Rm(to_rm) => {
+            let config = match client
+                .get_guest_config(&guest.node, guest.kind, guest.vmid)
+                .await
+            {
+                Ok(val) => val,
+                Err(err) => {
+                    return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+                }
+            };
+            let existing = parse_tags_config(config.get("tags").and_then(|v| v.as_str()));
+            apply_tag_rm(&existing, &to_rm)
+        }
+    };
+
+    let tags_raw = final_tags.join(";");
+    let mut params = BTreeMap::new();
+    params.insert("tags".to_string(), tags_raw.clone());
+    if let Err(err) = client
+        .set_guest_config(&guest.node, guest.kind, guest.vmid, &params)
+        .await
+    {
+        return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+    }
+
+    #[derive(Serialize)]
+    struct TagResult {
+        node: String,
+        vmid: u64,
+        name: String,
+        tags: Vec<String>,
+        tags_raw: String,
+    }
+
+    let res = TagResult {
+        node: guest.node,
+        vmid: guest.vmid,
+        name: guest.name,
+        tags: final_tags,
+        tags_raw: tags_raw.clone(),
+    };
+    let display_tags = if tags_raw.is_empty() {
+        "-".to_string()
+    } else {
+        tags_raw
+    };
+    let rows = vec![vec![
+        res.node.clone(),
+        res.vmid.to_string(),
+        res.name.clone(),
+        display_tags,
+    ]];
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "VMID", "NAME", "TAGS"],
+        rows,
+        &res,
+    )
+}
+
+pub(crate) async fn run_guest_stats(
+    args: GuestStatsArgs,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, _node_cfg, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, &args.target, expected_kind).await?;
+
+    let points = match client
+        .get_guest_rrddata(&guest.node, guest.kind, guest.vmid, args.timeframe.as_str())
+        .await
+    {
+        Ok(pts) => pts,
+        Err(err) => {
+            return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+        }
+    };
+
+    let summary = summarize_rrd(&points);
+    let cells = format_rrd_cells(&summary);
+
+    #[derive(Serialize)]
+    struct GuestStatsResult {
+        node: String,
+        vmid: u64,
+        name: String,
+        kind: GuestKind,
+        timeframe: RrdTimeframe,
+        summary: RrdSummary,
+        points: Vec<RrdDataPoint>,
+    }
+
+    let res = GuestStatsResult {
+        node: guest.node,
+        vmid: guest.vmid,
+        name: guest.name,
+        kind: guest.kind,
+        timeframe: args.timeframe,
+        summary,
+        points,
+    };
+
+    let rows = vec![vec![
+        res.node.clone(),
+        res.vmid.to_string(),
+        res.name.clone(),
+        res.timeframe.as_str().to_string(),
+        cells.cpu,
+        cells.cpu_avg_max,
+        cells.mem,
+        cells.disk_rw,
+        cells.net_io,
+    ]];
+    write_output(
+        out,
+        cfg.output,
+        &[
+            "NODE",
+            "VMID",
+            "NAME",
+            "TIMEFRAME",
+            "CPU%",
+            "CPU AVG/MAX",
+            "MEM",
+            "DISK R/W",
+            "NET IN/OUT",
+        ],
+        rows,
+        &res,
     )
 }
 
@@ -4816,5 +5600,57 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("pve03/108 (gitea)"), "{msg}");
         assert!(!msg.contains("(ct-108)"), "{msg}");
+    }
+
+    #[test]
+    fn test_tag_helpers_and_validation() {
+        assert_eq!(parse_tags_config(None), Vec::<String>::new());
+        assert_eq!(
+            parse_tags_config(Some("prod;web;PROD; db ,infra")),
+            vec!["prod", "web", "db", "infra"]
+        );
+
+        assert_eq!(
+            normalize_input_tags(&["prod,web".to_string(), "WEB;db".to_string()]).unwrap(),
+            vec!["prod", "web", "db"]
+        );
+        assert!(normalize_input_tags(&[" , ; ".to_string()]).is_err());
+        assert!(normalize_input_tags(&["bad tag".to_string()]).is_err());
+
+        let existing = vec!["prod".to_string(), "web".to_string()];
+        assert_eq!(
+            apply_tag_add(&existing, &["WEB".to_string(), "canary".to_string()]),
+            vec!["prod", "web", "canary"]
+        );
+        assert_eq!(
+            apply_tag_rm(&existing, &["PROD".to_string(), "missing".to_string()]),
+            vec!["web"]
+        );
+    }
+
+    #[test]
+    fn test_format_rrd_cells() {
+        let summary = RrdSummary {
+            samples: 2,
+            latest_time: Some(1000),
+            cpu_current_pct: Some(12.34),
+            cpu_avg_pct: Some(10.0),
+            cpu_max_pct: Some(25.5),
+            mem_used: Some(1024 * 1024 * 1024),
+            mem_total: Some(4 * 1024 * 1024 * 1024),
+            mem_pct: Some(25.0),
+            loadavg: Some(0.42),
+            disk_read_bps: Some(2048.0),
+            disk_write_bps: Some(1024.0 * 1024.0 * 2.5),
+            net_in_bps: Some(512.0),
+            net_out_bps: None,
+        };
+        let cells = format_rrd_cells(&summary);
+        assert_eq!(cells.cpu, "12.3%");
+        assert_eq!(cells.cpu_avg_max, "10.0%/25.5%");
+        assert_eq!(cells.mem, "1.0G/4.0G (25%)");
+        assert_eq!(cells.disk_rw, "2K/s/2.5M/s");
+        assert_eq!(cells.net_io, "512B/s/-");
+        assert_eq!(cells.load, "0.42");
     }
 }

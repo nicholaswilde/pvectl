@@ -5,15 +5,172 @@ use chrono::{DateTime, Utc};
 use futures::future::join_all;
 use tokio::sync::Semaphore;
 
-use crate::cli::{TaskStatusFilter, TasksArgs};
-use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
+use crate::cli::{TaskStatusFilter, TasksArgs, TasksCommands};
+use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_uptime, style_status, write_output};
-use crate::pve::models::TaskEntry;
+use crate::pve::models::{LogEntry, TaskEntry, TaskStatus};
 use crate::pve::MultiNodeCoordinator;
 
-/// List recent, running, or failed Proxmox tasks across configured nodes.
+/// Dispatch `pvectl tasks` (list by default, or `status` / `wait` / `log` subcommands).
 pub async fn run(args: TasksArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args.command {
+        None => run_list(args, cfg, out).await,
+        Some(TasksCommands::Status { upid }) => run_status(&upid, cfg, out).await,
+        Some(TasksCommands::Wait { upid, timeout }) => run_wait(&upid, timeout, cfg, out).await,
+        Some(TasksCommands::Log { upid, limit }) => run_log(&upid, limit, cfg, out).await,
+    }
+}
+
+/// Extract the `<node>` segment from a Proxmox UPID (`UPID:<node>:<pid>:...`).
+pub fn parse_upid_node(upid: &str) -> Option<&str> {
+    let trimmed = upid.trim();
+    let rest = trimmed.strip_prefix("UPID:")?;
+    let node = rest.split(':').next()?.trim();
+    if node.is_empty() {
+        None
+    } else {
+        Some(node)
+    }
+}
+
+fn resolve_task_node<'a>(cfg: &'a ResolvedConfig, upid: &str) -> Result<&'a NodeConfig> {
+    if let Some(node_name) = parse_upid_node(upid) {
+        if let Some(found) = cfg.nodes.iter().find(|n| n.name == node_name) {
+            return Ok(found);
+        }
+    }
+    if let Some(default_name) = cfg.default_node.as_deref() {
+        return cfg
+            .nodes
+            .iter()
+            .find(|n| n.name == default_name)
+            .ok_or_else(|| PvectlError::NotFound {
+                target: format!("node '{default_name}' in config"),
+            });
+    }
+    if cfg.nodes.len() == 1 {
+        return Ok(&cfg.nodes[0]);
+    }
+    Err(PvectlError::InvalidInput(format!(
+        "cannot determine node from UPID '{upid}'; pass --node <NODE>"
+    )))
+}
+
+async fn run_status(upid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let trimmed = upid.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "UPID must not be empty".to_string(),
+        ));
+    }
+    let node_cfg = resolve_task_node(cfg, trimmed)?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(node_cfg)?;
+    let status = client.get_task_status(&node_cfg.name, trimmed).await?;
+    render_task_status(&node_cfg.name, trimmed, &status, cfg.output, out)
+}
+
+async fn run_wait(
+    upid: &str,
+    timeout: Option<u64>,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let trimmed = upid.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "UPID must not be empty".to_string(),
+        ));
+    }
+    let node_cfg = resolve_task_node(cfg, trimmed)?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(node_cfg)?;
+    let effective_timeout = timeout.unwrap_or(cfg.timeout_secs);
+    let status = client
+        .wait_for_task(&node_cfg.name, trimmed, effective_timeout)
+        .await?;
+    render_task_status(&node_cfg.name, trimmed, &status, cfg.output, out)
+}
+
+async fn run_log(
+    upid: &str,
+    limit: Option<usize>,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let trimmed = upid.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "UPID must not be empty".to_string(),
+        ));
+    }
+    let node_cfg = resolve_task_node(cfg, trimmed)?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(node_cfg)?;
+    let entries: Vec<LogEntry> = client.get_task_log(&node_cfg.name, trimmed, limit).await?;
+    let rows: Vec<Vec<String>> = entries
+        .iter()
+        .map(|e| vec![e.n.to_string(), e.t.clone()])
+        .collect();
+    write_output(out, cfg.output, &["LINE", "MESSAGE"], rows, &entries)
+}
+
+fn render_task_status(
+    node_name: &str,
+    upid: &str,
+    status: &TaskStatus,
+    format: OutputFormat,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let node = status.node.as_deref().unwrap_or(node_name).to_string();
+    let task_type = status
+        .task_type
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("-")
+        .to_string();
+    let id = status
+        .id
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("-")
+        .to_string();
+    let state = if format == OutputFormat::Table {
+        style_status(&status.status)
+    } else {
+        status.status.clone()
+    };
+    let exit_raw = status
+        .exitstatus
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("-");
+    let exit = if format == OutputFormat::Table && exit_raw != "-" {
+        style_status(exit_raw)
+    } else {
+        exit_raw.to_string()
+    };
+    let user = status
+        .user
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("-")
+        .to_string();
+    let upid_col = status.upid.as_deref().unwrap_or(upid).to_string();
+
+    let rows = vec![vec![node, task_type, id, state, exit, user, upid_col]];
+    write_output(
+        out,
+        format,
+        &["NODE", "TYPE", "ID", "STATUS", "EXITSTATUS", "USER", "UPID"],
+        rows,
+        status,
+    )
+}
+
+/// List recent, running, or failed Proxmox tasks across configured nodes.
+async fn run_list(args: TasksArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     if args.errors
         && matches!(
             args.status,
@@ -215,5 +372,16 @@ mod tests {
         assert_eq!(format_task_duration(Some(100), Some(3700)), "1h0m");
         assert_eq!(format_task_duration(Some(100), None), "-");
         assert_eq!(format_task_duration(Some(200), Some(100)), "-");
+    }
+
+    #[test]
+    fn test_parse_upid_node() {
+        assert_eq!(
+            parse_upid_node("UPID:pve04:00001001:00000001:67521000:vzstart:101:root@pam:"),
+            Some("pve04")
+        );
+        assert_eq!(parse_upid_node("  UPID:pve03:1234  "), Some("pve03"));
+        assert_eq!(parse_upid_node("UPID::1234"), None);
+        assert_eq!(parse_upid_node("not-a-upid"), None);
     }
 }

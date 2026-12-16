@@ -1,9 +1,13 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use pvectl::error::PvectlError;
-use pvectl::pve::client::{CloneOptions, ProxmoxClient, RestoreLxcOptions, VzdumpOptions};
+use pvectl::pve::client::{
+    CloneOptions, CreateVmOptions, DownloadUrlOptions, ProxmoxClient, RestoreLxcOptions,
+    RestoreVmOptions, VzdumpOptions,
+};
 use pvectl::pve::models::GuestKind;
 use serde_json::json;
 use wiremock::matchers::{body_json, header, method, path, query_param, query_param_is_missing};
@@ -1202,4 +1206,266 @@ async fn test_permanent_500_errors_do_not_retry_and_transient_500_retries() {
 
     let ver = client.get_version().await.unwrap();
     assert_eq!(ver.version, "8.3");
+}
+
+#[tokio::test]
+async fn test_tier1_pve_client_endpoints() {
+    let server = MockServer::start().await;
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    // create_vm
+    let mut extra = BTreeMap::new();
+    extra.insert("balloon".to_string(), "0".to_string());
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .and(body_json(json!({
+            "vmid": 301,
+            "name": "web-vm",
+            "memory": 2048,
+            "cores": 2,
+            "sockets": 1,
+            "ostype": "l26",
+            "scsihw": "virtio-scsi-single",
+            "scsi0": "local-lvm:32",
+            "net0": "virtio,bridge=vmbr0",
+            "ide2": "local:iso/debian.iso,media=cdrom",
+            "agent": "1",
+            "start": 1,
+            "balloon": "0"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:vmcreate" })))
+        .mount(&server)
+        .await;
+
+    let upid = client
+        .create_vm(
+            "pve04",
+            &CreateVmOptions {
+                vmid: 301,
+                name: "web-vm",
+                memory: 2048,
+                cores: 2,
+                sockets: 1,
+                ostype: "l26",
+                scsihw: "virtio-scsi-single",
+                disk: Some("local-lvm:32"),
+                net0: Some("virtio,bridge=vmbr0"),
+                iso: Some("local:iso/debian.iso,media=cdrom"),
+                agent: true,
+                start: true,
+                extra: &extra,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(upid, json!("UPID:vmcreate"));
+
+    // restore_vm
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .and(body_json(json!({
+            "vmid": 302,
+            "archive": "local:backup/vzdump-qemu-201.vma.zst",
+            "storage": "local-lvm",
+            "force": 1,
+            "start": 1
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:vmrestore" })))
+        .mount(&server)
+        .await;
+
+    let res_upid = client
+        .restore_vm(
+            "pve04",
+            &RestoreVmOptions {
+                vmid: 302,
+                archive: "local:backup/vzdump-qemu-201.vma.zst",
+                storage: Some("local-lvm"),
+                force: true,
+                start: true,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(res_upid, json!("UPID:vmrestore"));
+
+    // migrate_guest (QEMU online=1, LXC restart=1)
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/migrate"))
+        .and(body_json(json!({ "target": "pve02", "online": 1 })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:mig-vm" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/migrate"))
+        .and(body_json(json!({ "target": "pve02", "restart": 1 })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:mig-ct" })))
+        .mount(&server)
+        .await;
+
+    assert_eq!(
+        client
+            .migrate_guest("pve04", GuestKind::Qemu, 201, "pve02", true)
+            .await
+            .unwrap(),
+        json!("UPID:mig-vm")
+    );
+    assert_eq!(
+        client
+            .migrate_guest("pve04", GuestKind::Lxc, 101, "pve02", true)
+            .await
+            .unwrap(),
+        json!("UPID:mig-ct")
+    );
+
+    // template_guest & resize_guest_disk
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/template"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/resize"))
+        .and(body_json(json!({ "disk": "rootfs", "size": "+10G" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    assert!(client
+        .template_guest("pve04", GuestKind::Qemu, 201)
+        .await
+        .is_ok());
+    assert!(client
+        .resize_guest_disk("pve04", GuestKind::Lxc, 101, "rootfs", "+10G")
+        .await
+        .is_ok());
+
+    // get_task_log
+    let upid_str = "UPID:pve04:00001001:00000001:67521000:vzdump:101:root@pam:";
+    Mock::given(method("GET"))
+        .and(path(format!("/api2/json/nodes/pve04/tasks/{upid_str}/log")))
+        .and(query_param("limit", "5"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "n": 1, "t": "INFO: starting backup" }, { "n": 2, "t": "TASK OK" }]
+        })))
+        .mount(&server)
+        .await;
+    let logs = client
+        .get_task_log("pve04", upid_str, Some(5))
+        .await
+        .unwrap();
+    assert_eq!(logs.len(), 2);
+    assert_eq!(logs[1].t, "TASK OK");
+
+    // get_storage_content & download_storage_url
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage/local/content"))
+        .and(query_param("content", "iso"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{
+                "volid": "local:iso/debian.iso",
+                "content": "iso",
+                "format": "iso",
+                "size": 629145600
+            }]
+        })))
+        .mount(&server)
+        .await;
+    let items = client
+        .get_storage_content("pve04", "local", Some("iso"))
+        .await
+        .unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].node, "pve04");
+    assert_eq!(items[0].storage, "local");
+
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/storage/local/download-url"))
+        .and(body_json(json!({
+            "url": "https://example.com/debian.iso",
+            "filename": "debian.iso",
+            "content": "iso",
+            "checksum": "deadbeef",
+            "checksum-algorithm": "sha256"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:dl" })))
+        .mount(&server)
+        .await;
+    let dl_upid = client
+        .download_storage_url(
+            "pve04",
+            "local",
+            &DownloadUrlOptions {
+                url: "https://example.com/debian.iso",
+                filename: "debian.iso",
+                content: "iso",
+                checksum: Some("deadbeef"),
+                checksum_algorithm: Some("sha256"),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(dl_upid, json!("UPID:dl"));
+
+    // agent_file_read & agent_file_write
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/file-read"))
+        .and(query_param("file", "/etc/hostname"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "content": "k3s-node1\n", "truncated": 0 }
+        })))
+        .mount(&server)
+        .await;
+    let rd = client
+        .agent_file_read("pve04", 201, "/etc/hostname")
+        .await
+        .unwrap();
+    assert_eq!(rd.content, "k3s-node1\n");
+    assert_eq!(rd.truncated, Some(false));
+
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/file-write"))
+        .and(body_json(json!({
+            "file": "/tmp/hello.txt",
+            "content": "hello\n",
+            "encode": 1
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    client
+        .agent_file_write("pve04", 201, "/tmp/hello.txt", "hello\n", Some(true))
+        .await
+        .unwrap();
+
+    // get_node_rrddata & get_guest_rrddata
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/rrddata"))
+        .and(query_param("timeframe", "day"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "time": 1000, "cpu": 0.12, "memused": 1024, "memtotal": 4096 }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/rrddata"))
+        .and(query_param("timeframe", "week"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "time": 2000, "cpu": 0.5, "mem": 2048, "maxmem": 8192 }]
+        })))
+        .mount(&server)
+        .await;
+
+    let n_rrd = client.get_node_rrddata("pve04", "day").await.unwrap();
+    assert_eq!(n_rrd.len(), 1);
+    assert_eq!(n_rrd[0].cpu, Some(0.12));
+
+    let g_rrd = client
+        .get_guest_rrddata("pve04", GuestKind::Qemu, 201, "week")
+        .await
+        .unwrap();
+    assert_eq!(g_rrd.len(), 1);
+    assert_eq!(g_rrd[0].mem, Some(2048.0));
 }

@@ -115,6 +115,25 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
+/// Format bytes per second as a concise human-readable rate (`12.3M/s`, `450K/s`, `0B/s`).
+pub fn format_rate(bps: f64) -> String {
+    if !bps.is_finite() || bps < 0.0 {
+        return "-".to_string();
+    }
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+    const MIB: f64 = 1024.0 * 1024.0;
+    const KIB: f64 = 1024.0;
+    if bps >= GIB {
+        format!("{:.1}G/s", bps / GIB)
+    } else if bps >= MIB {
+        format!("{:.1}M/s", bps / MIB)
+    } else if bps >= KIB {
+        format!("{:.0}K/s", bps / KIB)
+    } else {
+        format!("{:.0}B/s", bps)
+    }
+}
+
 /// Format seconds as concise uptime (`3d4h`, `2h15m`, `45s`).
 pub fn format_uptime(secs: u64) -> String {
     if secs == 0 {

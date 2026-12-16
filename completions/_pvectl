@@ -107,6 +107,7 @@ _arguments "${_arguments_options[@]}" : \
 '--recursive[Copy directories recursively]' \
 '--running[Restrict target resolution to running guests]' \
 '--fuzzy[Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)]' \
+'--agent[Transfer directly via Proxmox QEMU guest agent API (no SSH; single-file QEMU VMs only)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -130,6 +131,7 @@ _arguments "${_arguments_options[@]}" : \
 '--recursive[Copy directories recursively]' \
 '--running[Restrict target resolution to running guests]' \
 '--fuzzy[Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)]' \
+'--agent[Transfer directly via Proxmox QEMU guest agent API (no SSH; single-file QEMU VMs only)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -247,6 +249,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (start)
 _arguments "${_arguments_options[@]}" : \
+'--match=[Glob pattern matching guest hostname (e.g. '\''web-*'\'')]:GLOB:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -256,16 +259,18 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
-'--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
+'--all[Execute across all discovered guests of this type]' \
+'--wait[Wait for the Proxmox task(s) to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':target -- Container hostname or VMID:_default' \
+'::target -- Guest hostname, VMID, or alias (omit when using --all or --match):_default' \
 && ret=0
 ;;
 (stop)
 _arguments "${_arguments_options[@]}" : \
+'--match=[Glob pattern matching guest hostname (e.g. '\''web-*'\'')]:GLOB:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -275,16 +280,18 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
-'--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
+'--all[Execute across all discovered guests of this type]' \
+'--wait[Wait for the Proxmox task(s) to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':target -- Container hostname or VMID:_default' \
+'::target -- Guest hostname, VMID, or alias (omit when using --all or --match):_default' \
 && ret=0
 ;;
 (shutdown)
 _arguments "${_arguments_options[@]}" : \
+'--match=[Glob pattern matching guest hostname (e.g. '\''web-*'\'')]:GLOB:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -294,16 +301,18 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
-'--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
+'--all[Execute across all discovered guests of this type]' \
+'--wait[Wait for the Proxmox task(s) to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':target -- Container hostname or VMID:_default' \
+'::target -- Guest hostname, VMID, or alias (omit when using --all or --match):_default' \
 && ret=0
 ;;
 (restart)
 _arguments "${_arguments_options[@]}" : \
+'--match=[Glob pattern matching guest hostname (e.g. '\''web-*'\'')]:GLOB:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -313,12 +322,13 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
-'--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
+'--all[Execute across all discovered guests of this type]' \
+'--wait[Wait for the Proxmox task(s) to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':target -- Container hostname or VMID:_default' \
+'::target -- Guest hostname, VMID, or alias (omit when using --all or --match):_default' \
 && ret=0
 ;;
 (status)
@@ -444,7 +454,7 @@ _arguments "${_arguments_options[@]}" : \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':target -- Container hostname, VMID, or alias:_default' \
+':target -- Guest hostname, VMID, or alias:_default' \
 && ret=0
 ;;
 (restore)
@@ -492,6 +502,204 @@ _arguments "${_arguments_options[@]}" : \
 '-h[Print help]' \
 '--help[Print help]' \
 ':target -- Container hostname, VMID, or alias:_default' \
+&& ret=0
+;;
+(migrate)
+_arguments "${_arguments_options[@]}" : \
+'--to=[Destination cluster node name]:NODE:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--online[Perform online/live migration (QEMU\: online=1; LXC\: restart=1)]' \
+'--restart[Perform online/live migration (QEMU\: online=1; LXC\: restart=1)]' \
+'--wait[Wait for the Proxmox migration task to complete (bounded by --timeout)]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname, VMID, or alias:_default' \
+&& ret=0
+;;
+(template)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Container hostname, VMID, or alias:_default' \
+&& ret=0
+;;
+(resize)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname, VMID, or alias:_default' \
+':disk -- Disk key to resize (e.g. '\''rootfs'\'', '\''mp0'\'', '\''scsi0'\'', '\''virtio0'\''):_default' \
+':size -- New size or increment (e.g. '\''+10G'\'', '\''32G'\'', '\''+512M'\''):_default' \
+&& ret=0
+;;
+(tag)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_pvectl__subcmd__ct__subcmd__tag_commands" \
+"*::: :->tag" \
+&& ret=0
+
+    case $state in
+    (tag)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-ct-tag-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname, VMID, or alias:_default' \
+'*::tags -- Tag(s) to add (comma/semicolon-separated or repeated):_default' \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname, VMID, or alias:_default' \
+'*::tags -- Tag(s) to remove (comma/semicolon-separated or repeated):_default' \
+&& ret=0
+;;
+(set)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'()--clear[Clear all tags from the guest]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname, VMID, or alias:_default' \
+'*::tags -- Tag(s) to assign (comma/semicolon-separated or repeated):_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__ct__subcmd__tag__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-ct-tag-help-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(set)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(stats)
+_arguments "${_arguments_options[@]}" : \
+'--timeframe=[RRD aggregation timeframe]:TIMEFRAME:(hour day week month year)' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname, VMID, or alias:_default' \
 && ret=0
 ;;
 (wait)
@@ -604,6 +812,50 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(migrate)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(template)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(resize)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(tag)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__ct__subcmd__help__subcmd__tag_commands" \
+"*::: :->tag" \
+&& ret=0
+
+    case $state in
+    (tag)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-ct-help-tag-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(set)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(stats)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (wait)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -649,8 +901,19 @@ _arguments "${_arguments_options[@]}" : \
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:pvectl-vm-command-$line[1]:"
         case $line[1] in
-            (start)
+            (create)
 _arguments "${_arguments_options[@]}" : \
+'--vmid=[Explicit VMID (auto-allocated via cluster/nextid if omitted)]:VMID:_default' \
+'--memory=[Memory in MiB]:MEMORY:_default' \
+'--cores=[CPU cores per socket]:CORES:_default' \
+'--sockets=[CPU sockets]:SOCKETS:_default' \
+'--ostype=[Proxmox guest OS type (e.g. '\''l26'\'', '\''win11'\'')]:OSTYPE:_default' \
+'--scsihw=[SCSI controller model]:SCSIHW:_default' \
+'--storage=[Primary disk storage pool (creates scsi0=<storage>\:<disk_gb> when set)]:STORAGE:_default' \
+'--disk-gb=[Primary disk size in GiB when --storage is set (0 to skip disk)]:DISK_GB:_default' \
+'--bridge=[Network bridge (creates net0=virtio,bridge=<bridge> when set)]:BRIDGE:_default' \
+'--iso=[ISO volume ID or spec for CD-ROM drive ide2 (e.g. '\''local\:iso/debian.iso'\'')]:VOLID:_default' \
+'*--set=[Extra Proxmox QEMU config key=value pairs (repeatable)]:KEY=VALUE:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -660,16 +923,41 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
-'--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
+'--no-agent[Disable QEMU guest agent (enabled by default)]' \
+'--start[Start VM immediately after creation]' \
+'--wait[Wait for the Proxmox create task to complete (bounded by --timeout)]' \
+'--dry-run[Print planned VM creation payload without creating the VM]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':target -- VM hostname or VMID:_default' \
+':name -- Virtual machine name:_default' \
+&& ret=0
+;;
+(start)
+_arguments "${_arguments_options[@]}" : \
+'--match=[Glob pattern matching guest hostname (e.g. '\''web-*'\'')]:GLOB:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Execute across all discovered guests of this type]' \
+'--wait[Wait for the Proxmox task(s) to complete (bounded by --timeout)]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'::target -- Guest hostname, VMID, or alias (omit when using --all or --match):_default' \
 && ret=0
 ;;
 (stop)
 _arguments "${_arguments_options[@]}" : \
+'--match=[Glob pattern matching guest hostname (e.g. '\''web-*'\'')]:GLOB:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -679,16 +967,18 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
-'--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
+'--all[Execute across all discovered guests of this type]' \
+'--wait[Wait for the Proxmox task(s) to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':target -- VM hostname or VMID:_default' \
+'::target -- Guest hostname, VMID, or alias (omit when using --all or --match):_default' \
 && ret=0
 ;;
 (shutdown)
 _arguments "${_arguments_options[@]}" : \
+'--match=[Glob pattern matching guest hostname (e.g. '\''web-*'\'')]:GLOB:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -698,15 +988,37 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
-'--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
+'--all[Execute across all discovered guests of this type]' \
+'--wait[Wait for the Proxmox task(s) to complete (bounded by --timeout)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':target -- VM hostname or VMID:_default' \
+'::target -- Guest hostname, VMID, or alias (omit when using --all or --match):_default' \
 && ret=0
 ;;
 (restart)
+_arguments "${_arguments_options[@]}" : \
+'--match=[Glob pattern matching guest hostname (e.g. '\''web-*'\'')]:GLOB:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Execute across all discovered guests of this type]' \
+'--wait[Wait for the Proxmox task(s) to complete (bounded by --timeout)]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'::target -- Guest hostname, VMID, or alias (omit when using --all or --match):_default' \
+&& ret=0
+;;
+(suspend)
 _arguments "${_arguments_options[@]}" : \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
@@ -722,7 +1034,45 @@ _arguments "${_arguments_options[@]}" : \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':target -- VM hostname or VMID:_default' \
+':target -- VM hostname, VMID, or alias:_default' \
+&& ret=0
+;;
+(resume)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- VM hostname, VMID, or alias:_default' \
+&& ret=0
+;;
+(reset)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- VM hostname, VMID, or alias:_default' \
 && ret=0
 ;;
 (status)
@@ -805,6 +1155,249 @@ _arguments "${_arguments_options[@]}" : \
 ':source -- Source guest hostname or VMID:_default' \
 && ret=0
 ;;
+(backup)
+_arguments "${_arguments_options[@]}" : \
+'--storage=[Target backup storage pool (Proxmox default when omitted)]:STORAGE:_default' \
+'--compress=[Compression format passed to vzdump]:COMPRESS:(zstd gzip lzo none)' \
+'--mode=[Backup mode passed to vzdump]:MODE:(snapshot suspend stop)' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--wait[Wait for the Proxmox backup task to complete (bounded by --timeout)]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname, VMID, or alias:_default' \
+&& ret=0
+;;
+(restore)
+_arguments "${_arguments_options[@]}" : \
+'--storage=[Target disk storage pool]:STORAGE:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--force[Overwrite an existing VM with the same VMID]' \
+'--start[Start VM immediately after restore]' \
+'--wait[Wait for the Proxmox restore task to complete (bounded by --timeout)]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':vmid -- Destination VMID:_default' \
+':archive -- Backup archive volume ID or path (e.g. local\:backup/vzdump-qemu-201-...vma.zst):_default' \
+&& ret=0
+;;
+(migrate)
+_arguments "${_arguments_options[@]}" : \
+'--to=[Destination cluster node name]:NODE:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--online[Perform online/live migration (QEMU\: online=1; LXC\: restart=1)]' \
+'--restart[Perform online/live migration (QEMU\: online=1; LXC\: restart=1)]' \
+'--wait[Wait for the Proxmox migration task to complete (bounded by --timeout)]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname, VMID, or alias:_default' \
+&& ret=0
+;;
+(template)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- VM hostname, VMID, or alias:_default' \
+&& ret=0
+;;
+(resize)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname, VMID, or alias:_default' \
+':disk -- Disk key to resize (e.g. '\''rootfs'\'', '\''mp0'\'', '\''scsi0'\'', '\''virtio0'\''):_default' \
+':size -- New size or increment (e.g. '\''+10G'\'', '\''32G'\'', '\''+512M'\''):_default' \
+&& ret=0
+;;
+(tag)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_pvectl__subcmd__vm__subcmd__tag_commands" \
+"*::: :->tag" \
+&& ret=0
+
+    case $state in
+    (tag)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-vm-tag-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname, VMID, or alias:_default' \
+'*::tags -- Tag(s) to add (comma/semicolon-separated or repeated):_default' \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname, VMID, or alias:_default' \
+'*::tags -- Tag(s) to remove (comma/semicolon-separated or repeated):_default' \
+&& ret=0
+;;
+(set)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'()--clear[Clear all tags from the guest]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname, VMID, or alias:_default' \
+'*::tags -- Tag(s) to assign (comma/semicolon-separated or repeated):_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__vm__subcmd__tag__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-vm-tag-help-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(set)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(stats)
+_arguments "${_arguments_options[@]}" : \
+'--timeframe=[RRD aggregation timeframe]:TIMEFRAME:(hour day week month year)' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':target -- Guest hostname, VMID, or alias:_default' \
+&& ret=0
+;;
 (wait)
 _arguments "${_arguments_options[@]}" : \
 '--status=[Target guest status to wait for]:STATUS:(running stopped)' \
@@ -863,7 +1456,11 @@ _arguments "${_arguments_options[@]}" : \
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:pvectl-vm-help-command-$line[1]:"
         case $line[1] in
-            (start)
+            (create)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(start)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -876,6 +1473,18 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (restart)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(suspend)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(resume)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(reset)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -892,6 +1501,58 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (clone)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(backup)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(restore)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(migrate)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(template)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(resize)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(tag)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__vm__subcmd__help__subcmd__tag_commands" \
+"*::: :->tag" \
+&& ret=0
+
+    case $state in
+    (tag)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-vm-help-tag-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(set)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(stats)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1029,6 +1690,25 @@ _arguments "${_arguments_options[@]}" : \
 '::target_node -- Optional configured Proxmox node name (defaults to -n/--node or all nodes):_default' \
 && ret=0
 ;;
+(stats)
+_arguments "${_arguments_options[@]}" : \
+'--timeframe=[RRD aggregation timeframe]:TIMEFRAME:(hour day week month year)' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+'::target_node -- Optional configured Proxmox node name (defaults to -n/--node or all nodes):_default' \
+&& ret=0
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_pvectl__subcmd__node__subcmd__help_commands" \
@@ -1054,6 +1734,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (usb)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(stats)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1323,7 +2007,105 @@ _arguments "${_arguments_options[@]}" : \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
+":: :_pvectl__subcmd__tasks_commands" \
+"*::: :->tasks" \
 && ret=0
+
+    case $state in
+    (tasks)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-tasks-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':upid -- Proxmox task UPID (e.g. UPID\:pve04\:...):_default' \
+&& ret=0
+;;
+(wait)
+_arguments "${_arguments_options[@]}" : \
+'--timeout=[Override timeout in seconds (defaults to global --timeout)]:TIMEOUT:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':upid -- Proxmox task UPID (e.g. UPID\:pve04\:...):_default' \
+&& ret=0
+;;
+(log)
+_arguments "${_arguments_options[@]}" : \
+'--limit=[Maximum log lines to fetch]:LIMIT:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':upid -- Proxmox task UPID (e.g. UPID\:pve04\:...):_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__tasks__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-tasks-help-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(wait)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(log)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
 ;;
 (storage)
 _arguments "${_arguments_options[@]}" : \
@@ -1342,7 +2124,117 @@ _arguments "${_arguments_options[@]}" : \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
+":: :_pvectl__subcmd__storage_commands" \
+"*::: :->storage" \
 && ret=0
+
+    case $state in
+    (storage)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-storage-command-$line[1]:"
+        case $line[1] in
+            (content)
+_arguments "${_arguments_options[@]}" : \
+'--content=[Filter by content type (e.g. '\''iso'\'', '\''backup'\'', '\''vztmpl'\'', '\''images'\'')]:CONTENT:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':storage -- Storage pool name (e.g. '\''local'\'', '\''local-lvm'\''):_default' \
+&& ret=0
+;;
+(download)
+_arguments "${_arguments_options[@]}" : \
+'--filename=[Target filename on storage]:NAME:_default' \
+'--content=[Content type ('\''iso'\'' or '\''vztmpl'\'')]:CONTENT:_default' \
+'--checksum=[Optional expected checksum digest]:CHECKSUM:_default' \
+'--checksum-algorithm=[Checksum algorithm (e.g. '\''sha256'\'', '\''sha512'\'', '\''md5'\'')]:ALGO:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--wait[Wait for the download task to complete (bounded by --timeout)]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':storage -- Target storage pool name (e.g. '\''local'\''):_default' \
+':url -- Remote HTTP/HTTPS URL to download:_default' \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive volume removal (required safety guard)]' \
+'-y[Confirm destructive volume removal (required safety guard)]' \
+'--force[Confirm destructive volume removal (required safety guard)]' \
+'--yes[Confirm destructive volume removal (required safety guard)]' \
+'--wait[Wait for the delete task to complete if Proxmox returns a UPID]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':volid -- Volume ID to delete (e.g. '\''local\:iso/debian.iso'\''):_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__storage__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-storage-help-command-$line[1]:"
+        case $line[1] in
+            (content)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(download)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
 ;;
 (wake)
 _arguments "${_arguments_options[@]}" : \
@@ -1816,6 +2708,50 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(migrate)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(template)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(resize)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(tag)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__help__subcmd__ct__subcmd__tag_commands" \
+"*::: :->tag" \
+&& ret=0
+
+    case $state in
+    (tag)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-help-ct-tag-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(set)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(stats)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (wait)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -1840,7 +2776,11 @@ _arguments "${_arguments_options[@]}" : \
         (( CURRENT += 1 ))
         curcontext="${curcontext%:*:*}:pvectl-help-vm-command-$line[1]:"
         case $line[1] in
-            (start)
+            (create)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(start)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1853,6 +2793,18 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (restart)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(suspend)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(resume)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(reset)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1869,6 +2821,58 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (clone)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(backup)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(restore)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(migrate)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(template)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(resize)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(tag)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__help__subcmd__vm__subcmd__tag_commands" \
+"*::: :->tag" \
+&& ret=0
+
+    case $state in
+    (tag)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-help-vm-tag-command-$line[1]:"
+        case $line[1] in
+            (add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(set)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+(stats)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1909,6 +2913,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (usb)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(stats)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -1974,11 +2982,59 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (tasks)
 _arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__help__subcmd__tasks_commands" \
+"*::: :->tasks" \
 && ret=0
+
+    case $state in
+    (tasks)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-help-tasks-command-$line[1]:"
+        case $line[1] in
+            (status)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(wait)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(log)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
 ;;
 (storage)
 _arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__help__subcmd__storage_commands" \
+"*::: :->storage" \
 && ret=0
+
+    case $state in
+    (storage)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-help-storage-command-$line[1]:"
+        case $line[1] in
+            (content)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(download)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
 ;;
 (wake)
 _arguments "${_arguments_options[@]}" : \
@@ -2201,10 +3257,10 @@ _pvectl__subcmd__completions_commands() {
 _pvectl__subcmd__ct_commands() {
     local commands; commands=(
 'create:Create an LXC container (use --dry-run to preview commands)' \
-'start:Start an LXC container' \
-'stop:Stop an LXC container' \
-'shutdown:Gracefully shut down an LXC container' \
-'restart:Restart an LXC container' \
+'start:Start an LXC container (or multiple with --all / --match)' \
+'stop:Stop an LXC container (or multiple with --all / --match)' \
+'shutdown:Gracefully shut down an LXC container (or multiple with --all / --match)' \
+'restart:Restart an LXC container (or multiple with --all / --match)' \
 'status:Inspect LXC container status' \
 'config:Inspect LXC container configuration' \
 'set:Update LXC container configuration keys (key=value...)' \
@@ -2213,6 +3269,11 @@ _pvectl__subcmd__ct_commands() {
 'backup:Create a vzdump backup archive for an LXC container' \
 'restore:Restore an LXC container from a vzdump backup archive' \
 'convert:Convert an LXC container between privileged and unprivileged modes' \
+'migrate:Migrate an LXC container to another cluster node' \
+'template:Convert an LXC container into a template' \
+'resize:Resize an LXC container disk (e.g. \`rootfs +10G\`)' \
+'tag:Manage semicolon-delimited tags on an LXC container' \
+'stats:Show RRD resource usage stats for an LXC container' \
 'wait:Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections' \
 'rm:Destroy (remove) an LXC container (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -2253,10 +3314,10 @@ _pvectl__subcmd__ct__subcmd__export_commands() {
 _pvectl__subcmd__ct__subcmd__help_commands() {
     local commands; commands=(
 'create:Create an LXC container (use --dry-run to preview commands)' \
-'start:Start an LXC container' \
-'stop:Stop an LXC container' \
-'shutdown:Gracefully shut down an LXC container' \
-'restart:Restart an LXC container' \
+'start:Start an LXC container (or multiple with --all / --match)' \
+'stop:Stop an LXC container (or multiple with --all / --match)' \
+'shutdown:Gracefully shut down an LXC container (or multiple with --all / --match)' \
+'restart:Restart an LXC container (or multiple with --all / --match)' \
 'status:Inspect LXC container status' \
 'config:Inspect LXC container configuration' \
 'set:Update LXC container configuration keys (key=value...)' \
@@ -2265,6 +3326,11 @@ _pvectl__subcmd__ct__subcmd__help_commands() {
 'backup:Create a vzdump backup archive for an LXC container' \
 'restore:Restore an LXC container from a vzdump backup archive' \
 'convert:Convert an LXC container between privileged and unprivileged modes' \
+'migrate:Migrate an LXC container to another cluster node' \
+'template:Convert an LXC container into a template' \
+'resize:Resize an LXC container disk (e.g. \`rootfs +10G\`)' \
+'tag:Manage semicolon-delimited tags on an LXC container' \
+'stats:Show RRD resource usage stats for an LXC container' \
 'wait:Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections' \
 'rm:Destroy (remove) an LXC container (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
@@ -2306,6 +3372,16 @@ _pvectl__subcmd__ct__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct help help commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__migrate_commands] )) ||
+_pvectl__subcmd__ct__subcmd__help__subcmd__migrate_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct help migrate commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__resize_commands] )) ||
+_pvectl__subcmd__ct__subcmd__help__subcmd__resize_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct help resize commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__restart_commands] )) ||
 _pvectl__subcmd__ct__subcmd__help__subcmd__restart_commands() {
     local commands; commands=()
@@ -2336,6 +3412,11 @@ _pvectl__subcmd__ct__subcmd__help__subcmd__start_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct help start commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__stats_commands] )) ||
+_pvectl__subcmd__ct__subcmd__help__subcmd__stats_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct help stats commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__status_commands] )) ||
 _pvectl__subcmd__ct__subcmd__help__subcmd__status_commands() {
     local commands; commands=()
@@ -2346,10 +3427,49 @@ _pvectl__subcmd__ct__subcmd__help__subcmd__stop_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct help stop commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__tag_commands] )) ||
+_pvectl__subcmd__ct__subcmd__help__subcmd__tag_commands() {
+    local commands; commands=(
+'add:Add one or more tags while preserving existing tags' \
+'rm:Remove one or more tags while preserving remaining tags' \
+'set:Replace all tags on the guest (or clear all tags with --clear)' \
+    )
+    _describe -t commands 'pvectl ct help tag commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__tag__subcmd__add_commands] )) ||
+_pvectl__subcmd__ct__subcmd__help__subcmd__tag__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct help tag add commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__tag__subcmd__rm_commands] )) ||
+_pvectl__subcmd__ct__subcmd__help__subcmd__tag__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct help tag rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__tag__subcmd__set_commands] )) ||
+_pvectl__subcmd__ct__subcmd__help__subcmd__tag__subcmd__set_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct help tag set commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__template_commands] )) ||
+_pvectl__subcmd__ct__subcmd__help__subcmd__template_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct help template commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__ct__subcmd__help__subcmd__wait_commands] )) ||
 _pvectl__subcmd__ct__subcmd__help__subcmd__wait_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct help wait commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__migrate_commands] )) ||
+_pvectl__subcmd__ct__subcmd__migrate_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct migrate commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__resize_commands] )) ||
+_pvectl__subcmd__ct__subcmd__resize_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct resize commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__ct__subcmd__restart_commands] )) ||
 _pvectl__subcmd__ct__subcmd__restart_commands() {
@@ -2381,6 +3501,11 @@ _pvectl__subcmd__ct__subcmd__start_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct start commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__ct__subcmd__stats_commands] )) ||
+_pvectl__subcmd__ct__subcmd__stats_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct stats commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__ct__subcmd__status_commands] )) ||
 _pvectl__subcmd__ct__subcmd__status_commands() {
     local commands; commands=()
@@ -2390,6 +3515,66 @@ _pvectl__subcmd__ct__subcmd__status_commands() {
 _pvectl__subcmd__ct__subcmd__stop_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl ct stop commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__tag_commands] )) ||
+_pvectl__subcmd__ct__subcmd__tag_commands() {
+    local commands; commands=(
+'add:Add one or more tags while preserving existing tags' \
+'rm:Remove one or more tags while preserving remaining tags' \
+'set:Replace all tags on the guest (or clear all tags with --clear)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'pvectl ct tag commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__tag__subcmd__add_commands] )) ||
+_pvectl__subcmd__ct__subcmd__tag__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct tag add commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__tag__subcmd__help_commands] )) ||
+_pvectl__subcmd__ct__subcmd__tag__subcmd__help_commands() {
+    local commands; commands=(
+'add:Add one or more tags while preserving existing tags' \
+'rm:Remove one or more tags while preserving remaining tags' \
+'set:Replace all tags on the guest (or clear all tags with --clear)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'pvectl ct tag help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__tag__subcmd__help__subcmd__add_commands] )) ||
+_pvectl__subcmd__ct__subcmd__tag__subcmd__help__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct tag help add commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__tag__subcmd__help__subcmd__help_commands] )) ||
+_pvectl__subcmd__ct__subcmd__tag__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct tag help help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__tag__subcmd__help__subcmd__rm_commands] )) ||
+_pvectl__subcmd__ct__subcmd__tag__subcmd__help__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct tag help rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__tag__subcmd__help__subcmd__set_commands] )) ||
+_pvectl__subcmd__ct__subcmd__tag__subcmd__help__subcmd__set_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct tag help set commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__tag__subcmd__rm_commands] )) ||
+_pvectl__subcmd__ct__subcmd__tag__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct tag rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__tag__subcmd__set_commands] )) ||
+_pvectl__subcmd__ct__subcmd__tag__subcmd__set_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct tag set commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__ct__subcmd__template_commands] )) ||
+_pvectl__subcmd__ct__subcmd__template_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl ct template commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__ct__subcmd__wait_commands] )) ||
 _pvectl__subcmd__ct__subcmd__wait_commands() {
@@ -2480,10 +3665,10 @@ _pvectl__subcmd__help__subcmd__completions_commands() {
 _pvectl__subcmd__help__subcmd__ct_commands() {
     local commands; commands=(
 'create:Create an LXC container (use --dry-run to preview commands)' \
-'start:Start an LXC container' \
-'stop:Stop an LXC container' \
-'shutdown:Gracefully shut down an LXC container' \
-'restart:Restart an LXC container' \
+'start:Start an LXC container (or multiple with --all / --match)' \
+'stop:Stop an LXC container (or multiple with --all / --match)' \
+'shutdown:Gracefully shut down an LXC container (or multiple with --all / --match)' \
+'restart:Restart an LXC container (or multiple with --all / --match)' \
 'status:Inspect LXC container status' \
 'config:Inspect LXC container configuration' \
 'set:Update LXC container configuration keys (key=value...)' \
@@ -2492,6 +3677,11 @@ _pvectl__subcmd__help__subcmd__ct_commands() {
 'backup:Create a vzdump backup archive for an LXC container' \
 'restore:Restore an LXC container from a vzdump backup archive' \
 'convert:Convert an LXC container between privileged and unprivileged modes' \
+'migrate:Migrate an LXC container to another cluster node' \
+'template:Convert an LXC container into a template' \
+'resize:Resize an LXC container disk (e.g. \`rootfs +10G\`)' \
+'tag:Manage semicolon-delimited tags on an LXC container' \
+'stats:Show RRD resource usage stats for an LXC container' \
 'wait:Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections' \
 'rm:Destroy (remove) an LXC container (requires --force/--yes)' \
     )
@@ -2527,6 +3717,16 @@ _pvectl__subcmd__help__subcmd__ct__subcmd__export_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help ct export commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__migrate_commands] )) ||
+_pvectl__subcmd__help__subcmd__ct__subcmd__migrate_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help ct migrate commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__resize_commands] )) ||
+_pvectl__subcmd__help__subcmd__ct__subcmd__resize_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help ct resize commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__restart_commands] )) ||
 _pvectl__subcmd__help__subcmd__ct__subcmd__restart_commands() {
     local commands; commands=()
@@ -2557,6 +3757,11 @@ _pvectl__subcmd__help__subcmd__ct__subcmd__start_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help ct start commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__stats_commands] )) ||
+_pvectl__subcmd__help__subcmd__ct__subcmd__stats_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help ct stats commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__status_commands] )) ||
 _pvectl__subcmd__help__subcmd__ct__subcmd__status_commands() {
     local commands; commands=()
@@ -2566,6 +3771,35 @@ _pvectl__subcmd__help__subcmd__ct__subcmd__status_commands() {
 _pvectl__subcmd__help__subcmd__ct__subcmd__stop_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help ct stop commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__tag_commands] )) ||
+_pvectl__subcmd__help__subcmd__ct__subcmd__tag_commands() {
+    local commands; commands=(
+'add:Add one or more tags while preserving existing tags' \
+'rm:Remove one or more tags while preserving remaining tags' \
+'set:Replace all tags on the guest (or clear all tags with --clear)' \
+    )
+    _describe -t commands 'pvectl help ct tag commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__tag__subcmd__add_commands] )) ||
+_pvectl__subcmd__help__subcmd__ct__subcmd__tag__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help ct tag add commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__tag__subcmd__rm_commands] )) ||
+_pvectl__subcmd__help__subcmd__ct__subcmd__tag__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help ct tag rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__tag__subcmd__set_commands] )) ||
+_pvectl__subcmd__help__subcmd__ct__subcmd__tag__subcmd__set_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help ct tag set commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__template_commands] )) ||
+_pvectl__subcmd__help__subcmd__ct__subcmd__template_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help ct template commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__ct__subcmd__wait_commands] )) ||
 _pvectl__subcmd__help__subcmd__ct__subcmd__wait_commands() {
@@ -2619,6 +3853,7 @@ _pvectl__subcmd__help__subcmd__node_commands() {
 'push:Copy local file(s) or directories to Proxmox host node(s) over SSH' \
 'pull:Copy a file or directory from a Proxmox host node over SSH' \
 'usb:Inspect host USB devices via the Proxmox VE API (no SSH required)' \
+'stats:Show RRD resource usage stats for Proxmox host node(s)' \
     )
     _describe -t commands 'pvectl help node commands' commands "$@"
 }
@@ -2636,6 +3871,11 @@ _pvectl__subcmd__help__subcmd__node__subcmd__pull_commands() {
 _pvectl__subcmd__help__subcmd__node__subcmd__push_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help node push commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__node__subcmd__stats_commands] )) ||
+_pvectl__subcmd__help__subcmd__node__subcmd__stats_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help node stats commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__node__subcmd__usb_commands] )) ||
 _pvectl__subcmd__help__subcmd__node__subcmd__usb_commands() {
@@ -2689,13 +3929,51 @@ _pvectl__subcmd__help__subcmd__snap__subcmd__rollback_commands() {
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__storage_commands] )) ||
 _pvectl__subcmd__help__subcmd__storage_commands() {
-    local commands; commands=()
+    local commands; commands=(
+'content:List volumes inside a storage pool' \
+'download:Download a remote file URL directly to Proxmox storage' \
+'rm:Delete a volume from Proxmox storage (requires --force/--yes)' \
+    )
     _describe -t commands 'pvectl help storage commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__storage__subcmd__content_commands] )) ||
+_pvectl__subcmd__help__subcmd__storage__subcmd__content_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help storage content commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__storage__subcmd__download_commands] )) ||
+_pvectl__subcmd__help__subcmd__storage__subcmd__download_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help storage download commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__storage__subcmd__rm_commands] )) ||
+_pvectl__subcmd__help__subcmd__storage__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help storage rm commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__tasks_commands] )) ||
 _pvectl__subcmd__help__subcmd__tasks_commands() {
-    local commands; commands=()
+    local commands; commands=(
+'status:Inspect status of a specific task UPID' \
+'wait:Wait for a specific task UPID to complete' \
+'log:Read log lines for a specific task UPID' \
+    )
     _describe -t commands 'pvectl help tasks commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__tasks__subcmd__log_commands] )) ||
+_pvectl__subcmd__help__subcmd__tasks__subcmd__log_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help tasks log commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__tasks__subcmd__status_commands] )) ||
+_pvectl__subcmd__help__subcmd__tasks__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help tasks status commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__tasks__subcmd__wait_commands] )) ||
+_pvectl__subcmd__help__subcmd__tasks__subcmd__wait_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help tasks wait commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__templates_commands] )) ||
 _pvectl__subcmd__help__subcmd__templates_commands() {
@@ -2735,18 +4013,34 @@ _pvectl__subcmd__help__subcmd__update_commands() {
 (( $+functions[_pvectl__subcmd__help__subcmd__vm_commands] )) ||
 _pvectl__subcmd__help__subcmd__vm_commands() {
     local commands; commands=(
-'start:Start a QEMU VM' \
-'stop:Force-stop a QEMU VM' \
-'shutdown:Gracefully shut down a QEMU VM (ACPI / guest agent)' \
-'restart:Reboot a QEMU VM' \
+'create:Create a QEMU VM via the Proxmox API (use --dry-run to preview payload)' \
+'start:Start a QEMU VM (or multiple with --all / --match)' \
+'stop:Force-stop a QEMU VM (or multiple with --all / --match)' \
+'shutdown:Gracefully shut down a QEMU VM (ACPI / guest agent; or multiple with --all / --match)' \
+'restart:Reboot a QEMU VM (or multiple with --all / --match)' \
+'suspend:Suspend a running QEMU VM' \
+'resume:Resume a suspended QEMU VM' \
+'reset:Hard-reset a running QEMU VM' \
 'status:Inspect QEMU VM status' \
 'config:Inspect QEMU VM configuration' \
 'set:Update QEMU VM configuration keys (key=value...)' \
 'clone:Clone a QEMU VM or template' \
+'backup:Create a vzdump backup archive for a QEMU VM' \
+'restore:Restore a QEMU VM from a vzdump backup archive' \
+'migrate:Migrate a QEMU VM to another cluster node' \
+'template:Convert a QEMU VM into a template' \
+'resize:Resize a QEMU VM disk (e.g. \`scsi0 +10G\`)' \
+'tag:Manage semicolon-delimited tags on a QEMU VM' \
+'stats:Show RRD resource usage stats for a QEMU VM' \
 'wait:Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections' \
 'rm:Destroy (remove) a QEMU VM (requires --force/--yes)' \
     )
     _describe -t commands 'pvectl help vm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__backup_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__backup_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm backup commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__clone_commands] )) ||
 _pvectl__subcmd__help__subcmd__vm__subcmd__clone_commands() {
@@ -2758,10 +4052,40 @@ _pvectl__subcmd__help__subcmd__vm__subcmd__config_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help vm config commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__create_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__create_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm create commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__migrate_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__migrate_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm migrate commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__reset_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__reset_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm reset commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__resize_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__resize_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm resize commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__restart_commands] )) ||
 _pvectl__subcmd__help__subcmd__vm__subcmd__restart_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help vm restart commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__restore_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm restore commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__resume_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__resume_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm resume commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__rm_commands] )) ||
 _pvectl__subcmd__help__subcmd__vm__subcmd__rm_commands() {
@@ -2783,6 +4107,11 @@ _pvectl__subcmd__help__subcmd__vm__subcmd__start_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help vm start commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__stats_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__stats_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm stats commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__status_commands] )) ||
 _pvectl__subcmd__help__subcmd__vm__subcmd__status_commands() {
     local commands; commands=()
@@ -2792,6 +4121,40 @@ _pvectl__subcmd__help__subcmd__vm__subcmd__status_commands() {
 _pvectl__subcmd__help__subcmd__vm__subcmd__stop_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help vm stop commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__suspend_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__suspend_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm suspend commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__tag_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__tag_commands() {
+    local commands; commands=(
+'add:Add one or more tags while preserving existing tags' \
+'rm:Remove one or more tags while preserving remaining tags' \
+'set:Replace all tags on the guest (or clear all tags with --clear)' \
+    )
+    _describe -t commands 'pvectl help vm tag commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__tag__subcmd__add_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__tag__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm tag add commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__tag__subcmd__rm_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__tag__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm tag rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__tag__subcmd__set_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__tag__subcmd__set_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm tag set commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__template_commands] )) ||
+_pvectl__subcmd__help__subcmd__vm__subcmd__template_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help vm template commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__vm__subcmd__wait_commands] )) ||
 _pvectl__subcmd__help__subcmd__vm__subcmd__wait_commands() {
@@ -2835,6 +4198,7 @@ _pvectl__subcmd__node_commands() {
 'push:Copy local file(s) or directories to Proxmox host node(s) over SSH' \
 'pull:Copy a file or directory from a Proxmox host node over SSH' \
 'usb:Inspect host USB devices via the Proxmox VE API (no SSH required)' \
+'stats:Show RRD resource usage stats for Proxmox host node(s)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'pvectl node commands' commands "$@"
@@ -2851,6 +4215,7 @@ _pvectl__subcmd__node__subcmd__help_commands() {
 'push:Copy local file(s) or directories to Proxmox host node(s) over SSH' \
 'pull:Copy a file or directory from a Proxmox host node over SSH' \
 'usb:Inspect host USB devices via the Proxmox VE API (no SSH required)' \
+'stats:Show RRD resource usage stats for Proxmox host node(s)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'pvectl node help commands' commands "$@"
@@ -2875,6 +4240,11 @@ _pvectl__subcmd__node__subcmd__help__subcmd__push_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl node help push commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__node__subcmd__help__subcmd__stats_commands] )) ||
+_pvectl__subcmd__node__subcmd__help__subcmd__stats_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl node help stats commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__node__subcmd__help__subcmd__usb_commands] )) ||
 _pvectl__subcmd__node__subcmd__help__subcmd__usb_commands() {
     local commands; commands=()
@@ -2889,6 +4259,11 @@ _pvectl__subcmd__node__subcmd__pull_commands() {
 _pvectl__subcmd__node__subcmd__push_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl node push commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__node__subcmd__stats_commands] )) ||
+_pvectl__subcmd__node__subcmd__stats_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl node stats commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__node__subcmd__usb_commands] )) ||
 _pvectl__subcmd__node__subcmd__usb_commands() {
@@ -2979,13 +4354,113 @@ _pvectl__subcmd__snap__subcmd__rollback_commands() {
 }
 (( $+functions[_pvectl__subcmd__storage_commands] )) ||
 _pvectl__subcmd__storage_commands() {
-    local commands; commands=()
+    local commands; commands=(
+'content:List volumes inside a storage pool' \
+'download:Download a remote file URL directly to Proxmox storage' \
+'rm:Delete a volume from Proxmox storage (requires --force/--yes)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
     _describe -t commands 'pvectl storage commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__storage__subcmd__content_commands] )) ||
+_pvectl__subcmd__storage__subcmd__content_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl storage content commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__storage__subcmd__download_commands] )) ||
+_pvectl__subcmd__storage__subcmd__download_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl storage download commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__storage__subcmd__help_commands] )) ||
+_pvectl__subcmd__storage__subcmd__help_commands() {
+    local commands; commands=(
+'content:List volumes inside a storage pool' \
+'download:Download a remote file URL directly to Proxmox storage' \
+'rm:Delete a volume from Proxmox storage (requires --force/--yes)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'pvectl storage help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__storage__subcmd__help__subcmd__content_commands] )) ||
+_pvectl__subcmd__storage__subcmd__help__subcmd__content_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl storage help content commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__storage__subcmd__help__subcmd__download_commands] )) ||
+_pvectl__subcmd__storage__subcmd__help__subcmd__download_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl storage help download commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__storage__subcmd__help__subcmd__help_commands] )) ||
+_pvectl__subcmd__storage__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl storage help help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__storage__subcmd__help__subcmd__rm_commands] )) ||
+_pvectl__subcmd__storage__subcmd__help__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl storage help rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__storage__subcmd__rm_commands] )) ||
+_pvectl__subcmd__storage__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl storage rm commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__tasks_commands] )) ||
 _pvectl__subcmd__tasks_commands() {
-    local commands; commands=()
+    local commands; commands=(
+'status:Inspect status of a specific task UPID' \
+'wait:Wait for a specific task UPID to complete' \
+'log:Read log lines for a specific task UPID' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
     _describe -t commands 'pvectl tasks commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__tasks__subcmd__help_commands] )) ||
+_pvectl__subcmd__tasks__subcmd__help_commands() {
+    local commands; commands=(
+'status:Inspect status of a specific task UPID' \
+'wait:Wait for a specific task UPID to complete' \
+'log:Read log lines for a specific task UPID' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'pvectl tasks help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__tasks__subcmd__help__subcmd__help_commands] )) ||
+_pvectl__subcmd__tasks__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl tasks help help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__tasks__subcmd__help__subcmd__log_commands] )) ||
+_pvectl__subcmd__tasks__subcmd__help__subcmd__log_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl tasks help log commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__tasks__subcmd__help__subcmd__status_commands] )) ||
+_pvectl__subcmd__tasks__subcmd__help__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl tasks help status commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__tasks__subcmd__help__subcmd__wait_commands] )) ||
+_pvectl__subcmd__tasks__subcmd__help__subcmd__wait_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl tasks help wait commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__tasks__subcmd__log_commands] )) ||
+_pvectl__subcmd__tasks__subcmd__log_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl tasks log commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__tasks__subcmd__status_commands] )) ||
+_pvectl__subcmd__tasks__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl tasks status commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__tasks__subcmd__wait_commands] )) ||
+_pvectl__subcmd__tasks__subcmd__wait_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl tasks wait commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__templates_commands] )) ||
 _pvectl__subcmd__templates_commands() {
@@ -3062,19 +4537,35 @@ _pvectl__subcmd__update_commands() {
 (( $+functions[_pvectl__subcmd__vm_commands] )) ||
 _pvectl__subcmd__vm_commands() {
     local commands; commands=(
-'start:Start a QEMU VM' \
-'stop:Force-stop a QEMU VM' \
-'shutdown:Gracefully shut down a QEMU VM (ACPI / guest agent)' \
-'restart:Reboot a QEMU VM' \
+'create:Create a QEMU VM via the Proxmox API (use --dry-run to preview payload)' \
+'start:Start a QEMU VM (or multiple with --all / --match)' \
+'stop:Force-stop a QEMU VM (or multiple with --all / --match)' \
+'shutdown:Gracefully shut down a QEMU VM (ACPI / guest agent; or multiple with --all / --match)' \
+'restart:Reboot a QEMU VM (or multiple with --all / --match)' \
+'suspend:Suspend a running QEMU VM' \
+'resume:Resume a suspended QEMU VM' \
+'reset:Hard-reset a running QEMU VM' \
 'status:Inspect QEMU VM status' \
 'config:Inspect QEMU VM configuration' \
 'set:Update QEMU VM configuration keys (key=value...)' \
 'clone:Clone a QEMU VM or template' \
+'backup:Create a vzdump backup archive for a QEMU VM' \
+'restore:Restore a QEMU VM from a vzdump backup archive' \
+'migrate:Migrate a QEMU VM to another cluster node' \
+'template:Convert a QEMU VM into a template' \
+'resize:Resize a QEMU VM disk (e.g. \`scsi0 +10G\`)' \
+'tag:Manage semicolon-delimited tags on a QEMU VM' \
+'stats:Show RRD resource usage stats for a QEMU VM' \
 'wait:Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections' \
 'rm:Destroy (remove) a QEMU VM (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'pvectl vm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__backup_commands] )) ||
+_pvectl__subcmd__vm__subcmd__backup_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm backup commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__vm__subcmd__clone_commands] )) ||
 _pvectl__subcmd__vm__subcmd__clone_commands() {
@@ -3086,22 +4577,43 @@ _pvectl__subcmd__vm__subcmd__config_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl vm config commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__vm__subcmd__create_commands] )) ||
+_pvectl__subcmd__vm__subcmd__create_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm create commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__vm__subcmd__help_commands] )) ||
 _pvectl__subcmd__vm__subcmd__help_commands() {
     local commands; commands=(
-'start:Start a QEMU VM' \
-'stop:Force-stop a QEMU VM' \
-'shutdown:Gracefully shut down a QEMU VM (ACPI / guest agent)' \
-'restart:Reboot a QEMU VM' \
+'create:Create a QEMU VM via the Proxmox API (use --dry-run to preview payload)' \
+'start:Start a QEMU VM (or multiple with --all / --match)' \
+'stop:Force-stop a QEMU VM (or multiple with --all / --match)' \
+'shutdown:Gracefully shut down a QEMU VM (ACPI / guest agent; or multiple with --all / --match)' \
+'restart:Reboot a QEMU VM (or multiple with --all / --match)' \
+'suspend:Suspend a running QEMU VM' \
+'resume:Resume a suspended QEMU VM' \
+'reset:Hard-reset a running QEMU VM' \
 'status:Inspect QEMU VM status' \
 'config:Inspect QEMU VM configuration' \
 'set:Update QEMU VM configuration keys (key=value...)' \
 'clone:Clone a QEMU VM or template' \
+'backup:Create a vzdump backup archive for a QEMU VM' \
+'restore:Restore a QEMU VM from a vzdump backup archive' \
+'migrate:Migrate a QEMU VM to another cluster node' \
+'template:Convert a QEMU VM into a template' \
+'resize:Resize a QEMU VM disk (e.g. \`scsi0 +10G\`)' \
+'tag:Manage semicolon-delimited tags on a QEMU VM' \
+'stats:Show RRD resource usage stats for a QEMU VM' \
 'wait:Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections' \
 'rm:Destroy (remove) a QEMU VM (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'pvectl vm help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__backup_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__backup_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help backup commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__clone_commands] )) ||
 _pvectl__subcmd__vm__subcmd__help__subcmd__clone_commands() {
@@ -3113,15 +4625,45 @@ _pvectl__subcmd__vm__subcmd__help__subcmd__config_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl vm help config commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__create_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__create_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help create commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__help_commands] )) ||
 _pvectl__subcmd__vm__subcmd__help__subcmd__help_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl vm help help commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__migrate_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__migrate_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help migrate commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__reset_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__reset_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help reset commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__resize_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__resize_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help resize commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__restart_commands] )) ||
 _pvectl__subcmd__vm__subcmd__help__subcmd__restart_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl vm help restart commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__restore_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help restore commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__resume_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__resume_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help resume commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__rm_commands] )) ||
 _pvectl__subcmd__vm__subcmd__help__subcmd__rm_commands() {
@@ -3143,6 +4685,11 @@ _pvectl__subcmd__vm__subcmd__help__subcmd__start_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl vm help start commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__stats_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__stats_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help stats commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__status_commands] )) ||
 _pvectl__subcmd__vm__subcmd__help__subcmd__status_commands() {
     local commands; commands=()
@@ -3153,15 +4700,74 @@ _pvectl__subcmd__vm__subcmd__help__subcmd__stop_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl vm help stop commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__suspend_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__suspend_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help suspend commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__tag_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__tag_commands() {
+    local commands; commands=(
+'add:Add one or more tags while preserving existing tags' \
+'rm:Remove one or more tags while preserving remaining tags' \
+'set:Replace all tags on the guest (or clear all tags with --clear)' \
+    )
+    _describe -t commands 'pvectl vm help tag commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__tag__subcmd__add_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__tag__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help tag add commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__tag__subcmd__rm_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__tag__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help tag rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__tag__subcmd__set_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__tag__subcmd__set_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help tag set commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__template_commands] )) ||
+_pvectl__subcmd__vm__subcmd__help__subcmd__template_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm help template commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__vm__subcmd__help__subcmd__wait_commands] )) ||
 _pvectl__subcmd__vm__subcmd__help__subcmd__wait_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl vm help wait commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__vm__subcmd__migrate_commands] )) ||
+_pvectl__subcmd__vm__subcmd__migrate_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm migrate commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__reset_commands] )) ||
+_pvectl__subcmd__vm__subcmd__reset_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm reset commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__resize_commands] )) ||
+_pvectl__subcmd__vm__subcmd__resize_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm resize commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__vm__subcmd__restart_commands] )) ||
 _pvectl__subcmd__vm__subcmd__restart_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl vm restart commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__restore_commands] )) ||
+_pvectl__subcmd__vm__subcmd__restore_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm restore commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__resume_commands] )) ||
+_pvectl__subcmd__vm__subcmd__resume_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm resume commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__vm__subcmd__rm_commands] )) ||
 _pvectl__subcmd__vm__subcmd__rm_commands() {
@@ -3183,6 +4789,11 @@ _pvectl__subcmd__vm__subcmd__start_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl vm start commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__vm__subcmd__stats_commands] )) ||
+_pvectl__subcmd__vm__subcmd__stats_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm stats commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__vm__subcmd__status_commands] )) ||
 _pvectl__subcmd__vm__subcmd__status_commands() {
     local commands; commands=()
@@ -3192,6 +4803,71 @@ _pvectl__subcmd__vm__subcmd__status_commands() {
 _pvectl__subcmd__vm__subcmd__stop_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl vm stop commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__suspend_commands] )) ||
+_pvectl__subcmd__vm__subcmd__suspend_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm suspend commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__tag_commands] )) ||
+_pvectl__subcmd__vm__subcmd__tag_commands() {
+    local commands; commands=(
+'add:Add one or more tags while preserving existing tags' \
+'rm:Remove one or more tags while preserving remaining tags' \
+'set:Replace all tags on the guest (or clear all tags with --clear)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'pvectl vm tag commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__tag__subcmd__add_commands] )) ||
+_pvectl__subcmd__vm__subcmd__tag__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm tag add commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__tag__subcmd__help_commands] )) ||
+_pvectl__subcmd__vm__subcmd__tag__subcmd__help_commands() {
+    local commands; commands=(
+'add:Add one or more tags while preserving existing tags' \
+'rm:Remove one or more tags while preserving remaining tags' \
+'set:Replace all tags on the guest (or clear all tags with --clear)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'pvectl vm tag help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__tag__subcmd__help__subcmd__add_commands] )) ||
+_pvectl__subcmd__vm__subcmd__tag__subcmd__help__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm tag help add commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__tag__subcmd__help__subcmd__help_commands] )) ||
+_pvectl__subcmd__vm__subcmd__tag__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm tag help help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__tag__subcmd__help__subcmd__rm_commands] )) ||
+_pvectl__subcmd__vm__subcmd__tag__subcmd__help__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm tag help rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__tag__subcmd__help__subcmd__set_commands] )) ||
+_pvectl__subcmd__vm__subcmd__tag__subcmd__help__subcmd__set_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm tag help set commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__tag__subcmd__rm_commands] )) ||
+_pvectl__subcmd__vm__subcmd__tag__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm tag rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__tag__subcmd__set_commands] )) ||
+_pvectl__subcmd__vm__subcmd__tag__subcmd__set_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm tag set commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__vm__subcmd__template_commands] )) ||
+_pvectl__subcmd__vm__subcmd__template_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl vm template commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__vm__subcmd__wait_commands] )) ||
 _pvectl__subcmd__vm__subcmd__wait_commands() {
