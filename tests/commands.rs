@@ -12398,7 +12398,7 @@ async fn test_tier2_node_system_and_network() {
     .unwrap();
     fs::write(
         &key_file,
-        "-----BEGIN PRIVATE KEY-----\nSUPER_SECRET_KEY\n-----END PRIVATE KEY-----\n",
+        "DUMMY-KEY-HEADER\nSUPER_SECRET_KEY\nDUMMY-KEY-FOOTER\n",
     )
     .unwrap();
 
