@@ -1469,3 +1469,461 @@ async fn test_tier1_pve_client_endpoints() {
     assert_eq!(g_rrd.len(), 1);
     assert_eq!(g_rrd[0].mem, Some(2048.0));
 }
+
+#[tokio::test]
+async fn test_tier2_api_methods() {
+    let server = MockServer::start().await;
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 5)
+        .unwrap()
+        .with_api_token("root@pam!pvectl=tok".to_string());
+
+    // #58 PCI devices & cluster mappings
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/hardware/pci"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "id": "0000:01:00.0", "class": "0x030000", "vendor": "0x10de", "device": "0x2684", "iommugroup": 12 }]
+        })))
+        .mount(&server)
+        .await;
+    let pcis = client.get_pci_devices("pve04").await.unwrap();
+    assert_eq!(pcis[0].node, "pve04");
+    assert_eq!(pcis[0].id, "0000:01:00.0");
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/mapping/pci"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "id": "gpu0", "map": ["node=pve04,path=0000:01:00.0"] }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/mapping/pci"))
+        .and(body_json(
+            json!({"id":"gpu1","map":["node=pve04,path=0000:02:00.0"]}),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/mapping/usb/key0"))
+        .and(body_json(json!({"map":["node=pve04,id=1d6b:0002"]})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/mapping/usb/key0"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    assert_eq!(client.get_cluster_mappings("pci").await.unwrap().len(), 1);
+    client
+        .create_cluster_mapping(
+            "pci",
+            &json!({"id":"gpu1","map":["node=pve04,path=0000:02:00.0"]}),
+        )
+        .await
+        .unwrap();
+    client
+        .update_cluster_mapping("usb", "key0", &json!({"map":["node=pve04,id=1d6b:0002"]}))
+        .await
+        .unwrap();
+    client.delete_cluster_mapping("usb", "key0").await.unwrap();
+
+    // #59 Services, APT, Repos, Certs, Subscription
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/services"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "service": "pveproxy", "state": "running", "active-state": "active" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/services/pveproxy/restart"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:1" })))
+        .mount(&server)
+        .await;
+    assert_eq!(
+        client.get_node_services("pve04").await.unwrap()[0].service,
+        "pveproxy"
+    );
+    assert_eq!(
+        client
+            .manage_node_service("pve04", "pveproxy", "restart")
+            .await
+            .unwrap(),
+        json!("UPID:pve04:1")
+    );
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/apt/update"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "Package": "pve-manager", "OldVersion": "8.1", "Version": "8.2" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/apt/update"))
+        .and(body_json(json!({"notify": 1})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:2" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/apt/versions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "Package": "proxmox-ve", "Version": "8.2.0" }]
+        })))
+        .mount(&server)
+        .await;
+    assert_eq!(
+        client.get_apt_updates("pve04").await.unwrap()[0].package,
+        "pve-manager"
+    );
+    assert_eq!(
+        client.run_apt_update("pve04", true).await.unwrap(),
+        json!("UPID:pve04:2")
+    );
+    assert_eq!(
+        client.get_apt_versions("pve04").await.unwrap()[0].package,
+        "proxmox-ve"
+    );
+
+    // APT repositories: PUT adds handle, POST toggles enabled
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/apt/repositories"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "files": [], "standard-repos": [{ "handle": "no-subscription", "status": 0 }] }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/apt/repositories"))
+        .and(body_json(json!({"handle": "no-subscription"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/apt/repositories"))
+        .and(body_json(json!({"path": "/etc/apt/sources.list.d/pve-enterprise.list", "index": 0, "enabled": 0})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    assert_eq!(
+        client
+            .get_apt_repositories("pve04")
+            .await
+            .unwrap()
+            .standard_repos
+            .len(),
+        1
+    );
+    client
+        .add_apt_repository("pve04", "no-subscription")
+        .await
+        .unwrap();
+    client
+        .change_apt_repository_state(
+            "pve04",
+            "/etc/apt/sources.list.d/pve-enterprise.list",
+            0,
+            false,
+        )
+        .await
+        .unwrap();
+
+    // Certs & subscription
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/certificates/info"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "filename": "pve-ssl.pem", "subject": "/CN=pve04.lan" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/certificates/acme/certificate"))
+        .and(body_json(json!({"force": 1})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:3" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/certificates/acme/certificate"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:4" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/certificates/custom"))
+        .and(body_json(
+            json!({"certificates": "CERT", "key": "KEY", "force": 1, "restart": 0}),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/subscription"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "status": "NotFound" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/subscription"))
+        .and(body_json(json!({"key": "pve1c-test"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    assert_eq!(
+        client.get_node_certificates("pve04").await.unwrap().len(),
+        1
+    );
+    assert_eq!(
+        client
+            .renew_acme_certificate("pve04", true, false)
+            .await
+            .unwrap(),
+        json!("UPID:pve04:3")
+    );
+    assert_eq!(
+        client
+            .renew_acme_certificate("pve04", false, true)
+            .await
+            .unwrap(),
+        json!("UPID:pve04:4")
+    );
+    client
+        .upload_custom_certificate("pve04", "CERT", "KEY", true, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        client.get_node_subscription("pve04").await.unwrap().status,
+        "NotFound"
+    );
+    client
+        .set_node_subscription("pve04", "pve1c-test")
+        .await
+        .unwrap();
+
+    // #60 Node networking
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/network"))
+        .and(query_param("type", "bridge"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "iface": "vmbr0", "type": "bridge", "active": 1, "autostart": 1, "cidr": "192.0.2.10/24" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/network"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/network/vmbr1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/network/vmbr1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/network"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/network"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    assert_eq!(
+        client
+            .get_node_network("pve04", Some("bridge"))
+            .await
+            .unwrap()[0]
+            .iface,
+        "vmbr0"
+    );
+    client
+        .create_node_network("pve04", &json!({"iface": "vmbr1", "type": "bridge"}))
+        .await
+        .unwrap();
+    client
+        .update_node_network("pve04", "vmbr1", &json!({"type": "bridge"}))
+        .await
+        .unwrap();
+    client.delete_node_network("pve04", "vmbr1").await.unwrap();
+    client.apply_node_network("pve04").await.unwrap();
+    client.revert_node_network("pve04").await.unwrap();
+
+    // #61 Cluster log, backup-schedule, HA, pool, replication
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/log"))
+        .and(query_param("max", "10"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "time": 1700000000, "node": "pve04", "user": "root@pam", "tag": "pvedaemon", "pri": 6, "msg": "ok" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/backup"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "id": "backup-1", "schedule": "daily", "storage": "pbs" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/backup"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": { "id": "backup-2" } })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/backup/backup-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/backup/backup-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ha/resources"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "sid": "vm:201", "state": "started" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ha/groups"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "group": "prod", "nodes": "pve04,pve02" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/ha/resources"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/ha/resources/vm:201"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/ha/resources/vm:201"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/pools"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "poolid": "prod" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/pools/prod"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "comment": "prod", "members": [] }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/pools"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/pools/prod"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/pools/prod"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/replication"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "id": "101-0", "guest": 101, "target": "pve02" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/replication"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/replication/101-0"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/replication/101-0"))
+        .and(query_param("force", "1"))
+        .and(query_param("keep", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    assert_eq!(client.get_cluster_log(Some(10)).await.unwrap().len(), 1);
+    assert_eq!(
+        client.get_backup_schedules().await.unwrap()[0].id,
+        "backup-1"
+    );
+    client
+        .create_backup_schedule(&json!({"schedule":"daily","storage":"pbs"}))
+        .await
+        .unwrap();
+    client
+        .update_backup_schedule("backup-1", &json!({"enabled":0}))
+        .await
+        .unwrap();
+    client.delete_backup_schedule("backup-1").await.unwrap();
+
+    assert_eq!(client.get_ha_resources().await.unwrap()[0].sid, "vm:201");
+    assert_eq!(client.get_ha_groups().await.unwrap()[0].group, "prod");
+    client
+        .add_ha_resource(&json!({"sid":"vm:201"}))
+        .await
+        .unwrap();
+    client
+        .update_ha_resource("vm:201", &json!({"state":"stopped"}))
+        .await
+        .unwrap();
+    client.delete_ha_resource("vm:201").await.unwrap();
+
+    assert_eq!(client.get_pools().await.unwrap()[0].poolid, "prod");
+    assert_eq!(client.get_pool("prod").await.unwrap().poolid, "prod");
+    client.create_pool("dev", Some("dev")).await.unwrap();
+    client
+        .update_pool("prod", &json!({"vms":"101"}))
+        .await
+        .unwrap();
+    client.delete_pool("prod").await.unwrap();
+
+    assert_eq!(client.get_replication_jobs().await.unwrap()[0].id, "101-0");
+    client
+        .create_replication_job(&json!({"id":"101-0","target":"pve02","type":"local"}))
+        .await
+        .unwrap();
+    client
+        .update_replication_job("101-0", &json!({"rate":20}))
+        .await
+        .unwrap();
+    client
+        .delete_replication_job("101-0", true, true)
+        .await
+        .unwrap();
+}

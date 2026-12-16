@@ -14,10 +14,11 @@ use serde_json::Value;
 use tokio::sync::Semaphore;
 
 use crate::cli::{
-    BackupMode, CtArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtRestoreArgs, ExportCompress,
-    GuestBackupArgs, GuestCloneArgs, GuestMigrateArgs, GuestPowerArgs, GuestResizeArgs,
-    GuestRmArgs, GuestSetArgs, GuestStatsArgs, GuestTagArgs, GuestTagCommands, GuestWaitArgs,
-    RrdTimeframe, StatusFilter,
+    BackupMode, CtArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtMountArgs, CtMountCommands,
+    CtRestoreArgs, ExportCompress, GuestBackupArgs, GuestCloneArgs, GuestMigrateArgs,
+    GuestNetAddArgs, GuestNetArgs, GuestNetCommands, GuestPowerArgs, GuestResizeArgs, GuestRmArgs,
+    GuestSetArgs, GuestStatsArgs, GuestTagArgs, GuestTagCommands, GuestWaitArgs, RrdTimeframe,
+    StatusFilter,
 };
 use crate::commands::ip::select_primary_ip;
 use crate::commands::transfer::resolve_qemu_ssh_host;
@@ -130,6 +131,8 @@ pub async fn run(args: CtArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
             run_guest_resize(resize_args, GuestKind::Lxc, cfg, out).await
         }
         CtCommands::Tag(tag_args) => run_guest_tag(tag_args, GuestKind::Lxc, cfg, out).await,
+        CtCommands::Mount(mount_args) => run_ct_mount(mount_args, cfg, out).await,
+        CtCommands::Net(net_args) => run_guest_net(net_args, GuestKind::Lxc, cfg, out).await,
         CtCommands::Stats(stats_args) => {
             run_guest_stats(stats_args, GuestKind::Lxc, cfg, out).await
         }
@@ -3665,6 +3668,269 @@ pub(crate) async fn run_guest_stats(
     )
 }
 
+/// Normalize a Proxmox indexed device key (`0` or `mp0` -> `mp0`).
+pub(crate) fn normalize_indexed_device(raw: &str, prefix: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(format!(
+            "device key for '{prefix}' must not be empty"
+        )));
+    }
+    if trimmed.chars().all(|c| c.is_ascii_digit()) {
+        return Ok(format!("{prefix}{trimmed}"));
+    }
+    if let Some(rest) = trimmed.strip_prefix(prefix) {
+        if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+            return Ok(trimmed.to_string());
+        }
+    }
+    Err(PvectlError::InvalidInput(format!(
+        "invalid {prefix} key '{raw}'; expected '{prefix}0' or '0'"
+    )))
+}
+
+/// Build the Proxmox LXC mountpoint value string (`<volume>,mp=<path>[,ro=1][,backup=0|1][,<extra>]`).
+pub(crate) fn build_ct_mount_value(args: &crate::cli::CtMountAddArgs) -> Result<String> {
+    let volume = args.volume.trim();
+    let mp = args.mp.trim();
+    if volume.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "--volume must not be empty".to_string(),
+        ));
+    }
+    if mp.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "--mp must not be empty".to_string(),
+        ));
+    }
+    let mut val = format!("{volume},mp={mp}");
+    if args.ro {
+        val.push_str(",ro=1");
+    }
+    if let Some(backup) = args.backup {
+        val.push_str(if backup { ",backup=1" } else { ",backup=0" });
+    }
+    if let Some(extra) = args
+        .extra
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        val.push(',');
+        val.push_str(extra);
+    }
+    Ok(val)
+}
+
+/// Build a Proxmox guest `net<N>` configuration string for LXC or QEMU.
+pub(crate) fn build_guest_net_value(
+    kind: GuestKind,
+    device: &str,
+    args: &GuestNetAddArgs,
+) -> Result<String> {
+    let bridge = args.bridge.trim();
+    if bridge.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "--bridge must not be empty".to_string(),
+        ));
+    }
+    let mut val = match kind {
+        GuestKind::Qemu => {
+            let model = args
+                .model
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("virtio");
+            if let Some(mac) = args.mac.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                format!("{model}={mac},bridge={bridge}")
+            } else {
+                format!("{model},bridge={bridge}")
+            }
+        }
+        GuestKind::Lxc => {
+            let idx = device.strip_prefix("net").unwrap_or("0");
+            let name = args
+                .name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .unwrap_or_else(|| format!("eth{idx}"));
+            let mut s = format!("name={name},bridge={bridge}");
+            if let Some(mac) = args.mac.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                s.push_str(&format!(",hwaddr={mac}"));
+            }
+            if let Some(model) = args
+                .model
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && *s != "virtio")
+            {
+                s.push_str(&format!(",type={model}"));
+            }
+            if let Some(ip) = args.ip.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                s.push_str(&format!(",ip={ip}"));
+            }
+            if let Some(gw) = args.gw.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                s.push_str(&format!(",gw={gw}"));
+            }
+            s
+        }
+    };
+    if let Some(tag) = args.tag {
+        val.push_str(&format!(",tag={tag}"));
+    }
+    if args.firewall {
+        val.push_str(",firewall=1");
+    }
+    if let Some(extra) = args
+        .extra
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        val.push(',');
+        val.push_str(extra);
+    }
+    Ok(val)
+}
+
+/// Apply and render a guest configuration mutation (`add`, `remove`, `set`), redacting listed secret keys.
+pub(crate) async fn apply_guest_config_mutation(
+    target: &str,
+    expected_kind: GuestKind,
+    action: &str,
+    params: BTreeMap<String, String>,
+    redact_keys: &[&str],
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, _node, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, target, expected_kind).await?;
+
+    if let Err(err) = client
+        .set_guest_config(&guest.node, guest.kind, guest.vmid, &params)
+        .await
+    {
+        return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await);
+    }
+
+    let redacted: BTreeMap<String, String> = params
+        .into_iter()
+        .map(|(k, v)| {
+            if redact_keys.contains(&k.as_str()) {
+                (k, "***".to_string())
+            } else {
+                (k, v)
+            }
+        })
+        .collect();
+
+    #[derive(Serialize)]
+    struct GuestConfigMutationResult {
+        node: String,
+        vmid: u64,
+        name: String,
+        action: String,
+        updated: BTreeMap<String, String>,
+    }
+
+    let res = GuestConfigMutationResult {
+        node: guest.node,
+        vmid: guest.vmid,
+        name: guest.name,
+        action: action.to_string(),
+        updated: redacted,
+    };
+
+    let rows: Vec<Vec<String>> = res
+        .updated
+        .iter()
+        .map(|(k, v)| {
+            vec![
+                res.node.clone(),
+                res.vmid.to_string(),
+                res.name.clone(),
+                res.action.clone(),
+                k.clone(),
+                v.clone(),
+            ]
+        })
+        .collect();
+
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "VMID", "NAME", "ACTION", "KEY", "VALUE"],
+        rows,
+        &res,
+    )
+}
+
+async fn run_ct_mount(args: CtMountArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args.command {
+        CtMountCommands::Add(add_args) => {
+            let key = normalize_indexed_device(&add_args.id, "mp")?;
+            let val = build_ct_mount_value(&add_args)?;
+            let mut params = BTreeMap::new();
+            params.insert(key, val);
+            apply_guest_config_mutation(
+                &add_args.target,
+                GuestKind::Lxc,
+                "set",
+                params,
+                &[],
+                cfg,
+                out,
+            )
+            .await
+        }
+        CtMountCommands::Rm { target, id } => {
+            let key = normalize_indexed_device(&id, "mp")?;
+            let mut params = BTreeMap::new();
+            params.insert("delete".to_string(), key);
+            apply_guest_config_mutation(&target, GuestKind::Lxc, "delete", params, &[], cfg, out)
+                .await
+        }
+    }
+}
+
+/// Handle `pvectl ct net` and `pvectl vm net` subcommands.
+pub(crate) async fn run_guest_net(
+    args: GuestNetArgs,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    match args.command {
+        GuestNetCommands::Add(add_args) => {
+            let key = normalize_indexed_device(&add_args.device, "net")?;
+            let val = build_guest_net_value(expected_kind, &key, &add_args)?;
+            let mut params = BTreeMap::new();
+            params.insert(key, val);
+            apply_guest_config_mutation(
+                &add_args.target,
+                expected_kind,
+                "set",
+                params,
+                &[],
+                cfg,
+                out,
+            )
+            .await
+        }
+        GuestNetCommands::Rm { target, device } => {
+            let key = normalize_indexed_device(&device, "net")?;
+            let mut params = BTreeMap::new();
+            params.insert("delete".to_string(), key);
+            apply_guest_config_mutation(&target, expected_kind, "delete", params, &[], cfg, out)
+                .await
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
@@ -5652,5 +5918,67 @@ mod tests {
         assert_eq!(cells.disk_rw, "2K/s/2.5M/s");
         assert_eq!(cells.net_io, "512B/s/-");
         assert_eq!(cells.load, "0.42");
+    }
+
+    #[test]
+    fn test_tier2_guest_device_and_net_builders() {
+        assert_eq!(normalize_indexed_device("0", "mp").unwrap(), "mp0");
+        assert_eq!(normalize_indexed_device("mp2", "mp").unwrap(), "mp2");
+        assert!(normalize_indexed_device("eth0", "net").is_err());
+
+        let mp = build_ct_mount_value(&crate::cli::CtMountAddArgs {
+            target: "101".into(),
+            id: "0".into(),
+            volume: "local-lvm:16".into(),
+            mp: "/mnt/data".into(),
+            ro: true,
+            backup: Some(false),
+            extra: Some("acl=1".into()),
+        })
+        .unwrap();
+        assert_eq!(mp, "local-lvm:16,mp=/mnt/data,ro=1,backup=0,acl=1");
+
+        let lxc_net = build_guest_net_value(
+            GuestKind::Lxc,
+            "net1",
+            &GuestNetAddArgs {
+                target: "101".into(),
+                device: "net1".into(),
+                bridge: "vmbr0".into(),
+                model: None,
+                name: None,
+                mac: Some("AA:BB:CC:DD:EE:FF".into()),
+                ip: Some("dhcp".into()),
+                gw: None,
+                tag: Some(20),
+                firewall: true,
+                extra: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            lxc_net,
+            "name=eth1,bridge=vmbr0,hwaddr=AA:BB:CC:DD:EE:FF,ip=dhcp,tag=20,firewall=1"
+        );
+
+        let qemu_net = build_guest_net_value(
+            GuestKind::Qemu,
+            "net0",
+            &GuestNetAddArgs {
+                target: "201".into(),
+                device: "0".into(),
+                bridge: "vmbr1".into(),
+                model: Some("e1000".into()),
+                name: None,
+                mac: Some("02:11:22:33:44:55".into()),
+                ip: None,
+                gw: None,
+                tag: None,
+                firewall: false,
+                extra: Some("queues=4".into()),
+            },
+        )
+        .unwrap();
+        assert_eq!(qemu_net, "e1000=02:11:22:33:44:55,bridge=vmbr1,queues=4");
     }
 }

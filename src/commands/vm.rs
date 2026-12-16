@@ -1,15 +1,21 @@
 use std::collections::BTreeMap;
 use std::io::Write;
+use std::path::Path;
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cli::{VmArgs, VmCommands, VmCreateArgs, VmRestoreArgs};
+use crate::cli::{
+    VmArgs, VmCloudinitArgs, VmCloudinitCommands, VmCloudinitSetArgs, VmCommands, VmCreateArgs,
+    VmDiskAddArgs, VmDiskArgs, VmDiskCommands, VmPciAddArgs, VmPciArgs, VmPciCommands,
+    VmRestoreArgs, VmUsbAddArgs, VmUsbArgs, VmUsbCommands,
+};
 use crate::commands::ct::{
-    parse_config_pairs, run_guest_backup, run_guest_clone, run_guest_config, run_guest_migrate,
-    run_guest_power, run_guest_power_args, run_guest_resize, run_guest_rm, run_guest_set,
-    run_guest_stats, run_guest_status, run_guest_tag, run_guest_template, run_guest_wait,
+    apply_guest_config_mutation, normalize_indexed_device, parse_config_pairs, run_guest_backup,
+    run_guest_clone, run_guest_config, run_guest_migrate, run_guest_net, run_guest_power,
+    run_guest_power_args, run_guest_resize, run_guest_rm, run_guest_set, run_guest_stats,
+    run_guest_status, run_guest_tag, run_guest_template, run_guest_wait,
 };
 use crate::commands::templates::ensure_no_conflicting_backup_tasks;
 use crate::config::{OutputFormat, ResolvedConfig};
@@ -64,6 +70,11 @@ pub async fn run(args: VmArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
             run_guest_resize(resize_args, GuestKind::Qemu, cfg, out).await
         }
         VmCommands::Tag(tag_args) => run_guest_tag(tag_args, GuestKind::Qemu, cfg, out).await,
+        VmCommands::Disk(disk_args) => run_vm_disk(disk_args, cfg, out).await,
+        VmCommands::Net(net_args) => run_guest_net(net_args, GuestKind::Qemu, cfg, out).await,
+        VmCommands::Cloudinit(ci_args) => run_vm_cloudinit(ci_args, cfg, out).await,
+        VmCommands::Pci(pci_args) => run_vm_pci(pci_args, cfg, out).await,
+        VmCommands::Usb(usb_args) => run_vm_usb(usb_args, cfg, out).await,
         VmCommands::Stats(stats_args) => {
             run_guest_stats(stats_args, GuestKind::Qemu, cfg, out).await
         }
@@ -451,5 +462,434 @@ async fn run_vm_restore(
             rows,
             &res,
         )
+    }
+}
+
+pub(crate) fn build_vm_disk_value(args: &VmDiskAddArgs) -> Result<String> {
+    let storage = args.storage.trim();
+    if storage.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "--storage must not be empty".to_string(),
+        ));
+    }
+    if args.size == 0 {
+        return Err(PvectlError::InvalidInput(
+            "--size must be greater than 0".to_string(),
+        ));
+    }
+    let mut val = format!("{storage}:{}", args.size);
+    if let Some(fmt) = args
+        .format
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        val.push_str(&format!(",format={fmt}"));
+    }
+    if let Some(extra) = args
+        .extra
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        val.push(',');
+        val.push_str(extra);
+    }
+    Ok(val)
+}
+
+pub(crate) fn build_vm_pci_value(args: &VmPciAddArgs) -> Result<String> {
+    let mut val = match (
+        args.host
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+        args.mapping
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    ) {
+        (Some(host), None) => host.to_string(),
+        (None, Some(mapping)) => format!("mapping={mapping}"),
+        (None, None) => {
+            return Err(PvectlError::InvalidInput(
+                "vm pci add requires --host or --mapping".to_string(),
+            ))
+        }
+        (Some(_), Some(_)) => {
+            return Err(PvectlError::InvalidInput(
+                "--host and --mapping are mutually exclusive".to_string(),
+            ))
+        }
+    };
+    if args.pcie {
+        val.push_str(",pcie=1");
+    }
+    if let Some(rombar) = args.rombar {
+        val.push_str(if rombar { ",rombar=1" } else { ",rombar=0" });
+    }
+    if args.xvga {
+        val.push_str(",x-vga=1");
+    }
+    if let Some(mdev) = args
+        .mdev
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        val.push_str(&format!(",mdev={mdev}"));
+    }
+    if let Some(extra) = args
+        .extra
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        val.push(',');
+        val.push_str(extra);
+    }
+    Ok(val)
+}
+
+pub(crate) fn build_vm_usb_value(args: &VmUsbAddArgs) -> Result<String> {
+    let host = args
+        .host
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let mapping = args
+        .mapping
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let mut val = match (host, mapping, args.spice) {
+        (Some(h), None, false) => {
+            if h.starts_with("host=") || h.starts_with("mapping=") || h.starts_with("spice") {
+                h.to_string()
+            } else {
+                format!("host={h}")
+            }
+        }
+        (None, Some(m), false) => format!("mapping={m}"),
+        (None, None, true) => "spice".to_string(),
+        (None, None, false) => {
+            return Err(PvectlError::InvalidInput(
+                "vm usb add requires --host, --mapping, or --spice".to_string(),
+            ))
+        }
+        _ => {
+            return Err(PvectlError::InvalidInput(
+                "--host, --mapping, and --spice are mutually exclusive".to_string(),
+            ))
+        }
+    };
+    if args.usb3 {
+        val.push_str(",usb3=1");
+    }
+    if let Some(extra) = args
+        .extra
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        val.push(',');
+        val.push_str(extra);
+    }
+    Ok(val)
+}
+
+pub(crate) fn encode_cloudinit_sshkeys(raw_or_path: &str) -> Result<String> {
+    let content = if Path::new(raw_or_path).is_file() {
+        std::fs::read_to_string(raw_or_path)?
+    } else {
+        raw_or_path.to_string()
+    };
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "--sshkeys must not be empty".to_string(),
+        ));
+    }
+    let encoded: String = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect();
+    Ok(encoded.replace('+', "%20"))
+}
+
+pub(crate) fn build_vm_cloudinit_params(
+    args: &VmCloudinitSetArgs,
+) -> Result<BTreeMap<String, String>> {
+    let mut params = BTreeMap::new();
+    if let Some(v) = &args.ciuser {
+        params.insert("ciuser".to_string(), v.clone());
+    }
+    if let Some(v) = &args.cipassword {
+        params.insert("cipassword".to_string(), v.clone());
+    }
+    if let Some(v) = &args.sshkeys {
+        params.insert("sshkeys".to_string(), encode_cloudinit_sshkeys(v)?);
+    }
+    if let Some(v) = &args.ipconfig0 {
+        params.insert("ipconfig0".to_string(), v.clone());
+    }
+    for entry in &args.ipconfig {
+        let Some((idx, cfg_val)) = entry.split_once('=') else {
+            return Err(PvectlError::InvalidInput(format!(
+                "invalid --ipconfig '{entry}'; expected IDX=CFG (e.g. '1=ip=dhcp')"
+            )));
+        };
+        let key = normalize_indexed_device(idx, "ipconfig")?;
+        params.insert(key, cfg_val.trim().to_string());
+    }
+    if let Some(v) = &args.nameserver {
+        params.insert("nameserver".to_string(), v.clone());
+    }
+    if let Some(v) = &args.searchdomain {
+        params.insert("searchdomain".to_string(), v.clone());
+    }
+    if let Some(v) = &args.cicustom {
+        params.insert("cicustom".to_string(), v.clone());
+    }
+    if !args.extra.is_empty() {
+        for (k, v) in parse_config_pairs(&args.extra)? {
+            params.insert(k, v);
+        }
+    }
+    if params.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "vm cloudinit set requires at least one parameter".to_string(),
+        ));
+    }
+    Ok(params)
+}
+
+async fn run_vm_disk(args: VmDiskArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args.command {
+        VmDiskCommands::Add(add_args) => {
+            let device = add_args.device.trim();
+            if device.is_empty()
+                || device == "delete"
+                || !device.chars().all(|c| c.is_ascii_alphanumeric())
+            {
+                return Err(PvectlError::InvalidInput(format!(
+                    "invalid disk device '{}'; expected e.g. 'scsi1' or 'virtio0'",
+                    add_args.device
+                )));
+            }
+            let val = build_vm_disk_value(&add_args)?;
+            let mut params = BTreeMap::new();
+            params.insert(device.to_string(), val);
+            apply_guest_config_mutation(
+                &add_args.target,
+                GuestKind::Qemu,
+                "set",
+                params,
+                &[],
+                cfg,
+                out,
+            )
+            .await
+        }
+        VmDiskCommands::Rm { target, device } => {
+            let trimmed = device.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "disk device must not be empty".to_string(),
+                ));
+            }
+            let mut params = BTreeMap::new();
+            params.insert("delete".to_string(), trimmed.to_string());
+            apply_guest_config_mutation(&target, GuestKind::Qemu, "delete", params, &[], cfg, out)
+                .await
+        }
+    }
+}
+
+async fn run_vm_cloudinit(
+    args: VmCloudinitArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    match args.command {
+        VmCloudinitCommands::Set(set_args) => {
+            let params = build_vm_cloudinit_params(&set_args)?;
+            apply_guest_config_mutation(
+                &set_args.target,
+                GuestKind::Qemu,
+                "set",
+                params,
+                &["cipassword"],
+                cfg,
+                out,
+            )
+            .await
+        }
+    }
+}
+
+async fn run_vm_pci(args: VmPciArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args.command {
+        VmPciCommands::Add(add_args) => {
+            let key = normalize_indexed_device(&add_args.device, "hostpci")?;
+            let val = build_vm_pci_value(&add_args)?;
+            let mut params = BTreeMap::new();
+            params.insert(key, val);
+            apply_guest_config_mutation(
+                &add_args.target,
+                GuestKind::Qemu,
+                "set",
+                params,
+                &[],
+                cfg,
+                out,
+            )
+            .await
+        }
+        VmPciCommands::Rm { target, device } => {
+            let key = normalize_indexed_device(&device, "hostpci")?;
+            let mut params = BTreeMap::new();
+            params.insert("delete".to_string(), key);
+            apply_guest_config_mutation(&target, GuestKind::Qemu, "delete", params, &[], cfg, out)
+                .await
+        }
+    }
+}
+
+async fn run_vm_usb(args: VmUsbArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args.command {
+        VmUsbCommands::Add(add_args) => {
+            let key = normalize_indexed_device(&add_args.device, "usb")?;
+            let val = build_vm_usb_value(&add_args)?;
+            let mut params = BTreeMap::new();
+            params.insert(key, val);
+            apply_guest_config_mutation(
+                &add_args.target,
+                GuestKind::Qemu,
+                "set",
+                params,
+                &[],
+                cfg,
+                out,
+            )
+            .await
+        }
+        VmUsbCommands::Rm { target, device } => {
+            let key = normalize_indexed_device(&device, "usb")?;
+            let mut params = BTreeMap::new();
+            params.insert("delete".to_string(), key);
+            apply_guest_config_mutation(&target, GuestKind::Qemu, "delete", params, &[], cfg, out)
+                .await
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_vm_tier2_builders_and_validation() {
+        assert_eq!(
+            build_vm_disk_value(&VmDiskAddArgs {
+                target: "201".into(),
+                device: "scsi1".into(),
+                storage: "local-lvm".into(),
+                size: 32,
+                format: Some("raw".into()),
+                extra: Some("ssd=1".into()),
+            })
+            .unwrap(),
+            "local-lvm:32,format=raw,ssd=1"
+        );
+
+        assert_eq!(
+            build_vm_pci_value(&VmPciAddArgs {
+                target: "201".into(),
+                device: "0".into(),
+                host: Some("0000:01:00.0".into()),
+                mapping: None,
+                pcie: true,
+                rombar: Some(false),
+                xvga: true,
+                mdev: Some("nvidia-1".into()),
+                extra: None,
+            })
+            .unwrap(),
+            "0000:01:00.0,pcie=1,rombar=0,x-vga=1,mdev=nvidia-1"
+        );
+        assert_eq!(
+            build_vm_pci_value(&VmPciAddArgs {
+                target: "201".into(),
+                device: "0".into(),
+                host: None,
+                mapping: Some("gpu-pool".into()),
+                pcie: false,
+                rombar: None,
+                xvga: false,
+                mdev: None,
+                extra: None,
+            })
+            .unwrap(),
+            "mapping=gpu-pool"
+        );
+        assert!(build_vm_pci_value(&VmPciAddArgs {
+            target: "201".into(),
+            device: "0".into(),
+            host: None,
+            mapping: None,
+            pcie: false,
+            rombar: None,
+            xvga: false,
+            mdev: None,
+            extra: None,
+        })
+        .is_err());
+
+        assert_eq!(
+            build_vm_usb_value(&VmUsbAddArgs {
+                target: "201".into(),
+                device: "0".into(),
+                host: Some("1d6b:0002".into()),
+                mapping: None,
+                spice: false,
+                usb3: true,
+                extra: None,
+            })
+            .unwrap(),
+            "host=1d6b:0002,usb3=1"
+        );
+        assert_eq!(
+            build_vm_usb_value(&VmUsbAddArgs {
+                target: "201".into(),
+                device: "0".into(),
+                host: None,
+                mapping: None,
+                spice: true,
+                usb3: false,
+                extra: None,
+            })
+            .unwrap(),
+            "spice"
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let key_path = dir.path().join("id_ed25519.pub");
+        std::fs::write(&key_path, "ssh-ed25519 AAAATEST user@host\n").unwrap();
+        let ci = build_vm_cloudinit_params(&VmCloudinitSetArgs {
+            target: "201".into(),
+            ciuser: Some("ubuntu".into()),
+            cipassword: Some("s3cr3t".into()),
+            sshkeys: Some(key_path.display().to_string()),
+            ipconfig0: Some("ip=dhcp".into()),
+            ipconfig: vec!["1=ip=10.0.0.2/24".into()],
+            nameserver: Some("1.1.1.1".into()),
+            searchdomain: None,
+            cicustom: None,
+            extra: vec![],
+        })
+        .unwrap();
+        assert_eq!(ci["ciuser"], "ubuntu");
+        assert_eq!(ci["cipassword"], "s3cr3t");
+        assert_eq!(ci["ipconfig0"], "ip=dhcp");
+        assert_eq!(ci["ipconfig1"], "ip=10.0.0.2/24");
+        assert!(ci["sshkeys"].contains("ssh-ed25519%20AAAATEST%20user%40host"));
     }
 }

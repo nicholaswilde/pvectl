@@ -418,6 +418,10 @@ pub enum CtCommands {
     Resize(GuestResizeArgs),
     /// Manage semicolon-delimited tags on an LXC container
     Tag(GuestTagArgs),
+    /// Manage LXC container mountpoints (`mp0`, volume or bind mounts)
+    Mount(CtMountArgs),
+    /// Manage LXC container network interfaces (`net0`, `net1`, ...)
+    Net(GuestNetArgs),
     /// Show RRD resource usage stats for an LXC container
     Stats(GuestStatsArgs),
     /// Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections
@@ -694,6 +698,16 @@ pub enum VmCommands {
     Resize(GuestResizeArgs),
     /// Manage semicolon-delimited tags on a QEMU VM
     Tag(GuestTagArgs),
+    /// Manage QEMU VM virtual disks (`scsi0`, `virtio0`, ...)
+    Disk(VmDiskArgs),
+    /// Manage QEMU VM network interfaces (`net0`, `net1`, ...)
+    Net(GuestNetArgs),
+    /// Configure QEMU VM Cloud-Init settings
+    Cloudinit(VmCloudinitArgs),
+    /// Manage QEMU VM PCI passthrough devices (`hostpci0`, ...)
+    Pci(VmPciArgs),
+    /// Manage QEMU VM USB passthrough devices (`usb0`, ...)
+    Usb(VmUsbArgs),
     /// Show RRD resource usage stats for a QEMU VM
     Stats(GuestStatsArgs),
     /// Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections
@@ -957,6 +971,27 @@ pub enum NodeCommands {
     /// Inspect host USB devices via the Proxmox VE API (no SSH required)
     Usb(NodeUsbArgs),
 
+    /// Inspect host PCI devices via the Proxmox VE API (no SSH required)
+    Pci(NodePciArgs),
+
+    /// Inspect and control host systemd services via the Proxmox VE API
+    Services(NodeServicesArgs),
+
+    /// Inspect and refresh host APT package updates and versions via the Proxmox VE API
+    Apt(NodeAptArgs),
+
+    /// Inspect and configure host APT repositories via the Proxmox VE API
+    Repo(NodeRepoArgs),
+
+    /// Inspect, renew (ACME), or upload host TLS certificates via the Proxmox VE API
+    Cert(NodeCertArgs),
+
+    /// Inspect or set host Proxmox subscription status via the Proxmox VE API
+    Subscription(NodeSubscriptionArgs),
+
+    /// Inspect and manage host network interfaces via the Proxmox VE API
+    Net(NodeNetArgs),
+
     /// Show RRD resource usage stats for Proxmox host node(s)
     Stats(NodeStatsArgs),
 }
@@ -982,6 +1017,19 @@ pub struct ClusterArgs {
 pub enum ClusterCommands {
     /// Show cluster quorum state and member votes
     Status,
+    /// Manage cluster PCI/USB hardware mappings
+    Mapping(ClusterMappingArgs),
+    /// Read cluster event log
+    Log(ClusterLogArgs),
+    /// Manage cluster vzdump backup schedules
+    #[command(name = "backup-schedule")]
+    BackupSchedule(ClusterBackupScheduleArgs),
+    /// Manage cluster High Availability (HA) resources and groups
+    Ha(ClusterHaArgs),
+    /// Manage cluster resource pools
+    Pool(ClusterPoolArgs),
+    /// Manage cluster ZFS replication jobs
+    Replication(ClusterReplicationArgs),
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -1073,6 +1121,1163 @@ pub struct NodeUsbArgs {
     /// Optional configured Proxmox node name (defaults to -n/--node or all nodes)
     #[arg(id = "target_node", value_name = "NODE")]
     pub node: Option<String>,
+}
+
+/// Arguments for `pvectl node pci`.
+#[derive(Args, Debug, Clone)]
+pub struct NodePciArgs {
+    /// Optional configured Proxmox node name (defaults to -n/--node or all nodes)
+    #[arg(id = "target_node", value_name = "NODE")]
+    pub node: Option<String>,
+}
+
+/// Arguments for `pvectl node services`.
+#[derive(Args, Debug, Clone)]
+pub struct NodeServicesArgs {
+    #[command(subcommand)]
+    pub command: Option<NodeServicesCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum NodeServicesCommands {
+    /// List systemd services on Proxmox node(s)
+    #[command(alias = "list")]
+    Ls {
+        /// Optional configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+    },
+    /// Start a service on a Proxmox node
+    Start(NodeServiceActionArgs),
+    /// Stop a service on a Proxmox node
+    Stop(NodeServiceActionArgs),
+    /// Restart a service on a Proxmox node
+    Restart(NodeServiceActionArgs),
+    /// Reload a service on a Proxmox node
+    Reload(NodeServiceActionArgs),
+}
+
+/// Arguments for `pvectl node services start|stop|restart|reload`.
+#[derive(Args, Debug, Clone)]
+pub struct NodeServiceActionArgs {
+    /// Service name (e.g. 'pveproxy', 'sshd')
+    pub service: String,
+
+    /// Configured Proxmox node name (required if multiple nodes configured and -n/--node omitted)
+    #[arg(id = "target_node", value_name = "NODE")]
+    pub node: Option<String>,
+
+    /// Wait for the Proxmox task to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
+}
+
+/// Arguments for `pvectl node apt`.
+#[derive(Args, Debug, Clone)]
+pub struct NodeAptArgs {
+    #[command(subcommand)]
+    pub command: Option<NodeAptCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum NodeAptCommands {
+    /// List pending APT package updates
+    Updates {
+        /// Optional configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+    },
+    /// Refresh APT package index (`apt update`)
+    Update {
+        /// Configured Proxmox node name (defaults to -n/--node or sole configured node)
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+        /// Send notification email if updates are found
+        #[arg(long)]
+        notify: bool,
+        /// Wait for the Proxmox task to complete
+        #[arg(long)]
+        wait: bool,
+    },
+    /// List installed Proxmox package versions
+    Versions {
+        /// Optional configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+    },
+}
+
+/// Arguments for `pvectl node repo`.
+#[derive(Args, Debug, Clone)]
+pub struct NodeRepoArgs {
+    #[command(subcommand)]
+    pub command: Option<NodeRepoCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum NodeRepoCommands {
+    /// List configured APT repositories and standard handles
+    #[command(alias = "list")]
+    Ls {
+        /// Optional configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+    },
+    /// Add a standard APT repository handle (e.g. 'no-subscription')
+    Add {
+        /// Standard repository handle (e.g. 'no-subscription', 'pvetest')
+        handle: String,
+        /// Configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+    },
+    /// Enable an APT repository entry by file path and 0-based index
+    Enable {
+        /// Sources file path (e.g. '/etc/apt/sources.list.d/pve-enterprise.list')
+        path: String,
+        /// Zero-based repository entry index inside the file
+        index: usize,
+        /// Configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+    },
+    /// Disable an APT repository entry by file path and 0-based index
+    Disable {
+        /// Sources file path (e.g. '/etc/apt/sources.list.d/pve-enterprise.list')
+        path: String,
+        /// Zero-based repository entry index inside the file
+        index: usize,
+        /// Configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+    },
+}
+
+/// Arguments for `pvectl node cert`.
+#[derive(Args, Debug, Clone)]
+pub struct NodeCertArgs {
+    #[command(subcommand)]
+    pub command: Option<NodeCertCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum NodeCertCommands {
+    /// List node TLS certificates
+    #[command(alias = "list")]
+    Ls {
+        /// Optional configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+    },
+    /// Renew (or order) an ACME certificate on a node
+    Renew {
+        /// Configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+        /// Force renewal even if certificate is not near expiry
+        #[arg(long)]
+        force: bool,
+        /// Order a fresh ACME certificate (POST) instead of renewing (PUT)
+        #[arg(long)]
+        order: bool,
+        /// Wait for the Proxmox task to complete
+        #[arg(long)]
+        wait: bool,
+    },
+    /// Upload a custom PEM certificate chain and private key
+    Upload(NodeCertUploadArgs),
+}
+
+/// Arguments for `pvectl node cert upload`.
+#[derive(Args, Debug, Clone)]
+pub struct NodeCertUploadArgs {
+    /// Path to PEM certificate (or fullchain) file
+    #[arg(long, value_name = "PATH")]
+    pub cert: PathBuf,
+
+    /// Path to PEM private key file
+    #[arg(long, value_name = "PATH")]
+    pub key: PathBuf,
+
+    /// Overwrite existing custom certificate
+    #[arg(long)]
+    pub force: bool,
+
+    /// Restart pveproxy after uploading
+    #[arg(long)]
+    pub restart: bool,
+
+    /// Configured Proxmox node name
+    #[arg(id = "target_node", value_name = "NODE")]
+    pub node: Option<String>,
+}
+
+/// Arguments for `pvectl node subscription`.
+#[derive(Args, Debug, Clone)]
+pub struct NodeSubscriptionArgs {
+    #[command(subcommand)]
+    pub command: Option<NodeSubscriptionCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum NodeSubscriptionCommands {
+    /// Inspect node subscription status
+    Get {
+        /// Optional configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+    },
+    /// Set node subscription key
+    Set {
+        /// Proxmox VE subscription key
+        key: String,
+        /// Configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+    },
+}
+
+/// Arguments for `pvectl node net`.
+#[derive(Args, Debug, Clone)]
+pub struct NodeNetArgs {
+    #[command(subcommand)]
+    pub command: Option<NodeNetCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum NodeNetCommands {
+    /// List network interfaces on Proxmox node(s)
+    #[command(alias = "list")]
+    Ls {
+        /// Optional configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+        /// Filter by interface type (e.g. 'bridge', 'bond', 'eth', 'vlan')
+        #[arg(long = "type", value_name = "TYPE")]
+        iface_type: Option<String>,
+    },
+    /// Create a Linux bridge interface (`POST /nodes/{node}/network`)
+    Bridge(NodeNetBridgeArgs),
+    /// Create a Linux bond interface (`POST /nodes/{node}/network`)
+    Bond(NodeNetBondArgs),
+    /// Update an existing network interface (`PUT /nodes/{node}/network/{iface}`)
+    Update(NodeNetUpdateArgs),
+    /// Remove a network interface (`DELETE /nodes/{node}/network/{iface}`)
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Interface name (e.g. 'vmbr1', 'bond0')
+        iface: String,
+        /// Configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+    },
+    /// Apply pending network configuration changes (`PUT /nodes/{node}/network`)
+    Apply {
+        /// Configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+        /// Wait for the Proxmox task to complete if a UPID is returned
+        #[arg(long)]
+        wait: bool,
+    },
+    /// Revert pending network configuration changes (`DELETE /nodes/{node}/network`)
+    Revert {
+        /// Configured Proxmox node name
+        #[arg(id = "target_node", value_name = "NODE")]
+        node: Option<String>,
+    },
+}
+
+/// Arguments for `pvectl node net bridge`.
+#[derive(Args, Debug, Clone)]
+pub struct NodeNetBridgeArgs {
+    /// Bridge interface name (e.g. 'vmbr1')
+    pub iface: String,
+
+    /// Configured Proxmox node name
+    #[arg(id = "target_node", value_name = "NODE")]
+    pub node: Option<String>,
+
+    /// Space-separated bridge ports (e.g. 'eno1' or 'eno1 eno2')
+    #[arg(long)]
+    pub ports: Option<String>,
+
+    /// IPv4/IPv6 CIDR address (e.g. '192.168.10.2/24')
+    #[arg(long)]
+    pub cidr: Option<String>,
+
+    /// Default gateway IP address
+    #[arg(long)]
+    pub gateway: Option<String>,
+
+    /// Enable VLAN-aware bridge
+    #[arg(long)]
+    pub vlan_aware: bool,
+
+    /// Enable autostart on boot (`true` or `false`)
+    #[arg(long)]
+    pub autostart: Option<bool>,
+
+    /// Interface comments
+    #[arg(long)]
+    pub comments: Option<String>,
+
+    /// Extra Proxmox network parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl node net bond`.
+#[derive(Args, Debug, Clone)]
+pub struct NodeNetBondArgs {
+    /// Bond interface name (e.g. 'bond0')
+    pub iface: String,
+
+    /// Configured Proxmox node name
+    #[arg(id = "target_node", value_name = "NODE")]
+    pub node: Option<String>,
+
+    /// Space-separated slave interfaces (e.g. 'eno1 eno2')
+    #[arg(long)]
+    pub slaves: Option<String>,
+
+    /// Bond mode (e.g. 'active-backup', '802.3ad', 'balance-rr')
+    #[arg(long, default_value = "active-backup")]
+    pub mode: String,
+
+    /// Transmit hash policy (e.g. 'layer2+3', 'layer3+4')
+    #[arg(long)]
+    pub xmit_hash_policy: Option<String>,
+
+    /// IPv4/IPv6 CIDR address
+    #[arg(long)]
+    pub cidr: Option<String>,
+
+    /// Default gateway IP address
+    #[arg(long)]
+    pub gateway: Option<String>,
+
+    /// Enable autostart on boot (`true` or `false`)
+    #[arg(long)]
+    pub autostart: Option<bool>,
+
+    /// Interface comments
+    #[arg(long)]
+    pub comments: Option<String>,
+
+    /// Extra Proxmox network parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl node net update`.
+#[derive(Args, Debug, Clone)]
+pub struct NodeNetUpdateArgs {
+    /// Interface name (e.g. 'vmbr0', 'eno1')
+    pub iface: String,
+
+    /// Interface type required by Proxmox API (e.g. 'bridge', 'bond', 'eth', 'vlan')
+    #[arg(long = "type", value_name = "TYPE")]
+    pub iface_type: String,
+
+    /// Configured Proxmox node name
+    #[arg(id = "target_node", value_name = "NODE")]
+    pub node: Option<String>,
+
+    /// IPv4/IPv6 CIDR address
+    #[arg(long)]
+    pub cidr: Option<String>,
+
+    /// Default gateway IP address
+    #[arg(long)]
+    pub gateway: Option<String>,
+
+    /// Bridge ports
+    #[arg(long)]
+    pub ports: Option<String>,
+
+    /// Bond slaves
+    #[arg(long)]
+    pub slaves: Option<String>,
+
+    /// Enable autostart on boot (`true` or `false`)
+    #[arg(long)]
+    pub autostart: Option<bool>,
+
+    /// Interface comments
+    #[arg(long)]
+    pub comments: Option<String>,
+
+    /// Comma-separated attributes to delete from the interface config
+    #[arg(long)]
+    pub delete: Option<String>,
+
+    /// Extra Proxmox network parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl cluster mapping`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterMappingArgs {
+    #[command(subcommand)]
+    pub kind: ClusterMappingKind,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum ClusterMappingKind {
+    /// Manage cluster PCI resource mappings
+    Pci(ClusterMappingKindArgs),
+    /// Manage cluster USB resource mappings
+    Usb(ClusterMappingKindArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ClusterMappingKindArgs {
+    #[command(subcommand)]
+    pub command: Option<ClusterMappingCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum ClusterMappingCommands {
+    /// List cluster hardware mappings
+    #[command(alias = "list")]
+    Ls,
+    /// Create or update a cluster hardware mapping
+    Set(ClusterMappingSetArgs),
+    /// Remove a cluster hardware mapping
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Mapping ID
+        id: String,
+    },
+}
+
+/// Arguments for `pvectl cluster mapping pci|usb set`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterMappingSetArgs {
+    /// Mapping ID
+    pub id: String,
+
+    /// Proxmox mapping spec (`node=<node>,path=<...>,id=<vend:prod>,...`, repeatable)
+    #[arg(long = "map", required = true, value_name = "SPEC")]
+    pub map: Vec<String>,
+
+    /// Mapping description
+    #[arg(long)]
+    pub description: Option<String>,
+
+    /// Extra Proxmox mapping parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl cluster log`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterLogArgs {
+    /// Maximum log entries to return
+    #[arg(long, default_value_t = 50)]
+    pub limit: usize,
+}
+
+/// Arguments for `pvectl cluster backup-schedule`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterBackupScheduleArgs {
+    #[command(subcommand)]
+    pub command: Option<ClusterBackupScheduleCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum ClusterBackupScheduleCommands {
+    /// List cluster backup schedules
+    #[command(alias = "list")]
+    Ls,
+    /// Create a cluster backup schedule
+    Create(ClusterBackupCreateArgs),
+    /// Update an existing cluster backup schedule
+    Update(ClusterBackupUpdateArgs),
+    /// Remove a cluster backup schedule
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Backup job ID
+        id: String,
+    },
+}
+
+/// Arguments for `pvectl cluster backup-schedule create`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterBackupCreateArgs {
+    /// Backup schedule in systemd calendar format (e.g. 'daily', '02:00', 'sun 03:00')
+    #[arg(long)]
+    pub schedule: String,
+
+    /// Target backup storage ID
+    #[arg(long)]
+    pub storage: String,
+
+    /// Comma-separated VMIDs to back up
+    #[arg(long)]
+    pub vmid: Option<String>,
+
+    /// Back up all guests
+    #[arg(long)]
+    pub all: bool,
+
+    /// Limit backup job to a specific cluster node
+    #[arg(long = "target-node", value_name = "NODE")]
+    pub target_node: Option<String>,
+
+    /// Backup mode (`snapshot`, `suspend`, `stop`)
+    #[arg(long)]
+    pub mode: Option<String>,
+
+    /// Compression algorithm (`zstd`, `lzo`, `gzip`, `0`)
+    #[arg(long)]
+    pub compress: Option<String>,
+
+    /// Enable (`true`) or disable (`false`) schedule
+    #[arg(long)]
+    pub enabled: Option<bool>,
+
+    /// Schedule comment
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    /// Extra Proxmox backup schedule parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl cluster backup-schedule update`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterBackupUpdateArgs {
+    /// Backup job ID
+    pub id: String,
+
+    /// Backup schedule in systemd calendar format
+    #[arg(long)]
+    pub schedule: Option<String>,
+
+    /// Target backup storage ID
+    #[arg(long)]
+    pub storage: Option<String>,
+
+    /// Comma-separated VMIDs to back up
+    #[arg(long)]
+    pub vmid: Option<String>,
+
+    /// Back up all guests (`true` or `false`)
+    #[arg(long)]
+    pub all: Option<bool>,
+
+    /// Limit backup job to a specific cluster node
+    #[arg(long = "target-node", value_name = "NODE")]
+    pub target_node: Option<String>,
+
+    /// Backup mode (`snapshot`, `suspend`, `stop`)
+    #[arg(long)]
+    pub mode: Option<String>,
+
+    /// Compression algorithm (`zstd`, `lzo`, `gzip`, `0`)
+    #[arg(long)]
+    pub compress: Option<String>,
+
+    /// Enable (`true`) or disable (`false`) schedule
+    #[arg(long)]
+    pub enabled: Option<bool>,
+
+    /// Schedule comment
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    /// Comma-separated option names to remove
+    #[arg(long)]
+    pub delete: Option<String>,
+
+    /// Extra Proxmox backup schedule parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl cluster ha`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterHaArgs {
+    #[command(subcommand)]
+    pub command: Option<ClusterHaCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum ClusterHaCommands {
+    /// List HA managed resources
+    #[command(alias = "list")]
+    Ls,
+    /// List HA failover groups
+    Groups,
+    /// Add a guest to HA management
+    Add(ClusterHaAddArgs),
+    /// Update an HA managed resource
+    Update(ClusterHaUpdateArgs),
+    /// Remove a resource from HA management
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// HA resource SID (e.g. 'vm:100', 'ct:101')
+        sid: String,
+    },
+}
+
+/// Arguments for `pvectl cluster ha add`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterHaAddArgs {
+    /// HA resource SID (e.g. 'vm:100', 'ct:101')
+    pub sid: String,
+
+    /// Requested resource state (`started`, `stopped`, `enabled`, `disabled`, `ignored`)
+    #[arg(long)]
+    pub state: Option<String>,
+
+    /// HA group name
+    #[arg(long)]
+    pub group: Option<String>,
+
+    /// Maximum restart attempts
+    #[arg(long)]
+    pub max_restart: Option<u64>,
+
+    /// Maximum relocate attempts
+    #[arg(long)]
+    pub max_relocate: Option<u64>,
+
+    /// Resource comment
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    /// Extra Proxmox HA parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl cluster ha update`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterHaUpdateArgs {
+    /// HA resource SID (e.g. 'vm:100', 'ct:101')
+    pub sid: String,
+
+    /// Requested resource state (`started`, `stopped`, `enabled`, `disabled`, `ignored`)
+    #[arg(long)]
+    pub state: Option<String>,
+
+    /// HA group name
+    #[arg(long)]
+    pub group: Option<String>,
+
+    /// Maximum restart attempts
+    #[arg(long)]
+    pub max_restart: Option<u64>,
+
+    /// Maximum relocate attempts
+    #[arg(long)]
+    pub max_relocate: Option<u64>,
+
+    /// Resource comment
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    /// Comma-separated option names to remove
+    #[arg(long)]
+    pub delete: Option<String>,
+
+    /// Extra Proxmox HA parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl cluster pool`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterPoolArgs {
+    #[command(subcommand)]
+    pub command: Option<ClusterPoolCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum ClusterPoolCommands {
+    /// List resource pools
+    #[command(alias = "list")]
+    Ls,
+    /// Show details and members of a resource pool
+    Show {
+        /// Pool ID
+        poolid: String,
+    },
+    /// Create a resource pool
+    Create {
+        /// Pool ID
+        poolid: String,
+        /// Pool description/comment
+        #[arg(long)]
+        comment: Option<String>,
+    },
+    /// Update a resource pool's comment or members
+    Update(ClusterPoolUpdateArgs),
+    /// Delete a resource pool
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Pool ID
+        poolid: String,
+    },
+}
+
+/// Arguments for `pvectl cluster pool update`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterPoolUpdateArgs {
+    /// Pool ID
+    pub poolid: String,
+
+    /// Pool description/comment
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    /// Comma-separated VMIDs to add (or remove with --delete)
+    #[arg(long)]
+    pub vms: Option<String>,
+
+    /// Comma-separated storage IDs to add (or remove with --delete)
+    #[arg(long)]
+    pub storage: Option<String>,
+
+    /// Remove specified --vms / --storage members instead of adding them
+    #[arg(long)]
+    pub delete: bool,
+
+    /// Allow moving guests from another pool
+    #[arg(long)]
+    pub allow_move: bool,
+}
+
+/// Arguments for `pvectl cluster replication`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterReplicationArgs {
+    #[command(subcommand)]
+    pub command: Option<ClusterReplicationCommands>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum ClusterReplicationCommands {
+    /// List cluster replication jobs
+    #[command(alias = "list")]
+    Ls,
+    /// Create a cluster replication job
+    Create(ClusterReplicationCreateArgs),
+    /// Update a cluster replication job
+    Update(ClusterReplicationUpdateArgs),
+    /// Delete a cluster replication job
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Replication job ID (e.g. '100-0')
+        id: String,
+        /// Force removal without waiting for target cleanup
+        #[arg(long)]
+        force: bool,
+        /// Keep replicated data on target node
+        #[arg(long)]
+        keep: bool,
+    },
+}
+
+/// Arguments for `pvectl cluster replication create`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterReplicationCreateArgs {
+    /// Replication job ID (e.g. '100-0')
+    pub id: String,
+
+    /// Target cluster node
+    #[arg(long)]
+    pub target: String,
+
+    /// Replication plugin type
+    #[arg(long = "type", default_value = "local")]
+    pub job_type: String,
+
+    /// Schedule in systemd calendar format (default in Proxmox is '*/15')
+    #[arg(long)]
+    pub schedule: Option<String>,
+
+    /// Rate limit in MB/s
+    #[arg(long)]
+    pub rate: Option<f64>,
+
+    /// Create job in disabled state
+    #[arg(long)]
+    pub disable: bool,
+
+    /// Job comment
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    /// Extra Proxmox replication parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl cluster replication update`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterReplicationUpdateArgs {
+    /// Replication job ID (e.g. '100-0')
+    pub id: String,
+
+    /// Schedule in systemd calendar format
+    #[arg(long)]
+    pub schedule: Option<String>,
+
+    /// Rate limit in MB/s
+    #[arg(long)]
+    pub rate: Option<f64>,
+
+    /// Disable (`true`) or enable (`false`) job
+    #[arg(long)]
+    pub disable: Option<bool>,
+
+    /// Job comment
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    /// Comma-separated option names to remove
+    #[arg(long)]
+    pub delete: Option<String>,
+
+    /// Extra Proxmox replication parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl ct mount`.
+#[derive(Args, Debug, Clone)]
+pub struct CtMountArgs {
+    #[command(subcommand)]
+    pub command: CtMountCommands,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum CtMountCommands {
+    /// Add or update an LXC container mountpoint (`mp0`, volume or bind mount)
+    Add(CtMountAddArgs),
+    /// Remove an LXC container mountpoint (`mp0`, ...)
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Container hostname, VMID, or alias
+        target: String,
+        /// Mountpoint key or index (e.g. 'mp0' or '0')
+        id: String,
+    },
+}
+
+/// Arguments for `pvectl ct mount add`.
+#[derive(Args, Debug, Clone)]
+pub struct CtMountAddArgs {
+    /// Container hostname, VMID, or alias
+    pub target: String,
+
+    /// Mountpoint key or index (e.g. 'mp0' or '0')
+    pub id: String,
+
+    /// Storage volume (e.g. 'local-lvm:10') or host bind-mount path (e.g. '/mnt/data')
+    #[arg(long)]
+    pub volume: String,
+
+    /// Container mount path (e.g. '/mnt/data')
+    #[arg(long = "mp", visible_alias = "path")]
+    pub mp: String,
+
+    /// Mount read-only
+    #[arg(long)]
+    pub ro: bool,
+
+    /// Include mountpoint in backups (`true` or `false`)
+    #[arg(long)]
+    pub backup: Option<bool>,
+
+    /// Additional comma-separated mount options (e.g. 'acl=1,replicate=0')
+    #[arg(long)]
+    pub extra: Option<String>,
+}
+
+/// Arguments for `pvectl ct|vm net`.
+#[derive(Args, Debug, Clone)]
+pub struct GuestNetArgs {
+    #[command(subcommand)]
+    pub command: GuestNetCommands,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum GuestNetCommands {
+    /// Add or update a guest network interface (`net0`, `net1`, ...)
+    Add(GuestNetAddArgs),
+    /// Remove a guest network interface (`net0`, `net1`, ...)
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Guest hostname, VMID, or alias
+        target: String,
+        /// Interface key or index (e.g. 'net1' or '1')
+        device: String,
+    },
+}
+
+/// Arguments for `pvectl ct|vm net add`.
+#[derive(Args, Debug, Clone)]
+pub struct GuestNetAddArgs {
+    /// Guest hostname, VMID, or alias
+    pub target: String,
+
+    /// Interface key or index (e.g. 'net1' or '1')
+    pub device: String,
+
+    /// Host bridge name (e.g. 'vmbr0')
+    #[arg(long)]
+    pub bridge: String,
+
+    /// NIC model for QEMU (default 'virtio') or LXC type
+    #[arg(long)]
+    pub model: Option<String>,
+
+    /// LXC interface name (default `eth<idx>`)
+    #[arg(long)]
+    pub name: Option<String>,
+
+    /// MAC address
+    #[arg(long)]
+    pub mac: Option<String>,
+
+    /// LXC IPv4 CIDR or 'dhcp'
+    #[arg(long)]
+    pub ip: Option<String>,
+
+    /// LXC IPv4 gateway
+    #[arg(long)]
+    pub gw: Option<String>,
+
+    /// VLAN tag
+    #[arg(long)]
+    pub tag: Option<u16>,
+
+    /// Enable Proxmox firewall on interface
+    #[arg(long)]
+    pub firewall: bool,
+
+    /// Additional comma-separated interface options
+    #[arg(long)]
+    pub extra: Option<String>,
+}
+
+/// Arguments for `pvectl vm disk`.
+#[derive(Args, Debug, Clone)]
+pub struct VmDiskArgs {
+    #[command(subcommand)]
+    pub command: VmDiskCommands,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum VmDiskCommands {
+    /// Add a virtual disk to a QEMU VM (`scsi1`, `virtio0`, ...)
+    Add(VmDiskAddArgs),
+    /// Remove (detach) a virtual disk from a QEMU VM
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// VM hostname, VMID, or alias
+        target: String,
+        /// Disk device key (e.g. 'scsi1', 'virtio0')
+        device: String,
+    },
+}
+
+/// Arguments for `pvectl vm disk add`.
+#[derive(Args, Debug, Clone)]
+pub struct VmDiskAddArgs {
+    /// VM hostname, VMID, or alias
+    pub target: String,
+
+    /// Disk device key (e.g. 'scsi1', 'virtio0')
+    pub device: String,
+
+    /// Target storage pool ID (e.g. 'local-lvm')
+    #[arg(long)]
+    pub storage: String,
+
+    /// Disk size in GiB
+    #[arg(long)]
+    pub size: u64,
+
+    /// Disk image format (e.g. 'raw', 'qcow2')
+    #[arg(long)]
+    pub format: Option<String>,
+
+    /// Additional comma-separated disk options (e.g. 'discard=on,ssd=1')
+    #[arg(long)]
+    pub extra: Option<String>,
+}
+
+/// Arguments for `pvectl vm cloudinit`.
+#[derive(Args, Debug, Clone)]
+pub struct VmCloudinitArgs {
+    #[command(subcommand)]
+    pub command: VmCloudinitCommands,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum VmCloudinitCommands {
+    /// Configure Cloud-Init parameters on a QEMU VM
+    Set(VmCloudinitSetArgs),
+}
+
+/// Arguments for `pvectl vm cloudinit set`.
+#[derive(Args, Debug, Clone)]
+pub struct VmCloudinitSetArgs {
+    /// VM hostname, VMID, or alias
+    pub target: String,
+
+    /// Cloud-Init default user
+    #[arg(long)]
+    pub ciuser: Option<String>,
+
+    /// Cloud-Init user password
+    #[arg(long)]
+    pub cipassword: Option<String>,
+
+    /// SSH public key(s) string or path to public key file (URL-encoded automatically)
+    #[arg(long)]
+    pub sshkeys: Option<String>,
+
+    /// Shortcut for `ipconfig0` (e.g. 'ip=dhcp' or 'ip=192.0.2.50/24,gw=192.0.2.1')
+    #[arg(long)]
+    pub ipconfig0: Option<String>,
+
+    /// Additional `ipconfig<N>` entry (`IDX=CFG`, e.g. `1=ip=dhcp`, repeatable)
+    #[arg(long = "ipconfig", value_name = "IDX=CFG")]
+    pub ipconfig: Vec<String>,
+
+    /// DNS nameserver(s)
+    #[arg(long)]
+    pub nameserver: Option<String>,
+
+    /// DNS search domain(s)
+    #[arg(long)]
+    pub searchdomain: Option<String>,
+
+    /// Custom Cloud-Init snippets (`user=...,network=...`)
+    #[arg(long)]
+    pub cicustom: Option<String>,
+
+    /// Extra Cloud-Init config pairs (`key=value`)
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl vm pci`.
+#[derive(Args, Debug, Clone)]
+pub struct VmPciArgs {
+    #[command(subcommand)]
+    pub command: VmPciCommands,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum VmPciCommands {
+    /// Attach a PCI passthrough device (`hostpci0`, ...)
+    Add(VmPciAddArgs),
+    /// Remove a PCI passthrough device (`hostpci0`, ...)
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// VM hostname, VMID, or alias
+        target: String,
+        /// PCI device key or index (e.g. 'hostpci0' or '0')
+        device: String,
+    },
+}
+
+/// Arguments for `pvectl vm pci add`.
+#[derive(Args, Debug, Clone)]
+pub struct VmPciAddArgs {
+    /// VM hostname, VMID, or alias
+    pub target: String,
+
+    /// PCI device key or index (e.g. 'hostpci0' or '0')
+    pub device: String,
+
+    /// Host PCI BDF address (e.g. '0000:01:00.0')
+    #[arg(long, conflicts_with = "mapping")]
+    pub host: Option<String>,
+
+    /// Cluster PCI resource mapping ID
+    #[arg(long, conflicts_with = "host")]
+    pub mapping: Option<String>,
+
+    /// Expose device as PCIe
+    #[arg(long)]
+    pub pcie: bool,
+
+    /// Set ROM BAR (`true` or `false`)
+    #[arg(long)]
+    pub rombar: Option<bool>,
+
+    /// Set Primary GPU (`x-vga=1`)
+    #[arg(long = "x-vga", visible_alias = "xvga")]
+    pub xvga: bool,
+
+    /// Mediated device type
+    #[arg(long)]
+    pub mdev: Option<String>,
+
+    /// Additional comma-separated PCI options
+    #[arg(long)]
+    pub extra: Option<String>,
+}
+
+/// Arguments for `pvectl vm usb`.
+#[derive(Args, Debug, Clone)]
+pub struct VmUsbArgs {
+    #[command(subcommand)]
+    pub command: VmUsbCommands,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum VmUsbCommands {
+    /// Attach a USB passthrough device (`usb0`, ...)
+    Add(VmUsbAddArgs),
+    /// Remove a USB passthrough device (`usb0`, ...)
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// VM hostname, VMID, or alias
+        target: String,
+        /// USB device key or index (e.g. 'usb0' or '0')
+        device: String,
+    },
+}
+
+/// Arguments for `pvectl vm usb add`.
+#[derive(Args, Debug, Clone)]
+pub struct VmUsbAddArgs {
+    /// VM hostname, VMID, or alias
+    pub target: String,
+
+    /// USB device key or index (e.g. 'usb0' or '0')
+    pub device: String,
+
+    /// Host USB ID or port (e.g. '1d6b:0002' or '1-2')
+    #[arg(long, conflicts_with_all = ["mapping", "spice"])]
+    pub host: Option<String>,
+
+    /// Cluster USB resource mapping ID
+    #[arg(long, conflicts_with_all = ["host", "spice"])]
+    pub mapping: Option<String>,
+
+    /// Pass through via SPICE USB redirection
+    #[arg(long, conflicts_with_all = ["host", "mapping"])]
+    pub spice: bool,
+
+    /// Enable USB 3.0 controller support (`usb3=1`)
+    #[arg(long)]
+    pub usb3: bool,
+
+    /// Additional comma-separated USB options
+    #[arg(long)]
+    pub extra: Option<String>,
 }
 
 /// Arguments for cloning an LXC container or QEMU VM.
@@ -3841,6 +5046,317 @@ mod tests {
         assert!(matches!(
             pull_agent.command,
             Commands::Pull(PullArgs { agent: true, .. })
+        ));
+    }
+
+    #[test]
+    fn test_cli_tier2_debug_assert_and_parses() {
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
+
+        // #58 hardware, mappings & guest helpers
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "node", "pci", "pve04"])
+                .unwrap()
+                .command,
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Pci(NodePciArgs { node: Some(_) })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "cluster",
+                "mapping",
+                "pci",
+                "set",
+                "gpu0",
+                "--map",
+                "node=pve04,path=0000:01:00.0"
+            ])
+            .unwrap()
+            .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Mapping(ClusterMappingArgs {
+                    kind: ClusterMappingKind::Pci(ClusterMappingKindArgs {
+                        command: Some(ClusterMappingCommands::Set(_))
+                    })
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "ct",
+                "mount",
+                "add",
+                "101",
+                "mp0",
+                "--volume",
+                "local-lvm:10",
+                "--mp",
+                "/mnt/data",
+                "--ro"
+            ])
+            .unwrap()
+            .command,
+            Commands::Ct(CtArgs {
+                command: CtCommands::Mount(CtMountArgs {
+                    command: CtMountCommands::Add(_)
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "vm",
+                "disk",
+                "add",
+                "201",
+                "scsi1",
+                "--storage",
+                "local-lvm",
+                "--size",
+                "32"
+            ])
+            .unwrap()
+            .command,
+            Commands::Vm(VmArgs {
+                command: VmCommands::Disk(VmDiskArgs {
+                    command: VmDiskCommands::Add(_)
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "vm",
+                "cloudinit",
+                "set",
+                "201",
+                "--ciuser",
+                "ubuntu",
+                "--ipconfig0",
+                "ip=dhcp"
+            ])
+            .unwrap()
+            .command,
+            Commands::Vm(VmArgs {
+                command: VmCommands::Cloudinit(VmCloudinitArgs {
+                    command: VmCloudinitCommands::Set(_)
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "vm",
+                "pci",
+                "add",
+                "201",
+                "hostpci0",
+                "--host",
+                "0000:01:00.0",
+                "--pcie"
+            ])
+            .unwrap()
+            .command,
+            Commands::Vm(VmArgs {
+                command: VmCommands::Pci(VmPciArgs {
+                    command: VmPciCommands::Add(_)
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "vm", "usb", "add", "201", "usb0", "--spice"])
+                .unwrap()
+                .command,
+            Commands::Vm(VmArgs {
+                command: VmCommands::Usb(VmUsbArgs {
+                    command: VmUsbCommands::Add(_)
+                })
+            })
+        ));
+
+        // #59 node system
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "node", "services"])
+                .unwrap()
+                .command,
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Services(NodeServicesArgs { command: None })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl", "node", "services", "restart", "pveproxy", "pve04", "--wait"
+            ])
+            .unwrap()
+            .command,
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Services(NodeServicesArgs {
+                    command: Some(NodeServicesCommands::Restart(_))
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "node", "apt", "update", "pve04", "--notify"])
+                .unwrap()
+                .command,
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Apt(NodeAptArgs {
+                    command: Some(NodeAptCommands::Update { notify: true, .. })
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "node",
+                "repo",
+                "disable",
+                "/etc/apt/sources.list.d/pve-enterprise.list",
+                "0"
+            ])
+            .unwrap()
+            .command,
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Repo(NodeRepoArgs {
+                    command: Some(NodeRepoCommands::Disable { index: 0, .. })
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "node", "cert", "renew", "--force", "--order"])
+                .unwrap()
+                .command,
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Cert(NodeCertArgs {
+                    command: Some(NodeCertCommands::Renew {
+                        force: true,
+                        order: true,
+                        ..
+                    })
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "node", "subscription", "set", "pve1c-key"])
+                .unwrap()
+                .command,
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Subscription(NodeSubscriptionArgs {
+                    command: Some(NodeSubscriptionCommands::Set { .. })
+                })
+            })
+        ));
+
+        // #60 node net
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "node",
+                "net",
+                "bridge",
+                "vmbr1",
+                "--ports",
+                "eno1",
+                "--cidr",
+                "10.0.0.1/24",
+                "--vlan-aware"
+            ])
+            .unwrap()
+            .command,
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Net(NodeNetArgs {
+                    command: Some(NodeNetCommands::Bridge(_))
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "node", "net", "apply", "--wait"])
+                .unwrap()
+                .command,
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Net(NodeNetArgs {
+                    command: Some(NodeNetCommands::Apply { wait: true, .. })
+                })
+            })
+        ));
+    }
+
+    #[test]
+    fn test_cli_tier2_cluster_parses() {
+        // #61 cluster day-2
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "log", "--limit", "25"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Log(ClusterLogArgs { limit: 25 })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "cluster",
+                "backup-schedule",
+                "create",
+                "--schedule",
+                "daily",
+                "--storage",
+                "pbs",
+                "--all",
+                "--target-node",
+                "pve04"
+            ])
+            .unwrap()
+            .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+                    command: Some(ClusterBackupScheduleCommands::Create(_))
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "ha", "add", "vm:201", "--state", "started"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    command: Some(ClusterHaCommands::Add(_))
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "pool", "show", "prod"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Pool(ClusterPoolArgs {
+                    command: Some(ClusterPoolCommands::Show { .. })
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "cluster",
+                "replication",
+                "create",
+                "101-0",
+                "--target",
+                "pve02",
+                "--rate",
+                "50"
+            ])
+            .unwrap()
+            .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Replication(ClusterReplicationArgs {
+                    command: Some(ClusterReplicationCommands::Create(_))
+                })
+            })
         ));
     }
 }

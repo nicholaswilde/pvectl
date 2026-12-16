@@ -1,15 +1,21 @@
+use std::future::Future;
 use std::io::Write;
 use std::sync::Arc;
 
+use chrono::DateTime;
 use futures::future::join_all;
 use serde::Serialize;
+use serde_json::{Map, Value};
 use tokio::sync::Semaphore;
 
 use crate::cli::{
-    NodeArgs, NodeCommands, NodeExecArgs, NodePullArgs, NodePushArgs, NodeStatsArgs, NodeUsbArgs,
-    RrdTimeframe,
+    NodeAptArgs, NodeAptCommands, NodeArgs, NodeCertArgs, NodeCertCommands, NodeCertUploadArgs,
+    NodeCommands, NodeExecArgs, NodeNetArgs, NodeNetBondArgs, NodeNetBridgeArgs, NodeNetCommands,
+    NodeNetUpdateArgs, NodePciArgs, NodePullArgs, NodePushArgs, NodeRepoArgs, NodeRepoCommands,
+    NodeServiceActionArgs, NodeServicesArgs, NodeServicesCommands, NodeStatsArgs,
+    NodeSubscriptionArgs, NodeSubscriptionCommands, NodeUsbArgs, RrdTimeframe,
 };
-use crate::commands::ct::format_rrd_cells;
+use crate::commands::ct::{format_rrd_cells, parse_config_pairs};
 use crate::commands::exec::{
     build_guest_command, build_stage_script_command, build_staged_script_exec_command,
     parse_env_vars, resolve_exec_timeout, GuestCommand,
@@ -21,8 +27,13 @@ use crate::commands::transfer::{
 };
 use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
-use crate::output::{style_prefix, write_output};
-use crate::pve::models::{summarize_rrd, RrdDataPoint, RrdSummary, UsbDevice};
+use crate::output::{style_prefix, style_status, write_output};
+use crate::pve::client::ProxmoxClient;
+use crate::pve::models::{
+    summarize_rrd, AptRepositoriesResponse, AptUpdate, AptVersion, NodeCertificate,
+    NodeNetworkInterface, NodeService, NodeSubscription, PciDevice, RrdDataPoint, RrdSummary,
+    UsbDevice,
+};
 use crate::pve::MultiNodeCoordinator;
 use crate::ssh::{
     run_ssh, run_ssh_raw, run_ssh_stream, run_ssh_stream_with_input, run_ssh_with_input, SshOptions,
@@ -72,6 +83,13 @@ pub async fn run(
         NodeCommands::Push(push_args) => run_push(push_args, cfg, out).await,
         NodeCommands::Pull(pull_args) => run_pull(pull_args, cfg, out).await,
         NodeCommands::Usb(usb_args) => run_usb(usb_args, cfg, out).await,
+        NodeCommands::Pci(pci_args) => run_pci(pci_args, cfg, out).await,
+        NodeCommands::Services(svc_args) => run_services(svc_args, cfg, out).await,
+        NodeCommands::Apt(apt_args) => run_apt(apt_args, cfg, out).await,
+        NodeCommands::Repo(repo_args) => run_repo(repo_args, cfg, out).await,
+        NodeCommands::Cert(cert_args) => run_cert(cert_args, cfg, out).await,
+        NodeCommands::Subscription(sub_args) => run_subscription(sub_args, cfg, out).await,
+        NodeCommands::Net(net_args) => run_net(net_args, cfg, out).await,
         NodeCommands::Stats(stats_args) => run_stats(stats_args, cfg, out).await,
     }
 }
@@ -508,44 +526,12 @@ async fn run_pull(args: NodePullArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
 }
 
 async fn run_usb(args: NodeUsbArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let node_filter = args.node.as_deref().or(cfg.default_node.as_deref());
-    let nodes = select_nodes(cfg, node_filter)?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
-
-    let futures = nodes.into_iter().map(|node_cfg| {
-        let sem = Arc::clone(&sem);
-        let node_cfg = node_cfg.clone();
-        let coord = &coord;
-        async move {
-            let _permit = sem.acquire().await.ok();
-            let client = coord.client_for_node(&node_cfg)?;
-            client.get_usb_devices(&node_cfg.name).await
-        }
-    });
-
-    let results = join_all(futures).await;
-    let mut devices = Vec::new();
-    let mut errors = Vec::new();
-    let mut succeeded: usize = 0;
-
-    for res in results {
-        match res {
-            Ok(entries) => {
-                succeeded += 1;
-                devices.extend(entries);
-            }
-            Err(e) => errors.push(e),
-        }
-    }
-
-    if succeeded == 0 && !errors.is_empty() {
-        return Err(errors.remove(0));
-    }
-    for err in errors {
-        eprintln!("warning: {err}");
-    }
-
+    let per_node: Vec<Vec<UsbDevice>> =
+        fanout_node_api(cfg, args.node.as_deref(), |client, node| async move {
+            client.get_usb_devices(&node).await
+        })
+        .await?;
+    let mut devices: Vec<UsbDevice> = per_node.into_iter().flatten().collect();
     sort_usb_devices(&mut devices);
     render_usb_devices(&devices, cfg.output, out)
 }
@@ -652,7 +638,7 @@ fn sort_usb_devices(devices: &mut [UsbDevice]) {
     });
 }
 
-fn opt_text(val: Option<&str>) -> String {
+pub(crate) fn opt_text(val: Option<&str>) -> String {
     val.map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("-")
@@ -678,6 +664,1034 @@ fn render_usb_devices(
 ) -> Result<()> {
     let rows: Vec<Vec<String>> = devices.iter().map(usb_device_row).collect();
     write_output(out, format, USB_HEADERS, rows, &devices)
+}
+
+pub(crate) fn insert_extra_json_pairs(
+    extra: &[String],
+    map: &mut Map<String, Value>,
+) -> Result<()> {
+    if extra.is_empty() {
+        return Ok(());
+    }
+    for (k, v) in parse_config_pairs(extra)? {
+        map.insert(k, Value::String(v));
+    }
+    Ok(())
+}
+
+fn resolve_single_node<'a>(
+    cfg: &'a ResolvedConfig,
+    node_arg: Option<&str>,
+) -> Result<(&'a NodeConfig, ProxmoxClient)> {
+    let filter = node_arg.or(cfg.default_node.as_deref());
+    let nodes = select_nodes(cfg, filter)?;
+    let node_cfg = if nodes.len() == 1 {
+        nodes[0]
+    } else {
+        return Err(PvectlError::InvalidInput(
+            "multiple nodes configured; specify a node name or pass -n/--node".to_string(),
+        ));
+    };
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(node_cfg)?;
+    Ok((node_cfg, client))
+}
+
+async fn fanout_node_api<T, F, Fut>(
+    cfg: &ResolvedConfig,
+    node_arg: Option<&str>,
+    f: F,
+) -> Result<Vec<T>>
+where
+    F: Fn(ProxmoxClient, String) -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    let node_filter = node_arg.or(cfg.default_node.as_deref());
+    let nodes = select_nodes(cfg, node_filter)?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
+
+    let futures = nodes.into_iter().map(|node_cfg| {
+        let sem = Arc::clone(&sem);
+        let node_cfg = node_cfg.clone();
+        let coord = &coord;
+        let f = &f;
+        async move {
+            let _permit = sem.acquire().await.ok();
+            let client = coord.client_for_node(&node_cfg)?;
+            f(client, node_cfg.name).await
+        }
+    });
+
+    let mut out_items = Vec::new();
+    let mut errors = Vec::new();
+    let mut succeeded = 0usize;
+    for res in join_all(futures).await {
+        match res {
+            Ok(item) => {
+                succeeded += 1;
+                out_items.push(item);
+            }
+            Err(e) => errors.push(e),
+        }
+    }
+    if succeeded == 0 && !errors.is_empty() {
+        return Err(errors.remove(0));
+    }
+    for err in errors {
+        eprintln!("warning: {err}");
+    }
+    Ok(out_items)
+}
+
+async fn wait_optional_upid(
+    client: &ProxmoxClient,
+    node: &str,
+    upid: &Value,
+    wait: bool,
+    timeout_secs: u64,
+) -> Result<Option<String>> {
+    if !wait {
+        return Ok(None);
+    }
+    if upid.as_str().is_some_and(|s| s.starts_with("UPID:")) {
+        let st = client.wait_for_upid_value(node, upid, timeout_secs).await?;
+        Ok(Some(st.exitstatus.unwrap_or_else(|| "OK".to_string())))
+    } else {
+        Ok(None)
+    }
+}
+
+fn bool_flag_str(val: Option<u8>) -> String {
+    match val {
+        Some(1) => "yes".to_string(),
+        Some(0) => "no".to_string(),
+        _ => "-".to_string(),
+    }
+}
+
+fn format_unix_date(ts: Option<i64>) -> String {
+    ts.and_then(|t| DateTime::from_timestamp(t, 0))
+        .map(|dt| dt.format("%Y-%m-%d").to_string())
+        .unwrap_or_else(|| "-".to_string())
+}
+
+async fn run_pci(args: NodePciArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let per_node: Vec<Vec<PciDevice>> =
+        fanout_node_api(cfg, args.node.as_deref(), |client, node| async move {
+            client.get_pci_devices(&node).await
+        })
+        .await?;
+    let mut devices: Vec<PciDevice> = per_node.into_iter().flatten().collect();
+    devices.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.id.cmp(&b.id)));
+
+    let rows: Vec<Vec<String>> = devices
+        .iter()
+        .map(|d| {
+            vec![
+                d.node.clone(),
+                d.id.clone(),
+                opt_text(d.class.as_deref()),
+                d.display_vendor(),
+                d.display_device(),
+                d.iommugroup
+                    .map(|g| g.to_string())
+                    .unwrap_or_else(|| "-".to_string()),
+                bool_flag_str(d.mdev),
+            ]
+        })
+        .collect();
+
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "ID", "CLASS", "VENDOR", "DEVICE", "IOMMU", "MDEV"],
+        rows,
+        &devices,
+    )
+}
+
+async fn run_services(
+    args: NodeServicesArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    match args
+        .command
+        .unwrap_or(NodeServicesCommands::Ls { node: None })
+    {
+        NodeServicesCommands::Ls { node } => {
+            let per_node: Vec<Vec<NodeService>> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| async move {
+                    client.get_node_services(&n).await
+                })
+                .await?;
+            let mut services: Vec<NodeService> = per_node.into_iter().flatten().collect();
+            services.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.service.cmp(&b.service)));
+
+            let rows: Vec<Vec<String>> = services
+                .iter()
+                .map(|s| {
+                    let st = if cfg.output == OutputFormat::Table {
+                        style_status(&s.state)
+                    } else {
+                        s.state.clone()
+                    };
+                    vec![
+                        s.node.clone(),
+                        s.service.clone(),
+                        opt_text(s.name.as_deref()),
+                        st,
+                        opt_text(s.active_state.as_deref()),
+                        opt_text(s.unit_state.as_deref()),
+                        opt_text(s.desc.as_deref()),
+                    ]
+                })
+                .collect();
+
+            write_output(
+                out,
+                cfg.output,
+                &[
+                    "NODE",
+                    "SERVICE",
+                    "NAME",
+                    "STATE",
+                    "ACTIVE",
+                    "UNIT",
+                    "DESCRIPTION",
+                ],
+                rows,
+                &services,
+            )
+        }
+        NodeServicesCommands::Start(a) => run_service_action(a, "start", cfg, out).await,
+        NodeServicesCommands::Stop(a) => run_service_action(a, "stop", cfg, out).await,
+        NodeServicesCommands::Restart(a) => run_service_action(a, "restart", cfg, out).await,
+        NodeServicesCommands::Reload(a) => run_service_action(a, "reload", cfg, out).await,
+    }
+}
+
+async fn run_service_action(
+    args: NodeServiceActionArgs,
+    action: &str,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let service = args.service.trim();
+    if service.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "service name must not be empty".to_string(),
+        ));
+    }
+    let (node_cfg, client) = resolve_single_node(cfg, args.node.as_deref())?;
+    let upid = client
+        .manage_node_service(&node_cfg.name, service, action)
+        .await?;
+    let task_status =
+        wait_optional_upid(&client, &node_cfg.name, &upid, args.wait, cfg.timeout_secs).await?;
+
+    #[derive(Serialize)]
+    struct ServiceActionResult {
+        node: String,
+        service: String,
+        action: String,
+        upid: Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_status: Option<String>,
+    }
+    let res = ServiceActionResult {
+        node: node_cfg.name.clone(),
+        service: service.to_string(),
+        action: action.to_string(),
+        upid,
+        task_status,
+    };
+    let status_col = res
+        .task_status
+        .clone()
+        .unwrap_or_else(|| res.upid.as_str().unwrap_or("-").to_string());
+    let rows = vec![vec![
+        res.node.clone(),
+        res.service.clone(),
+        res.action.clone(),
+        status_col,
+    ]];
+    let header = if res.task_status.is_some() {
+        "STATUS"
+    } else {
+        "UPID"
+    };
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "SERVICE", "ACTION", header],
+        rows,
+        &res,
+    )
+}
+
+async fn run_apt(args: NodeAptArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args
+        .command
+        .unwrap_or(NodeAptCommands::Updates { node: None })
+    {
+        NodeAptCommands::Updates { node } => {
+            let per_node: Vec<Vec<AptUpdate>> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| async move {
+                    client.get_apt_updates(&n).await
+                })
+                .await?;
+            let mut updates: Vec<AptUpdate> = per_node.into_iter().flatten().collect();
+            updates.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.package.cmp(&b.package)));
+            let rows: Vec<Vec<String>> = updates
+                .iter()
+                .map(|u| {
+                    vec![
+                        u.node.clone(),
+                        u.package.clone(),
+                        opt_text(u.old_version.as_deref()),
+                        opt_text(u.version.as_deref()),
+                        opt_text(u.priority.as_deref()),
+                        opt_text(u.origin.as_deref()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "PACKAGE", "CURRENT", "NEW", "PRIORITY", "ORIGIN"],
+                rows,
+                &updates,
+            )
+        }
+        NodeAptCommands::Update { node, notify, wait } => {
+            let (node_cfg, client) = resolve_single_node(cfg, node.as_deref())?;
+            let upid = client.run_apt_update(&node_cfg.name, notify).await?;
+            let task_status =
+                wait_optional_upid(&client, &node_cfg.name, &upid, wait, cfg.timeout_secs).await?;
+
+            #[derive(Serialize)]
+            struct AptRefreshResult {
+                node: String,
+                notify: bool,
+                upid: Value,
+                #[serde(skip_serializing_if = "Option::is_none")]
+                task_status: Option<String>,
+            }
+            let res = AptRefreshResult {
+                node: node_cfg.name.clone(),
+                notify,
+                upid,
+                task_status,
+            };
+            let col = res
+                .task_status
+                .clone()
+                .unwrap_or_else(|| res.upid.as_str().unwrap_or("-").to_string());
+            let header = if res.task_status.is_some() {
+                "STATUS"
+            } else {
+                "UPID"
+            };
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "ACTION", header],
+                vec![vec![res.node.clone(), "apt-update".to_string(), col]],
+                &res,
+            )
+        }
+        NodeAptCommands::Versions { node } => {
+            let per_node: Vec<Vec<AptVersion>> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| async move {
+                    client.get_apt_versions(&n).await
+                })
+                .await?;
+            let mut versions: Vec<AptVersion> = per_node.into_iter().flatten().collect();
+            versions.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.package.cmp(&b.package)));
+            let rows: Vec<Vec<String>> = versions
+                .iter()
+                .map(|v| {
+                    vec![
+                        v.node.clone(),
+                        v.package.clone(),
+                        opt_text(v.version.as_deref()),
+                        opt_text(v.running_kernel.as_deref()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "PACKAGE", "VERSION", "KERNEL"],
+                rows,
+                &versions,
+            )
+        }
+    }
+}
+
+async fn run_repo(args: NodeRepoArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args.command.unwrap_or(NodeRepoCommands::Ls { node: None }) {
+        NodeRepoCommands::Ls { node } => {
+            let mut responses: Vec<AptRepositoriesResponse> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| async move {
+                    client.get_apt_repositories(&n).await
+                })
+                .await?;
+            responses.sort_by(|a, b| a.node.cmp(&b.node));
+
+            let mut rows = Vec::new();
+            for resp in &responses {
+                for file in &resp.files {
+                    for (idx, repo) in file.repositories.iter().enumerate() {
+                        let enabled_str = if repo.enabled { "enabled" } else { "disabled" };
+                        let enabled_cell = if cfg.output == OutputFormat::Table {
+                            style_status(enabled_str)
+                        } else {
+                            enabled_str.to_string()
+                        };
+                        rows.push(vec![
+                            resp.node.clone(),
+                            file.path.clone(),
+                            idx.to_string(),
+                            enabled_cell,
+                            if repo.types.is_empty() {
+                                "-".to_string()
+                            } else {
+                                repo.types.join(" ")
+                            },
+                            if repo.uris.is_empty() {
+                                "-".to_string()
+                            } else {
+                                repo.uris.join(" ")
+                            },
+                            if repo.suites.is_empty() {
+                                "-".to_string()
+                            } else {
+                                repo.suites.join(" ")
+                            },
+                            if repo.components.is_empty() {
+                                "-".to_string()
+                            } else {
+                                repo.components.join(" ")
+                            },
+                        ]);
+                    }
+                }
+            }
+            write_output(
+                out,
+                cfg.output,
+                &[
+                    "NODE",
+                    "PATH",
+                    "IDX",
+                    "STATUS",
+                    "TYPES",
+                    "URIS",
+                    "SUITES",
+                    "COMPONENTS",
+                ],
+                rows,
+                &responses,
+            )
+        }
+        NodeRepoCommands::Add { handle, node } => {
+            let h = handle.trim();
+            if h.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "repository handle must not be empty".to_string(),
+                ));
+            }
+            let (node_cfg, client) = resolve_single_node(cfg, node.as_deref())?;
+            client.add_apt_repository(&node_cfg.name, h).await?;
+
+            #[derive(Serialize)]
+            struct RepoAddResult {
+                node: String,
+                action: String,
+                handle: String,
+            }
+            let res = RepoAddResult {
+                node: node_cfg.name.clone(),
+                action: "added".to_string(),
+                handle: h.to_string(),
+            };
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "ACTION", "HANDLE"],
+                vec![vec![
+                    res.node.clone(),
+                    res.action.clone(),
+                    res.handle.clone(),
+                ]],
+                &res,
+            )
+        }
+        NodeRepoCommands::Enable { path, index, node } => {
+            run_repo_toggle(&path, index, true, node.as_deref(), cfg, out).await
+        }
+        NodeRepoCommands::Disable { path, index, node } => {
+            run_repo_toggle(&path, index, false, node.as_deref(), cfg, out).await
+        }
+    }
+}
+
+async fn run_repo_toggle(
+    repo_path: &str,
+    index: usize,
+    enabled: bool,
+    node_arg: Option<&str>,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let trimmed = repo_path.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "repository file path must not be empty".to_string(),
+        ));
+    }
+    let (node_cfg, client) = resolve_single_node(cfg, node_arg)?;
+    client
+        .change_apt_repository_state(&node_cfg.name, trimmed, index, enabled)
+        .await?;
+
+    #[derive(Serialize)]
+    struct RepoToggleResult {
+        node: String,
+        path: String,
+        index: usize,
+        enabled: bool,
+    }
+    let res = RepoToggleResult {
+        node: node_cfg.name.clone(),
+        path: trimmed.to_string(),
+        index,
+        enabled,
+    };
+    let state_str = if enabled { "enabled" } else { "disabled" };
+    let state_cell = if cfg.output == OutputFormat::Table {
+        style_status(state_str)
+    } else {
+        state_str.to_string()
+    };
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "PATH", "IDX", "STATUS"],
+        vec![vec![
+            res.node.clone(),
+            res.path.clone(),
+            res.index.to_string(),
+            state_cell,
+        ]],
+        &res,
+    )
+}
+
+async fn run_cert(args: NodeCertArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args.command.unwrap_or(NodeCertCommands::Ls { node: None }) {
+        NodeCertCommands::Ls { node } => {
+            let per_node: Vec<Vec<NodeCertificate>> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| async move {
+                    client.get_node_certificates(&n).await
+                })
+                .await?;
+            let mut certs: Vec<NodeCertificate> = per_node.into_iter().flatten().collect();
+            certs.sort_by(|a, b| {
+                a.node
+                    .cmp(&b.node)
+                    .then_with(|| a.filename.cmp(&b.filename))
+            });
+            let rows: Vec<Vec<String>> = certs
+                .iter()
+                .map(|c| {
+                    vec![
+                        c.node.clone(),
+                        c.filename.clone(),
+                        opt_text(c.subject.as_deref()),
+                        opt_text(c.issuer.as_deref()),
+                        format_unix_date(c.notafter),
+                        if c.san.is_empty() {
+                            "-".to_string()
+                        } else {
+                            c.san.join(", ")
+                        },
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "FILE", "SUBJECT", "ISSUER", "EXPIRES", "SAN"],
+                rows,
+                &certs,
+            )
+        }
+        NodeCertCommands::Renew {
+            node,
+            force,
+            order,
+            wait,
+        } => {
+            let (node_cfg, client) = resolve_single_node(cfg, node.as_deref())?;
+            let upid = client
+                .renew_acme_certificate(&node_cfg.name, force, order)
+                .await?;
+            let task_status =
+                wait_optional_upid(&client, &node_cfg.name, &upid, wait, cfg.timeout_secs).await?;
+
+            #[derive(Serialize)]
+            struct CertRenewResult {
+                node: String,
+                action: String,
+                force: bool,
+                upid: Value,
+                #[serde(skip_serializing_if = "Option::is_none")]
+                task_status: Option<String>,
+            }
+            let res = CertRenewResult {
+                node: node_cfg.name.clone(),
+                action: if order {
+                    "acme-order".to_string()
+                } else {
+                    "acme-renew".to_string()
+                },
+                force,
+                upid,
+                task_status,
+            };
+            let col = res
+                .task_status
+                .clone()
+                .unwrap_or_else(|| res.upid.as_str().unwrap_or("-").to_string());
+            let header = if res.task_status.is_some() {
+                "STATUS"
+            } else {
+                "UPID"
+            };
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "ACTION", header],
+                vec![vec![res.node.clone(), res.action.clone(), col]],
+                &res,
+            )
+        }
+        NodeCertCommands::Upload(u) => run_cert_upload(u, cfg, out).await,
+    }
+}
+
+async fn run_cert_upload(
+    args: NodeCertUploadArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let certs_pem = std::fs::read_to_string(&args.cert)?;
+    if certs_pem.trim().is_empty() {
+        return Err(PvectlError::InvalidInput(format!(
+            "certificate file '{}' is empty",
+            args.cert.display()
+        )));
+    }
+    let key_pem = std::fs::read_to_string(&args.key)?;
+    if key_pem.trim().is_empty() {
+        return Err(PvectlError::InvalidInput(format!(
+            "private key file '{}' is empty",
+            args.key.display()
+        )));
+    }
+    let (node_cfg, client) = resolve_single_node(cfg, args.node.as_deref())?;
+    client
+        .upload_custom_certificate(
+            &node_cfg.name,
+            &certs_pem,
+            &key_pem,
+            args.force,
+            args.restart,
+        )
+        .await?;
+
+    #[derive(Serialize)]
+    struct CertUploadResult {
+        node: String,
+        action: String,
+        cert_file: String,
+        force: bool,
+        restart: bool,
+    }
+    let res = CertUploadResult {
+        node: node_cfg.name.clone(),
+        action: "uploaded".to_string(),
+        cert_file: args.cert.display().to_string(),
+        force: args.force,
+        restart: args.restart,
+    };
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "ACTION", "CERT_FILE", "RESTART"],
+        vec![vec![
+            res.node.clone(),
+            res.action.clone(),
+            res.cert_file.clone(),
+            res.restart.to_string(),
+        ]],
+        &res,
+    )
+}
+
+async fn run_subscription(
+    args: NodeSubscriptionArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    match args
+        .command
+        .unwrap_or(NodeSubscriptionCommands::Get { node: None })
+    {
+        NodeSubscriptionCommands::Get { node } => {
+            let mut subs: Vec<NodeSubscription> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| async move {
+                    client.get_node_subscription(&n).await
+                })
+                .await?;
+            subs.sort_by(|a, b| a.node.cmp(&b.node));
+            let rows: Vec<Vec<String>> = subs
+                .iter()
+                .map(|s| {
+                    let st = if cfg.output == OutputFormat::Table {
+                        style_status(&s.status)
+                    } else {
+                        s.status.clone()
+                    };
+                    vec![
+                        s.node.clone(),
+                        st,
+                        opt_text(s.productname.as_deref()),
+                        opt_text(s.level.as_deref()),
+                        opt_text(s.key.as_deref()),
+                        opt_text(s.nextduedate.as_deref()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "STATUS", "PRODUCT", "LEVEL", "KEY", "NEXT DUE"],
+                rows,
+                &subs,
+            )
+        }
+        NodeSubscriptionCommands::Set { key, node } => {
+            let trimmed = key.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "subscription key must not be empty".to_string(),
+                ));
+            }
+            let (node_cfg, client) = resolve_single_node(cfg, node.as_deref())?;
+            client
+                .set_node_subscription(&node_cfg.name, trimmed)
+                .await?;
+
+            #[derive(Serialize)]
+            struct SubscriptionSetResult {
+                node: String,
+                action: String,
+                key: String,
+            }
+            let res = SubscriptionSetResult {
+                node: node_cfg.name.clone(),
+                action: "updated".to_string(),
+                key: "***".to_string(),
+            };
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "ACTION", "KEY"],
+                vec![vec![res.node.clone(), res.action.clone(), res.key.clone()]],
+                &res,
+            )
+        }
+    }
+}
+
+pub(crate) fn build_bridge_payload(args: &NodeNetBridgeArgs) -> Result<Value> {
+    let iface = args.iface.trim();
+    if iface.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "interface name must not be empty".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    map.insert("iface".to_string(), Value::String(iface.to_string()));
+    map.insert("type".to_string(), Value::String("bridge".to_string()));
+    if let Some(ports) = &args.ports {
+        map.insert("bridge_ports".to_string(), Value::String(ports.clone()));
+    }
+    if let Some(cidr) = &args.cidr {
+        map.insert("cidr".to_string(), Value::String(cidr.clone()));
+    }
+    if let Some(gw) = &args.gateway {
+        map.insert("gateway".to_string(), Value::String(gw.clone()));
+    }
+    if args.vlan_aware {
+        map.insert("bridge_vlan_aware".to_string(), Value::from(1));
+    }
+    if let Some(auto) = args.autostart {
+        map.insert("autostart".to_string(), Value::from(u8::from(auto)));
+    }
+    if let Some(c) = &args.comments {
+        map.insert("comments".to_string(), Value::String(c.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    Ok(Value::Object(map))
+}
+
+pub(crate) fn build_bond_payload(args: &NodeNetBondArgs) -> Result<Value> {
+    let iface = args.iface.trim();
+    if iface.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "interface name must not be empty".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    map.insert("iface".to_string(), Value::String(iface.to_string()));
+    map.insert("type".to_string(), Value::String("bond".to_string()));
+    map.insert(
+        "bond_mode".to_string(),
+        Value::String(args.mode.trim().to_string()),
+    );
+    if let Some(slaves) = &args.slaves {
+        map.insert("slaves".to_string(), Value::String(slaves.clone()));
+    }
+    if let Some(policy) = &args.xmit_hash_policy {
+        map.insert(
+            "bond_xmit_hash_policy".to_string(),
+            Value::String(policy.clone()),
+        );
+    }
+    if let Some(cidr) = &args.cidr {
+        map.insert("cidr".to_string(), Value::String(cidr.clone()));
+    }
+    if let Some(gw) = &args.gateway {
+        map.insert("gateway".to_string(), Value::String(gw.clone()));
+    }
+    if let Some(auto) = args.autostart {
+        map.insert("autostart".to_string(), Value::from(u8::from(auto)));
+    }
+    if let Some(c) = &args.comments {
+        map.insert("comments".to_string(), Value::String(c.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    Ok(Value::Object(map))
+}
+
+pub(crate) fn build_net_update_payload(args: &NodeNetUpdateArgs) -> Result<Value> {
+    let mut map = Map::new();
+    map.insert(
+        "type".to_string(),
+        Value::String(args.iface_type.trim().to_string()),
+    );
+    if let Some(cidr) = &args.cidr {
+        map.insert("cidr".to_string(), Value::String(cidr.clone()));
+    }
+    if let Some(gw) = &args.gateway {
+        map.insert("gateway".to_string(), Value::String(gw.clone()));
+    }
+    if let Some(ports) = &args.ports {
+        map.insert("bridge_ports".to_string(), Value::String(ports.clone()));
+    }
+    if let Some(slaves) = &args.slaves {
+        map.insert("slaves".to_string(), Value::String(slaves.clone()));
+    }
+    if let Some(auto) = args.autostart {
+        map.insert("autostart".to_string(), Value::from(u8::from(auto)));
+    }
+    if let Some(c) = &args.comments {
+        map.insert("comments".to_string(), Value::String(c.clone()));
+    }
+    if let Some(del) = &args.delete {
+        map.insert("delete".to_string(), Value::String(del.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    Ok(Value::Object(map))
+}
+
+async fn run_net(args: NodeNetArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args.command.unwrap_or(NodeNetCommands::Ls {
+        node: None,
+        iface_type: None,
+    }) {
+        NodeNetCommands::Ls { node, iface_type } => {
+            let per_node: Vec<Vec<NodeNetworkInterface>> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| {
+                    let t = iface_type.clone();
+                    async move { client.get_node_network(&n, t.as_deref()).await }
+                })
+                .await?;
+            let mut ifaces: Vec<NodeNetworkInterface> = per_node.into_iter().flatten().collect();
+            ifaces.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.iface.cmp(&b.iface)));
+
+            let rows: Vec<Vec<String>> = ifaces
+                .iter()
+                .map(|i| {
+                    let cidr_or_addr = i
+                        .cidr
+                        .as_deref()
+                        .or(i.address.as_deref())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("-")
+                        .to_string();
+                    let members = i
+                        .bridge_ports
+                        .as_deref()
+                        .or(i.slaves.as_deref())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or("-")
+                        .to_string();
+                    vec![
+                        i.node.clone(),
+                        i.iface.clone(),
+                        i.iface_type.clone(),
+                        bool_flag_str(i.active),
+                        bool_flag_str(i.autostart),
+                        cidr_or_addr,
+                        opt_text(i.gateway.as_deref()),
+                        members,
+                    ]
+                })
+                .collect();
+
+            write_output(
+                out,
+                cfg.output,
+                &[
+                    "NODE",
+                    "IFACE",
+                    "TYPE",
+                    "ACTIVE",
+                    "AUTO",
+                    "CIDR",
+                    "GATEWAY",
+                    "PORTS/SLAVES",
+                ],
+                rows,
+                &ifaces,
+            )
+        }
+        NodeNetCommands::Bridge(b) => {
+            let payload = build_bridge_payload(&b)?;
+            let (node_cfg, client) = resolve_single_node(cfg, b.node.as_deref())?;
+            client.create_node_network(&node_cfg.name, &payload).await?;
+            render_net_mutation(
+                &node_cfg.name,
+                &b.iface,
+                "created-bridge",
+                None,
+                cfg.output,
+                out,
+            )
+        }
+        NodeNetCommands::Bond(b) => {
+            let payload = build_bond_payload(&b)?;
+            let (node_cfg, client) = resolve_single_node(cfg, b.node.as_deref())?;
+            client.create_node_network(&node_cfg.name, &payload).await?;
+            render_net_mutation(
+                &node_cfg.name,
+                &b.iface,
+                "created-bond",
+                None,
+                cfg.output,
+                out,
+            )
+        }
+        NodeNetCommands::Update(u) => {
+            let payload = build_net_update_payload(&u)?;
+            let (node_cfg, client) = resolve_single_node(cfg, u.node.as_deref())?;
+            client
+                .update_node_network(&node_cfg.name, u.iface.trim(), &payload)
+                .await?;
+            render_net_mutation(
+                &node_cfg.name,
+                u.iface.trim(),
+                "updated",
+                None,
+                cfg.output,
+                out,
+            )
+        }
+        NodeNetCommands::Rm { iface, node } => {
+            let (node_cfg, client) = resolve_single_node(cfg, node.as_deref())?;
+            client
+                .delete_node_network(&node_cfg.name, iface.trim())
+                .await?;
+            render_net_mutation(
+                &node_cfg.name,
+                iface.trim(),
+                "deleted",
+                None,
+                cfg.output,
+                out,
+            )
+        }
+        NodeNetCommands::Apply { node, wait } => {
+            let (node_cfg, client) = resolve_single_node(cfg, node.as_deref())?;
+            let upid = client.apply_node_network(&node_cfg.name).await?;
+            let task_status =
+                wait_optional_upid(&client, &node_cfg.name, &upid, wait, cfg.timeout_secs).await?;
+            let detail = task_status.or_else(|| upid.as_str().map(ToString::to_string));
+            render_net_mutation(&node_cfg.name, "-", "applied", detail, cfg.output, out)
+        }
+        NodeNetCommands::Revert { node } => {
+            let (node_cfg, client) = resolve_single_node(cfg, node.as_deref())?;
+            client.revert_node_network(&node_cfg.name).await?;
+            render_net_mutation(&node_cfg.name, "-", "reverted", None, cfg.output, out)
+        }
+    }
+}
+
+fn render_net_mutation(
+    node: &str,
+    iface: &str,
+    action: &str,
+    detail: Option<String>,
+    format: OutputFormat,
+    out: &mut dyn Write,
+) -> Result<()> {
+    #[derive(Serialize)]
+    struct NetMutationResult {
+        node: String,
+        iface: String,
+        action: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    }
+    let res = NetMutationResult {
+        node: node.to_string(),
+        iface: iface.to_string(),
+        action: action.to_string(),
+        detail: detail.clone(),
+    };
+    let rows = vec![vec![
+        res.node.clone(),
+        res.iface.clone(),
+        res.action.clone(),
+        detail.unwrap_or_else(|| "-".to_string()),
+    ]];
+    write_output(
+        out,
+        format,
+        &["NODE", "IFACE", "ACTION", "DETAIL"],
+        rows,
+        &res,
+    )
 }
 
 fn node_transfer_row(result: &NodeTransferResult) -> Vec<String> {
@@ -1004,5 +2018,45 @@ mod tests {
         let table_str = String::from_utf8(table_out).unwrap();
         assert!(table_str.contains("DIRECTION"));
         assert!(table_str.contains("pve01:/tmp/a.sh"));
+    }
+
+    #[test]
+    fn test_net_payload_builders() {
+        let br = build_bridge_payload(&NodeNetBridgeArgs {
+            iface: "vmbr1".into(),
+            node: None,
+            ports: Some("eno1".into()),
+            cidr: Some("10.10.0.1/24".into()),
+            gateway: None,
+            vlan_aware: true,
+            autostart: Some(true),
+            comments: Some("lab".into()),
+            extra: vec!["mtu=9000".into()],
+        })
+        .unwrap();
+        assert_eq!(br["iface"], "vmbr1");
+        assert_eq!(br["type"], "bridge");
+        assert_eq!(br["bridge_ports"], "eno1");
+        assert_eq!(br["bridge_vlan_aware"], 1);
+        assert_eq!(br["autostart"], 1);
+        assert_eq!(br["mtu"], "9000");
+
+        let bond = build_bond_payload(&NodeNetBondArgs {
+            iface: "bond0".into(),
+            node: None,
+            slaves: Some("eno1 eno2".into()),
+            mode: "802.3ad".into(),
+            xmit_hash_policy: Some("layer3+4".into()),
+            cidr: None,
+            gateway: None,
+            autostart: Some(false),
+            comments: None,
+            extra: vec![],
+        })
+        .unwrap();
+        assert_eq!(bond["type"], "bond");
+        assert_eq!(bond["bond_mode"], "802.3ad");
+        assert_eq!(bond["bond_xmit_hash_policy"], "layer3+4");
+        assert_eq!(bond["autostart"], 0);
     }
 }

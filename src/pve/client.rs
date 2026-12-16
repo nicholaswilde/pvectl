@@ -10,10 +10,12 @@ use url::Url;
 
 use crate::error::{PvectlError, Result};
 use crate::pve::models::{
-    AgentExecStart, AgentExecStatus, AgentFileReadResponse, ClusterStatusEntry, GuestKind,
-    GuestSummary, InterfaceInfo, LogEntry, NodeInfo, QemuAgentNetworksResponse, RawLxcInterface,
-    RrdDataPoint, SnapshotInfo, StorageContentEntry, StorageEntry, TaskEntry, TaskStatus,
-    TemplateInfo, UsbDevice, VersionInfo,
+    AgentExecStart, AgentExecStatus, AgentFileReadResponse, AptRepositoriesResponse, AptUpdate,
+    AptVersion, BackupSchedule, ClusterLogEntry, ClusterMapping, ClusterStatusEntry, GuestKind,
+    GuestSummary, HaGroup, HaResource, InterfaceInfo, LogEntry, NodeCertificate, NodeInfo,
+    NodeNetworkInterface, NodeService, NodeSubscription, PciDevice, PoolDetails, PoolSummary,
+    QemuAgentNetworksResponse, RawLxcInterface, ReplicationJob, RrdDataPoint, SnapshotInfo,
+    StorageContentEntry, StorageEntry, TaskEntry, TaskStatus, TemplateInfo, UsbDevice, VersionInfo,
 };
 
 #[derive(Deserialize)]
@@ -1132,6 +1134,415 @@ impl ProxmoxClient {
             .finish();
         let path = format!("nodes/{node}/{}/{vmid}/rrddata?{qs}", kind.api_segment());
         self.request(Method::GET, &path, None).await
+    }
+
+    // --- Tier 2: Hardware & Cluster Mappings (#58) ---
+
+    /// List host PCI devices (`GET /nodes/{node}/hardware/pci`).
+    pub async fn get_pci_devices(&self, node: &str) -> Result<Vec<PciDevice>> {
+        let path = format!("nodes/{node}/hardware/pci");
+        let mut items: Vec<PciDevice> = self.request(Method::GET, &path, None).await?;
+        for item in &mut items {
+            if item.node.is_empty() {
+                item.node = node.to_string();
+            }
+        }
+        Ok(items)
+    }
+
+    /// List cluster hardware mappings (`GET /cluster/mapping/{pci,usb}`).
+    pub async fn get_cluster_mappings(&self, kind: &str) -> Result<Vec<ClusterMapping>> {
+        let path = format!("cluster/mapping/{kind}");
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Create a cluster hardware mapping (`POST /cluster/mapping/{pci,usb}`).
+    pub async fn create_cluster_mapping(&self, kind: &str, payload: &Value) -> Result<Value> {
+        let path = format!("cluster/mapping/{kind}");
+        self.request(Method::POST, &path, Some(payload)).await
+    }
+
+    /// Update a cluster hardware mapping (`PUT /cluster/mapping/{pci,usb}/{id}`).
+    pub async fn update_cluster_mapping(
+        &self,
+        kind: &str,
+        id: &str,
+        payload: &Value,
+    ) -> Result<Value> {
+        let encoded_id = encode_path_segment(id);
+        let path = format!("cluster/mapping/{kind}/{encoded_id}");
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// Delete a cluster hardware mapping (`DELETE /cluster/mapping/{pci,usb}/{id}`).
+    pub async fn delete_cluster_mapping(&self, kind: &str, id: &str) -> Result<Value> {
+        let encoded_id = encode_path_segment(id);
+        let path = format!("cluster/mapping/{kind}/{encoded_id}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    // --- Tier 2: Node System (#59) ---
+
+    /// List host systemd services (`GET /nodes/{node}/services`).
+    pub async fn get_node_services(&self, node: &str) -> Result<Vec<NodeService>> {
+        let path = format!("nodes/{node}/services");
+        let mut items: Vec<NodeService> = self.request(Method::GET, &path, None).await?;
+        for item in &mut items {
+            if item.node.is_empty() {
+                item.node = node.to_string();
+            }
+        }
+        Ok(items)
+    }
+
+    /// Control a host systemd service (`POST /nodes/{node}/services/{service}/{action}`).
+    pub async fn manage_node_service(
+        &self,
+        node: &str,
+        service: &str,
+        action: &str,
+    ) -> Result<Value> {
+        let encoded_service = encode_path_segment(service);
+        let path = format!("nodes/{node}/services/{encoded_service}/{action}");
+        self.request(Method::POST, &path, None).await
+    }
+
+    /// List available APT package updates (`GET /nodes/{node}/apt/update`).
+    pub async fn get_apt_updates(&self, node: &str) -> Result<Vec<AptUpdate>> {
+        let path = format!("nodes/{node}/apt/update");
+        let mut items: Vec<AptUpdate> = self.request(Method::GET, &path, None).await?;
+        for item in &mut items {
+            if item.node.is_empty() {
+                item.node = node.to_string();
+            }
+        }
+        Ok(items)
+    }
+
+    /// Refresh APT package index (`POST /nodes/{node}/apt/update`, returns UPID).
+    pub async fn run_apt_update(&self, node: &str, notify: bool) -> Result<Value> {
+        let path = format!("nodes/{node}/apt/update");
+        let payload = json!({ "notify": 1 });
+        let body = notify.then_some(&payload);
+        self.request(Method::POST, &path, body).await
+    }
+
+    /// List installed Proxmox package versions (`GET /nodes/{node}/apt/versions`).
+    pub async fn get_apt_versions(&self, node: &str) -> Result<Vec<AptVersion>> {
+        let path = format!("nodes/{node}/apt/versions");
+        let mut items: Vec<AptVersion> = self.request(Method::GET, &path, None).await?;
+        for item in &mut items {
+            if item.node.is_empty() {
+                item.node = node.to_string();
+            }
+        }
+        Ok(items)
+    }
+
+    /// Inspect configured APT repositories (`GET /nodes/{node}/apt/repositories`).
+    pub async fn get_apt_repositories(&self, node: &str) -> Result<AptRepositoriesResponse> {
+        let path = format!("nodes/{node}/apt/repositories");
+        let mut res: AptRepositoriesResponse = self.request(Method::GET, &path, None).await?;
+        if res.node.is_empty() {
+            res.node = node.to_string();
+        }
+        Ok(res)
+    }
+
+    /// Add a standard APT repository handle (`PUT /nodes/{node}/apt/repositories`).
+    pub async fn add_apt_repository(&self, node: &str, handle: &str) -> Result<Value> {
+        let path = format!("nodes/{node}/apt/repositories");
+        let payload = json!({ "handle": handle });
+        self.request(Method::PUT, &path, Some(&payload)).await
+    }
+
+    /// Enable or disable an APT repository entry (`POST /nodes/{node}/apt/repositories`).
+    pub async fn change_apt_repository_state(
+        &self,
+        node: &str,
+        repo_path: &str,
+        index: usize,
+        enabled: bool,
+    ) -> Result<Value> {
+        let path = format!("nodes/{node}/apt/repositories");
+        let payload = json!({
+            "path": repo_path,
+            "index": index,
+            "enabled": if enabled { 1 } else { 0 },
+        });
+        self.request(Method::POST, &path, Some(&payload)).await
+    }
+
+    /// List TLS certificates (`GET /nodes/{node}/certificates/info`).
+    pub async fn get_node_certificates(&self, node: &str) -> Result<Vec<NodeCertificate>> {
+        let path = format!("nodes/{node}/certificates/info");
+        let mut items: Vec<NodeCertificate> = self.request(Method::GET, &path, None).await?;
+        for item in &mut items {
+            if item.node.is_empty() {
+                item.node = node.to_string();
+            }
+        }
+        Ok(items)
+    }
+
+    /// Renew (`PUT`) or order (`POST`) ACME certificate (`.../certificates/acme/certificate`).
+    pub async fn renew_acme_certificate(
+        &self,
+        node: &str,
+        force: bool,
+        order: bool,
+    ) -> Result<Value> {
+        let path = format!("nodes/{node}/certificates/acme/certificate");
+        let method = if order { Method::POST } else { Method::PUT };
+        let payload = json!({ "force": 1 });
+        let body = force.then_some(&payload);
+        self.request(method, &path, body).await
+    }
+
+    /// Upload custom TLS certificate and private key (`POST /nodes/{node}/certificates/custom`).
+    pub async fn upload_custom_certificate(
+        &self,
+        node: &str,
+        certificates: &str,
+        key: &str,
+        force: bool,
+        restart: bool,
+    ) -> Result<Value> {
+        let path = format!("nodes/{node}/certificates/custom");
+        let payload = json!({
+            "certificates": certificates,
+            "key": key,
+            "force": if force { 1 } else { 0 },
+            "restart": if restart { 1 } else { 0 },
+        });
+        self.request(Method::POST, &path, Some(&payload)).await
+    }
+
+    /// Inspect node subscription status (`GET /nodes/{node}/subscription`).
+    pub async fn get_node_subscription(&self, node: &str) -> Result<NodeSubscription> {
+        let path = format!("nodes/{node}/subscription");
+        let mut sub: NodeSubscription = self.request(Method::GET, &path, None).await?;
+        if sub.node.is_empty() {
+            sub.node = node.to_string();
+        }
+        Ok(sub)
+    }
+
+    /// Set node subscription key (`PUT /nodes/{node}/subscription`).
+    pub async fn set_node_subscription(&self, node: &str, key: &str) -> Result<Value> {
+        let path = format!("nodes/{node}/subscription");
+        let payload = json!({ "key": key });
+        self.request(Method::PUT, &path, Some(&payload)).await
+    }
+
+    // --- Tier 2: Node Networking (#60) ---
+
+    /// List node network interfaces (`GET /nodes/{node}/network`).
+    pub async fn get_node_network(
+        &self,
+        node: &str,
+        iface_type: Option<&str>,
+    ) -> Result<Vec<NodeNetworkInterface>> {
+        let mut path = format!("nodes/{node}/network");
+        if let Some(t) = iface_type {
+            let qs = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("type", t)
+                .finish();
+            path.push('?');
+            path.push_str(&qs);
+        }
+        let mut items: Vec<NodeNetworkInterface> = self.request(Method::GET, &path, None).await?;
+        for item in &mut items {
+            if item.node.is_empty() {
+                item.node = node.to_string();
+            }
+        }
+        Ok(items)
+    }
+
+    /// Create a node network interface (`POST /nodes/{node}/network`).
+    pub async fn create_node_network(&self, node: &str, payload: &Value) -> Result<Value> {
+        let path = format!("nodes/{node}/network");
+        self.request(Method::POST, &path, Some(payload)).await
+    }
+
+    /// Update a node network interface (`PUT /nodes/{node}/network/{iface}`).
+    pub async fn update_node_network(
+        &self,
+        node: &str,
+        iface: &str,
+        payload: &Value,
+    ) -> Result<Value> {
+        let encoded_iface = encode_path_segment(iface);
+        let path = format!("nodes/{node}/network/{encoded_iface}");
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// Delete a node network interface (`DELETE /nodes/{node}/network/{iface}`).
+    pub async fn delete_node_network(&self, node: &str, iface: &str) -> Result<Value> {
+        let encoded_iface = encode_path_segment(iface);
+        let path = format!("nodes/{node}/network/{encoded_iface}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// Apply pending network configuration changes (`PUT /nodes/{node}/network`, returns UPID or null).
+    pub async fn apply_node_network(&self, node: &str) -> Result<Value> {
+        let path = format!("nodes/{node}/network");
+        self.request(Method::PUT, &path, None).await
+    }
+
+    /// Revert pending network configuration changes (`DELETE /nodes/{node}/network`).
+    pub async fn revert_node_network(&self, node: &str) -> Result<Value> {
+        let path = format!("nodes/{node}/network");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    // --- Tier 2: Cluster Day-2 (#61) ---
+
+    /// Read cluster event log (`GET /cluster/log`).
+    pub async fn get_cluster_log(&self, max: Option<usize>) -> Result<Vec<ClusterLogEntry>> {
+        let mut path = "cluster/log".to_string();
+        if let Some(n) = max {
+            path.push_str(&format!("?max={n}"));
+        }
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// List cluster backup schedules (`GET /cluster/backup`).
+    pub async fn get_backup_schedules(&self) -> Result<Vec<BackupSchedule>> {
+        self.request(Method::GET, "cluster/backup", None).await
+    }
+
+    /// Create a cluster backup schedule (`POST /cluster/backup`).
+    pub async fn create_backup_schedule(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::POST, "cluster/backup", Some(payload))
+            .await
+    }
+
+    /// Update a cluster backup schedule (`PUT /cluster/backup/{id}`).
+    pub async fn update_backup_schedule(&self, id: &str, payload: &Value) -> Result<Value> {
+        let encoded_id = encode_path_segment(id);
+        let path = format!("cluster/backup/{encoded_id}");
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// Delete a cluster backup schedule (`DELETE /cluster/backup/{id}`).
+    pub async fn delete_backup_schedule(&self, id: &str) -> Result<Value> {
+        let encoded_id = encode_path_segment(id);
+        let path = format!("cluster/backup/{encoded_id}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List cluster HA resources (`GET /cluster/ha/resources`).
+    pub async fn get_ha_resources(&self) -> Result<Vec<HaResource>> {
+        self.request(Method::GET, "cluster/ha/resources", None)
+            .await
+    }
+
+    /// List cluster HA groups (`GET /cluster/ha/groups`).
+    pub async fn get_ha_groups(&self) -> Result<Vec<HaGroup>> {
+        self.request(Method::GET, "cluster/ha/groups", None).await
+    }
+
+    /// Add a cluster HA resource (`POST /cluster/ha/resources`).
+    pub async fn add_ha_resource(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::POST, "cluster/ha/resources", Some(payload))
+            .await
+    }
+
+    /// Update a cluster HA resource (`PUT /cluster/ha/resources/{sid}`).
+    pub async fn update_ha_resource(&self, sid: &str, payload: &Value) -> Result<Value> {
+        let encoded_sid = encode_path_segment(sid);
+        let path = format!("cluster/ha/resources/{encoded_sid}");
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// Delete a cluster HA resource (`DELETE /cluster/ha/resources/{sid}`).
+    pub async fn delete_ha_resource(&self, sid: &str) -> Result<Value> {
+        let encoded_sid = encode_path_segment(sid);
+        let path = format!("cluster/ha/resources/{encoded_sid}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List resource pools (`GET /pools`).
+    pub async fn get_pools(&self) -> Result<Vec<PoolSummary>> {
+        self.request(Method::GET, "pools", None).await
+    }
+
+    /// Fetch resource pool details (`GET /pools/{poolid}`).
+    pub async fn get_pool(&self, poolid: &str) -> Result<PoolDetails> {
+        let encoded_id = encode_path_segment(poolid);
+        let path = format!("pools/{encoded_id}");
+        let mut details: PoolDetails = self.request(Method::GET, &path, None).await?;
+        if details.poolid.is_empty() {
+            details.poolid = poolid.to_string();
+        }
+        Ok(details)
+    }
+
+    /// Create a resource pool (`POST /pools`).
+    pub async fn create_pool(&self, poolid: &str, comment: Option<&str>) -> Result<Value> {
+        let mut map = serde_json::Map::new();
+        map.insert("poolid".to_string(), Value::String(poolid.to_string()));
+        if let Some(c) = comment {
+            map.insert("comment".to_string(), Value::String(c.to_string()));
+        }
+        self.request(Method::POST, "pools", Some(&Value::Object(map)))
+            .await
+    }
+
+    /// Update a resource pool (`PUT /pools/{poolid}`).
+    pub async fn update_pool(&self, poolid: &str, payload: &Value) -> Result<Value> {
+        let encoded_id = encode_path_segment(poolid);
+        let path = format!("pools/{encoded_id}");
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// Delete a resource pool (`DELETE /pools/{poolid}`).
+    pub async fn delete_pool(&self, poolid: &str) -> Result<Value> {
+        let encoded_id = encode_path_segment(poolid);
+        let path = format!("pools/{encoded_id}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List cluster replication jobs (`GET /cluster/replication`).
+    pub async fn get_replication_jobs(&self) -> Result<Vec<ReplicationJob>> {
+        self.request(Method::GET, "cluster/replication", None).await
+    }
+
+    /// Create a cluster replication job (`POST /cluster/replication`).
+    pub async fn create_replication_job(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::POST, "cluster/replication", Some(payload))
+            .await
+    }
+
+    /// Update a cluster replication job (`PUT /cluster/replication/{id}`).
+    pub async fn update_replication_job(&self, id: &str, payload: &Value) -> Result<Value> {
+        let encoded_id = encode_path_segment(id);
+        let path = format!("cluster/replication/{encoded_id}");
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// Delete a cluster replication job (`DELETE /cluster/replication/{id}`).
+    pub async fn delete_replication_job(&self, id: &str, force: bool, keep: bool) -> Result<Value> {
+        let encoded_id = encode_path_segment(id);
+        let mut path = format!("cluster/replication/{encoded_id}");
+        let mut pairs: Vec<(&str, &str)> = Vec::new();
+        if force {
+            pairs.push(("force", "1"));
+        }
+        if keep {
+            pairs.push(("keep", "1"));
+        }
+        if !pairs.is_empty() {
+            let mut ser = url::form_urlencoded::Serializer::new(String::new());
+            for (k, v) in pairs {
+                ser.append_pair(k, v);
+            }
+            path.push('?');
+            path.push_str(&ser.finish());
+        }
+        self.request(Method::DELETE, &path, None).await
     }
 }
 

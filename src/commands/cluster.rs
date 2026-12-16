@@ -1,9 +1,22 @@
 use std::io::Write;
 
-use crate::cli::{ClusterArgs, ClusterCommands};
-use crate::config::{OutputFormat, ResolvedConfig};
-use crate::error::Result;
+use chrono::DateTime;
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::cli::{
+    ClusterArgs, ClusterBackupCreateArgs, ClusterBackupScheduleArgs, ClusterBackupScheduleCommands,
+    ClusterBackupUpdateArgs, ClusterCommands, ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands,
+    ClusterHaUpdateArgs, ClusterLogArgs, ClusterMappingArgs, ClusterMappingCommands,
+    ClusterMappingKind, ClusterMappingSetArgs, ClusterPoolArgs, ClusterPoolCommands,
+    ClusterPoolUpdateArgs, ClusterReplicationArgs, ClusterReplicationCommands,
+    ClusterReplicationCreateArgs, ClusterReplicationUpdateArgs,
+};
+use crate::commands::node::{insert_extra_json_pairs, opt_text as opt_str};
+use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
+use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
+use crate::pve::client::ProxmoxClient;
 use crate::pve::models::ClusterStatus;
 use crate::pve::MultiNodeCoordinator;
 
@@ -11,6 +24,12 @@ use crate::pve::MultiNodeCoordinator;
 pub async fn run(args: ClusterArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     match args.command {
         ClusterCommands::Status => run_status(cfg, out).await,
+        ClusterCommands::Mapping(m_args) => run_mapping(m_args, cfg, out).await,
+        ClusterCommands::Log(log_args) => run_log(log_args, cfg, out).await,
+        ClusterCommands::BackupSchedule(bs_args) => run_backup_schedule(bs_args, cfg, out).await,
+        ClusterCommands::Ha(ha_args) => run_ha(ha_args, cfg, out).await,
+        ClusterCommands::Pool(pool_args) => run_pool(pool_args, cfg, out).await,
+        ClusterCommands::Replication(rep_args) => run_replication(rep_args, cfg, out).await,
     }
 }
 
@@ -126,6 +145,749 @@ pub fn render_cluster_status(
     }
 }
 
+fn primary_cluster_client(cfg: &ResolvedConfig) -> Result<ProxmoxClient> {
+    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    coord.client_for_node(nodes[0])
+}
+
+fn render_cluster_action(
+    kind: &str,
+    id: &str,
+    action: &str,
+    detail: Option<&str>,
+    format: OutputFormat,
+    out: &mut dyn Write,
+) -> Result<()> {
+    #[derive(Serialize)]
+    struct ClusterActionResult {
+        resource: String,
+        id: String,
+        action: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    }
+    let res = ClusterActionResult {
+        resource: kind.to_string(),
+        id: id.to_string(),
+        action: action.to_string(),
+        detail: detail.map(ToString::to_string),
+    };
+    let rows = vec![vec![
+        res.resource.clone(),
+        res.id.clone(),
+        res.action.clone(),
+        detail.unwrap_or("-").to_string(),
+    ]];
+    write_output(
+        out,
+        format,
+        &["RESOURCE", "ID", "ACTION", "DETAIL"],
+        rows,
+        &res,
+    )
+}
+
+async fn run_mapping(
+    args: ClusterMappingArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let (kind, kind_args) = match args.kind {
+        ClusterMappingKind::Pci(a) => ("pci", a),
+        ClusterMappingKind::Usb(a) => ("usb", a),
+    };
+    let client = primary_cluster_client(cfg)?;
+    match kind_args.command.unwrap_or(ClusterMappingCommands::Ls) {
+        ClusterMappingCommands::Ls => {
+            let mut items = client.get_cluster_mappings(kind).await?;
+            items.sort_by(|a, b| a.id.cmp(&b.id));
+            let rows: Vec<Vec<String>> = items
+                .iter()
+                .map(|m| {
+                    vec![
+                        m.id.clone(),
+                        opt_str(m.description.as_deref()),
+                        if m.map.is_empty() {
+                            "-".to_string()
+                        } else {
+                            m.map.join(" ; ")
+                        },
+                    ]
+                })
+                .collect();
+            write_output(out, cfg.output, &["ID", "DESCRIPTION", "MAP"], rows, &items)
+        }
+        ClusterMappingCommands::Set(set_args) => {
+            let id = set_args.id.trim();
+            if id.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "mapping id must not be empty".to_string(),
+                ));
+            }
+            let payload_map = build_mapping_map(&set_args)?;
+            let existing = client.get_cluster_mappings(kind).await?;
+            let action = if existing.iter().any(|m| m.id == id) {
+                client
+                    .update_cluster_mapping(kind, id, &Value::Object(payload_map))
+                    .await?;
+                "updated"
+            } else {
+                let mut create_map = payload_map;
+                create_map.insert("id".to_string(), Value::String(id.to_string()));
+                client
+                    .create_cluster_mapping(kind, &Value::Object(create_map))
+                    .await?;
+                "created"
+            };
+            let maps_joined = set_args.map.join(" ; ");
+            render_cluster_action(
+                &format!("mapping/{kind}"),
+                id,
+                action,
+                Some(&maps_joined),
+                cfg.output,
+                out,
+            )
+        }
+        ClusterMappingCommands::Rm { id } => {
+            let trimmed = id.trim();
+            client.delete_cluster_mapping(kind, trimmed).await?;
+            render_cluster_action(
+                &format!("mapping/{kind}"),
+                trimmed,
+                "deleted",
+                None,
+                cfg.output,
+                out,
+            )
+        }
+    }
+}
+
+pub(crate) fn build_mapping_map(args: &ClusterMappingSetArgs) -> Result<Map<String, Value>> {
+    let mut map = Map::new();
+    map.insert(
+        "map".to_string(),
+        Value::Array(args.map.iter().cloned().map(Value::String).collect()),
+    );
+    if let Some(desc) = &args.description {
+        map.insert("description".to_string(), Value::String(desc.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    Ok(map)
+}
+
+async fn run_log(args: ClusterLogArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let client = primary_cluster_client(cfg)?;
+    let entries = client.get_cluster_log(Some(args.limit)).await?;
+    let rows: Vec<Vec<String>> = entries
+        .iter()
+        .map(|e| {
+            let time_str = e
+                .time
+                .and_then(|t| DateTime::from_timestamp(t, 0))
+                .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+                .unwrap_or_else(|| "-".to_string());
+            vec![
+                time_str,
+                opt_str(e.node.as_deref()),
+                opt_str(e.user.as_deref()),
+                opt_str(e.tag.as_deref()),
+                e.pri
+                    .map(|p| p.to_string())
+                    .unwrap_or_else(|| "-".to_string()),
+                opt_str(e.msg.as_deref()),
+            ]
+        })
+        .collect();
+    write_output(
+        out,
+        cfg.output,
+        &["TIME", "NODE", "USER", "TAG", "PRI", "MESSAGE"],
+        rows,
+        &entries,
+    )
+}
+
+pub(crate) fn build_backup_create_payload(args: &ClusterBackupCreateArgs) -> Result<Value> {
+    let mut map = Map::new();
+    map.insert("schedule".to_string(), Value::String(args.schedule.clone()));
+    map.insert("storage".to_string(), Value::String(args.storage.clone()));
+    if let Some(vmid) = &args.vmid {
+        map.insert("vmid".to_string(), Value::String(vmid.clone()));
+    }
+    if args.all {
+        map.insert("all".to_string(), Value::from(1));
+    }
+    if let Some(node) = &args.target_node {
+        map.insert("node".to_string(), Value::String(node.clone()));
+    }
+    if let Some(mode) = &args.mode {
+        map.insert("mode".to_string(), Value::String(mode.clone()));
+    }
+    if let Some(compress) = &args.compress {
+        map.insert("compress".to_string(), Value::String(compress.clone()));
+    }
+    if let Some(enabled) = args.enabled {
+        map.insert("enabled".to_string(), Value::from(u8::from(enabled)));
+    }
+    if let Some(comment) = &args.comment {
+        map.insert("comment".to_string(), Value::String(comment.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    Ok(Value::Object(map))
+}
+
+pub(crate) fn build_backup_update_payload(args: &ClusterBackupUpdateArgs) -> Result<Value> {
+    let mut map = Map::new();
+    if let Some(s) = &args.schedule {
+        map.insert("schedule".to_string(), Value::String(s.clone()));
+    }
+    if let Some(s) = &args.storage {
+        map.insert("storage".to_string(), Value::String(s.clone()));
+    }
+    if let Some(v) = &args.vmid {
+        map.insert("vmid".to_string(), Value::String(v.clone()));
+    }
+    if let Some(all) = args.all {
+        map.insert("all".to_string(), Value::from(u8::from(all)));
+    }
+    if let Some(n) = &args.target_node {
+        map.insert("node".to_string(), Value::String(n.clone()));
+    }
+    if let Some(m) = &args.mode {
+        map.insert("mode".to_string(), Value::String(m.clone()));
+    }
+    if let Some(c) = &args.compress {
+        map.insert("compress".to_string(), Value::String(c.clone()));
+    }
+    if let Some(e) = args.enabled {
+        map.insert("enabled".to_string(), Value::from(u8::from(e)));
+    }
+    if let Some(c) = &args.comment {
+        map.insert("comment".to_string(), Value::String(c.clone()));
+    }
+    if let Some(d) = &args.delete {
+        map.insert("delete".to_string(), Value::String(d.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    if map.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "cluster backup-schedule update requires at least one field".to_string(),
+        ));
+    }
+    Ok(Value::Object(map))
+}
+
+async fn run_backup_schedule(
+    args: ClusterBackupScheduleArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let client = primary_cluster_client(cfg)?;
+    match args.command.unwrap_or(ClusterBackupScheduleCommands::Ls) {
+        ClusterBackupScheduleCommands::Ls => {
+            let mut items = client.get_backup_schedules().await?;
+            items.sort_by(|a, b| a.id.cmp(&b.id));
+            let rows: Vec<Vec<String>> = items
+                .iter()
+                .map(|b| {
+                    let target = if b.all == Some(1) {
+                        "all".to_string()
+                    } else {
+                        opt_str(b.vmid.as_deref())
+                    };
+                    let enabled = match b.enabled {
+                        Some(0) => "disabled",
+                        Some(1) => "enabled",
+                        _ => "-",
+                    };
+                    let enabled_cell = if cfg.output == OutputFormat::Table && enabled != "-" {
+                        style_status(enabled)
+                    } else {
+                        enabled.to_string()
+                    };
+                    vec![
+                        b.id.clone(),
+                        opt_str(b.schedule.as_deref()),
+                        opt_str(b.storage.as_deref()),
+                        opt_str(b.node.as_deref()),
+                        target,
+                        opt_str(b.mode.as_deref()),
+                        enabled_cell,
+                        opt_str(b.comment.as_deref()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &[
+                    "ID", "SCHEDULE", "STORAGE", "NODE", "TARGET", "MODE", "ENABLED", "COMMENT",
+                ],
+                rows,
+                &items,
+            )
+        }
+        ClusterBackupScheduleCommands::Create(create_args) => {
+            let payload = build_backup_create_payload(&create_args)?;
+            let created = client.create_backup_schedule(&payload).await?;
+            let id = created
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&create_args.schedule);
+            render_cluster_action(
+                "backup-schedule",
+                id,
+                "created",
+                Some(&create_args.storage),
+                cfg.output,
+                out,
+            )
+        }
+        ClusterBackupScheduleCommands::Update(update_args) => {
+            let payload = build_backup_update_payload(&update_args)?;
+            client
+                .update_backup_schedule(update_args.id.trim(), &payload)
+                .await?;
+            render_cluster_action(
+                "backup-schedule",
+                update_args.id.trim(),
+                "updated",
+                None,
+                cfg.output,
+                out,
+            )
+        }
+        ClusterBackupScheduleCommands::Rm { id } => {
+            client.delete_backup_schedule(id.trim()).await?;
+            render_cluster_action(
+                "backup-schedule",
+                id.trim(),
+                "deleted",
+                None,
+                cfg.output,
+                out,
+            )
+        }
+    }
+}
+
+pub(crate) fn build_ha_add_payload(args: &ClusterHaAddArgs) -> Result<Value> {
+    let sid = args.sid.trim();
+    if sid.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "HA resource SID must not be empty".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    map.insert("sid".to_string(), Value::String(sid.to_string()));
+    if let Some(s) = &args.state {
+        map.insert("state".to_string(), Value::String(s.clone()));
+    }
+    if let Some(g) = &args.group {
+        map.insert("group".to_string(), Value::String(g.clone()));
+    }
+    if let Some(r) = args.max_restart {
+        map.insert("max_restart".to_string(), Value::from(r));
+    }
+    if let Some(r) = args.max_relocate {
+        map.insert("max_relocate".to_string(), Value::from(r));
+    }
+    if let Some(c) = &args.comment {
+        map.insert("comment".to_string(), Value::String(c.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    Ok(Value::Object(map))
+}
+
+pub(crate) fn build_ha_update_payload(args: &ClusterHaUpdateArgs) -> Result<Value> {
+    let mut map = Map::new();
+    if let Some(s) = &args.state {
+        map.insert("state".to_string(), Value::String(s.clone()));
+    }
+    if let Some(g) = &args.group {
+        map.insert("group".to_string(), Value::String(g.clone()));
+    }
+    if let Some(r) = args.max_restart {
+        map.insert("max_restart".to_string(), Value::from(r));
+    }
+    if let Some(r) = args.max_relocate {
+        map.insert("max_relocate".to_string(), Value::from(r));
+    }
+    if let Some(c) = &args.comment {
+        map.insert("comment".to_string(), Value::String(c.clone()));
+    }
+    if let Some(d) = &args.delete {
+        map.insert("delete".to_string(), Value::String(d.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    if map.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "cluster ha update requires at least one field".to_string(),
+        ));
+    }
+    Ok(Value::Object(map))
+}
+
+async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let client = primary_cluster_client(cfg)?;
+    match args.command.unwrap_or(ClusterHaCommands::Ls) {
+        ClusterHaCommands::Ls => {
+            let mut items = client.get_ha_resources().await?;
+            items.sort_by(|a, b| a.sid.cmp(&b.sid));
+            let rows: Vec<Vec<String>> = items
+                .iter()
+                .map(|r| {
+                    let st = opt_str(r.state.as_deref());
+                    let st_cell = if cfg.output == OutputFormat::Table && st != "-" {
+                        style_status(&st)
+                    } else {
+                        st
+                    };
+                    vec![
+                        r.sid.clone(),
+                        opt_str(r.resource_type.as_deref()),
+                        st_cell,
+                        opt_str(r.group.as_deref()),
+                        r.max_restart
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                        r.max_relocate
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                        opt_str(r.comment.as_deref()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &[
+                    "SID",
+                    "TYPE",
+                    "STATE",
+                    "GROUP",
+                    "MAX_RESTART",
+                    "MAX_RELOCATE",
+                    "COMMENT",
+                ],
+                rows,
+                &items,
+            )
+        }
+        ClusterHaCommands::Groups => {
+            let mut groups = client.get_ha_groups().await?;
+            groups.sort_by(|a, b| a.group.cmp(&b.group));
+            let rows: Vec<Vec<String>> = groups
+                .iter()
+                .map(|g| {
+                    vec![
+                        g.group.clone(),
+                        opt_str(g.nodes.as_deref()),
+                        g.restricted
+                            .map(|v| if v == 1 { "yes" } else { "no" }.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                        g.nofailback
+                            .map(|v| if v == 1 { "yes" } else { "no" }.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                        opt_str(g.comment.as_deref()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["GROUP", "NODES", "RESTRICTED", "NOFAILBACK", "COMMENT"],
+                rows,
+                &groups,
+            )
+        }
+        ClusterHaCommands::Add(add_args) => {
+            let payload = build_ha_add_payload(&add_args)?;
+            client.add_ha_resource(&payload).await?;
+            render_cluster_action(
+                "ha",
+                add_args.sid.trim(),
+                "added",
+                add_args.state.as_deref(),
+                cfg.output,
+                out,
+            )
+        }
+        ClusterHaCommands::Update(update_args) => {
+            let payload = build_ha_update_payload(&update_args)?;
+            client
+                .update_ha_resource(update_args.sid.trim(), &payload)
+                .await?;
+            render_cluster_action(
+                "ha",
+                update_args.sid.trim(),
+                "updated",
+                update_args.state.as_deref(),
+                cfg.output,
+                out,
+            )
+        }
+        ClusterHaCommands::Rm { sid } => {
+            client.delete_ha_resource(sid.trim()).await?;
+            render_cluster_action("ha", sid.trim(), "deleted", None, cfg.output, out)
+        }
+    }
+}
+
+pub(crate) fn build_pool_update_payload(args: &ClusterPoolUpdateArgs) -> Result<Value> {
+    let mut map = Map::new();
+    if let Some(c) = &args.comment {
+        map.insert("comment".to_string(), Value::String(c.clone()));
+    }
+    if let Some(v) = &args.vms {
+        map.insert("vms".to_string(), Value::String(v.clone()));
+    }
+    if let Some(s) = &args.storage {
+        map.insert("storage".to_string(), Value::String(s.clone()));
+    }
+    if args.delete {
+        map.insert("delete".to_string(), Value::from(1));
+    }
+    if args.allow_move {
+        map.insert("allow-move".to_string(), Value::from(1));
+    }
+    if map.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "cluster pool update requires at least one field".to_string(),
+        ));
+    }
+    Ok(Value::Object(map))
+}
+
+async fn run_pool(args: ClusterPoolArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let client = primary_cluster_client(cfg)?;
+    match args.command.unwrap_or(ClusterPoolCommands::Ls) {
+        ClusterPoolCommands::Ls => {
+            let mut pools = client.get_pools().await?;
+            pools.sort_by(|a, b| a.poolid.cmp(&b.poolid));
+            let rows: Vec<Vec<String>> = pools
+                .iter()
+                .map(|p| vec![p.poolid.clone(), opt_str(p.comment.as_deref())])
+                .collect();
+            write_output(out, cfg.output, &["POOL", "COMMENT"], rows, &pools)
+        }
+        ClusterPoolCommands::Show { poolid } => {
+            let details = client.get_pool(poolid.trim()).await?;
+            if cfg.output == OutputFormat::Table {
+                let comment = opt_str(details.comment.as_deref());
+                writeln!(out, "Pool: {}  Comment: {comment}", details.poolid)?;
+            }
+            let rows: Vec<Vec<String>> = details
+                .members
+                .iter()
+                .map(|m| {
+                    let status = opt_str(m.status.as_deref());
+                    let status_cell = if cfg.output == OutputFormat::Table && status != "-" {
+                        style_status(&status)
+                    } else {
+                        status
+                    };
+                    vec![
+                        details.poolid.clone(),
+                        opt_str(m.id.as_deref()),
+                        opt_str(m.member_type.as_deref()),
+                        opt_str(m.node.as_deref()),
+                        m.vmid
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                        opt_str(m.name.as_deref().or(m.storage.as_deref())),
+                        status_cell,
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["POOL", "ID", "TYPE", "NODE", "VMID", "NAME", "STATUS"],
+                rows,
+                &details,
+            )
+        }
+        ClusterPoolCommands::Create { poolid, comment } => {
+            let id = poolid.trim();
+            if id.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "poolid must not be empty".to_string(),
+                ));
+            }
+            client.create_pool(id, comment.as_deref()).await?;
+            render_cluster_action("pool", id, "created", comment.as_deref(), cfg.output, out)
+        }
+        ClusterPoolCommands::Update(update_args) => {
+            let payload = build_pool_update_payload(&update_args)?;
+            client
+                .update_pool(update_args.poolid.trim(), &payload)
+                .await?;
+            render_cluster_action(
+                "pool",
+                update_args.poolid.trim(),
+                "updated",
+                None,
+                cfg.output,
+                out,
+            )
+        }
+        ClusterPoolCommands::Rm { poolid } => {
+            client.delete_pool(poolid.trim()).await?;
+            render_cluster_action("pool", poolid.trim(), "deleted", None, cfg.output, out)
+        }
+    }
+}
+
+pub(crate) fn build_replication_create_payload(
+    args: &ClusterReplicationCreateArgs,
+) -> Result<Value> {
+    let id = args.id.trim();
+    if id.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "replication job id must not be empty".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    map.insert("id".to_string(), Value::String(id.to_string()));
+    map.insert(
+        "target".to_string(),
+        Value::String(args.target.trim().to_string()),
+    );
+    map.insert(
+        "type".to_string(),
+        Value::String(args.job_type.trim().to_string()),
+    );
+    if let Some(s) = &args.schedule {
+        map.insert("schedule".to_string(), Value::String(s.clone()));
+    }
+    if let Some(r) = args.rate {
+        map.insert("rate".to_string(), Value::from(r));
+    }
+    if args.disable {
+        map.insert("disable".to_string(), Value::from(1));
+    }
+    if let Some(c) = &args.comment {
+        map.insert("comment".to_string(), Value::String(c.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    Ok(Value::Object(map))
+}
+
+pub(crate) fn build_replication_update_payload(
+    args: &ClusterReplicationUpdateArgs,
+) -> Result<Value> {
+    let mut map = Map::new();
+    if let Some(s) = &args.schedule {
+        map.insert("schedule".to_string(), Value::String(s.clone()));
+    }
+    if let Some(r) = args.rate {
+        map.insert("rate".to_string(), Value::from(r));
+    }
+    if let Some(d) = args.disable {
+        map.insert("disable".to_string(), Value::from(u8::from(d)));
+    }
+    if let Some(c) = &args.comment {
+        map.insert("comment".to_string(), Value::String(c.clone()));
+    }
+    if let Some(del) = &args.delete {
+        map.insert("delete".to_string(), Value::String(del.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    if map.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "cluster replication update requires at least one field".to_string(),
+        ));
+    }
+    Ok(Value::Object(map))
+}
+
+async fn run_replication(
+    args: ClusterReplicationArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let client = primary_cluster_client(cfg)?;
+    match args.command.unwrap_or(ClusterReplicationCommands::Ls) {
+        ClusterReplicationCommands::Ls => {
+            let mut jobs = client.get_replication_jobs().await?;
+            jobs.sort_by(|a, b| a.id.cmp(&b.id));
+            let rows: Vec<Vec<String>> = jobs
+                .iter()
+                .map(|j| {
+                    let st = if j.disable == Some(1) {
+                        "disabled"
+                    } else {
+                        "enabled"
+                    };
+                    let st_cell = if cfg.output == OutputFormat::Table {
+                        style_status(st)
+                    } else {
+                        st.to_string()
+                    };
+                    vec![
+                        j.id.clone(),
+                        j.guest
+                            .map(|g| g.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                        opt_str(j.target.as_deref()),
+                        opt_str(j.schedule.as_deref()),
+                        j.rate
+                            .map(|r| format!("{r:.1}"))
+                            .unwrap_or_else(|| "-".to_string()),
+                        st_cell,
+                        opt_str(j.comment.as_deref()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &[
+                    "ID", "GUEST", "TARGET", "SCHEDULE", "RATE", "STATUS", "COMMENT",
+                ],
+                rows,
+                &jobs,
+            )
+        }
+        ClusterReplicationCommands::Create(create_args) => {
+            let payload = build_replication_create_payload(&create_args)?;
+            client.create_replication_job(&payload).await?;
+            render_cluster_action(
+                "replication",
+                create_args.id.trim(),
+                "created",
+                Some(create_args.target.trim()),
+                cfg.output,
+                out,
+            )
+        }
+        ClusterReplicationCommands::Update(update_args) => {
+            let payload = build_replication_update_payload(&update_args)?;
+            client
+                .update_replication_job(update_args.id.trim(), &payload)
+                .await?;
+            render_cluster_action(
+                "replication",
+                update_args.id.trim(),
+                "updated",
+                None,
+                cfg.output,
+                out,
+            )
+        }
+        ClusterReplicationCommands::Rm { id, force, keep } => {
+            client
+                .delete_replication_job(id.trim(), force, keep)
+                .await?;
+            render_cluster_action("replication", id.trim(), "deleted", None, cfg.output, out)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,5 +989,89 @@ mod tests {
             String::from_utf8(plain_out).unwrap().trim(),
             "standalone\tstandalone\t-\t-\t-\t-\t-\t-"
         );
+    }
+
+    #[test]
+    fn test_cluster_tier2_payload_builders_and_validation() {
+        let m = build_mapping_map(&ClusterMappingSetArgs {
+            id: "gpu0".into(),
+            map: vec!["node=pve04,path=0000:01:00.0".into()],
+            description: Some("RTX".into()),
+            extra: vec![],
+        })
+        .unwrap();
+        assert_eq!(m["description"], "RTX");
+        assert_eq!(m["map"].as_array().unwrap().len(), 1);
+
+        let b_create = build_backup_create_payload(&ClusterBackupCreateArgs {
+            schedule: "daily".into(),
+            storage: "pbs".into(),
+            vmid: None,
+            all: true,
+            target_node: Some("pve04".into()),
+            mode: Some("snapshot".into()),
+            compress: Some("zstd".into()),
+            enabled: Some(true),
+            comment: None,
+            extra: vec![],
+        })
+        .unwrap();
+        assert_eq!(b_create["all"], 1);
+        assert_eq!(b_create["node"], "pve04");
+        assert_eq!(b_create["enabled"], 1);
+
+        assert!(build_backup_update_payload(&ClusterBackupUpdateArgs {
+            id: "job1".into(),
+            schedule: None,
+            storage: None,
+            vmid: None,
+            all: None,
+            target_node: None,
+            mode: None,
+            compress: None,
+            enabled: None,
+            comment: None,
+            delete: None,
+            extra: vec![],
+        })
+        .is_err());
+
+        assert!(build_ha_update_payload(&ClusterHaUpdateArgs {
+            sid: "vm:100".into(),
+            state: None,
+            group: None,
+            max_restart: None,
+            max_relocate: None,
+            comment: None,
+            delete: None,
+            extra: vec![],
+        })
+        .is_err());
+
+        let pool_u = build_pool_update_payload(&ClusterPoolUpdateArgs {
+            poolid: "prod".into(),
+            comment: None,
+            vms: Some("101,102".into()),
+            storage: None,
+            delete: false,
+            allow_move: true,
+        })
+        .unwrap();
+        assert_eq!(pool_u["vms"], "101,102");
+        assert_eq!(pool_u["allow-move"], 1);
+
+        let rep_c = build_replication_create_payload(&ClusterReplicationCreateArgs {
+            id: "101-0".into(),
+            target: "pve02".into(),
+            job_type: "local".into(),
+            schedule: Some("*/15".into()),
+            rate: Some(25.5),
+            disable: false,
+            comment: None,
+            extra: vec![],
+        })
+        .unwrap();
+        assert_eq!(rep_c["rate"], 25.5);
+        assert_eq!(rep_c["type"], "local");
     }
 }

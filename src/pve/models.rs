@@ -831,6 +831,406 @@ pub fn summarize_rrd(points: &[RrdDataPoint]) -> RrdSummary {
     }
 }
 
+fn deserialize_bool_or_int<'de, D>(deserializer: D) -> std::result::Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(deserialize_opt_bool_or_int(deserializer)?.unwrap_or(false))
+}
+
+/// Host PCI device returned by `/nodes/{node}/hardware/pci`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PciDevice {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub class: Option<String>,
+    #[serde(default)]
+    pub vendor: Option<String>,
+    #[serde(default)]
+    pub vendor_name: Option<String>,
+    #[serde(default)]
+    pub device: Option<String>,
+    #[serde(default)]
+    pub device_name: Option<String>,
+    #[serde(default)]
+    pub iommugroup: Option<i64>,
+    #[serde(default)]
+    pub subsystem_vendor: Option<String>,
+    #[serde(default)]
+    pub subsystem_device: Option<String>,
+    #[serde(default)]
+    pub mdev: Option<u8>,
+}
+
+impl PciDevice {
+    /// Human-readable vendor name with hex vendor ID fallback.
+    pub fn display_vendor(&self) -> String {
+        self.vendor_name
+            .as_deref()
+            .or(self.vendor.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("-")
+            .to_string()
+    }
+
+    /// Human-readable device name with hex device ID fallback.
+    pub fn display_device(&self) -> String {
+        self.device_name
+            .as_deref()
+            .or(self.device.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("-")
+            .to_string()
+    }
+}
+
+/// Cluster PCI/USB hardware mapping returned by `/cluster/mapping/{pci,usb}`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ClusterMapping {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub map: Vec<String>,
+    #[serde(default)]
+    pub mdev: Option<u8>,
+}
+
+/// Host systemd service entry returned by `/nodes/{node}/services`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NodeService {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub service: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub state: String,
+    #[serde(rename = "active-state", default)]
+    pub active_state: Option<String>,
+    #[serde(rename = "unit-state", default)]
+    pub unit_state: Option<String>,
+    #[serde(default)]
+    pub desc: Option<String>,
+}
+
+/// Pending APT package update returned by `/nodes/{node}/apt/update`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AptUpdate {
+    #[serde(default)]
+    pub node: String,
+    #[serde(rename = "Package", alias = "package", default)]
+    pub package: String,
+    #[serde(rename = "OldVersion", alias = "old_version", default)]
+    pub old_version: Option<String>,
+    #[serde(rename = "Version", alias = "version", default)]
+    pub version: Option<String>,
+    #[serde(rename = "Priority", alias = "priority", default)]
+    pub priority: Option<String>,
+    #[serde(rename = "Origin", alias = "origin", default)]
+    pub origin: Option<String>,
+    #[serde(rename = "Title", alias = "title", default)]
+    pub title: Option<String>,
+}
+
+/// Installed Proxmox package version returned by `/nodes/{node}/apt/versions`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AptVersion {
+    #[serde(default)]
+    pub node: String,
+    #[serde(rename = "Package", alias = "package", default)]
+    pub package: String,
+    #[serde(rename = "Version", alias = "version", default)]
+    pub version: Option<String>,
+    #[serde(rename = "RunningKernel", alias = "running_kernel", default)]
+    pub running_kernel: Option<String>,
+    #[serde(rename = "ExtraInfo", alias = "extra_info", default)]
+    pub extra_info: Option<String>,
+}
+
+/// Single APT repository entry inside an [`AptRepositoryFile`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AptRepositoryEntry {
+    #[serde(
+        rename = "Enabled",
+        alias = "enabled",
+        default,
+        deserialize_with = "deserialize_bool_or_int"
+    )]
+    pub enabled: bool,
+    #[serde(rename = "Types", alias = "types", default)]
+    pub types: Vec<String>,
+    #[serde(rename = "URIs", alias = "uris", default)]
+    pub uris: Vec<String>,
+    #[serde(rename = "Suites", alias = "suites", default)]
+    pub suites: Vec<String>,
+    #[serde(rename = "Components", alias = "components", default)]
+    pub components: Vec<String>,
+    #[serde(rename = "Comment", alias = "comment", default)]
+    pub comment: Option<String>,
+}
+
+/// Configured APT sources file returned inside `/nodes/{node}/apt/repositories`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AptRepositoryFile {
+    #[serde(default)]
+    pub path: String,
+    #[serde(rename = "file-type", default)]
+    pub file_type: Option<String>,
+    #[serde(default)]
+    pub repositories: Vec<AptRepositoryEntry>,
+}
+
+/// Standard Proxmox repository handle entry returned by `/nodes/{node}/apt/repositories`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AptStandardRepo {
+    #[serde(default)]
+    pub handle: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub status: Option<bool>,
+}
+
+/// Full APT repositories response returned by `GET /nodes/{node}/apt/repositories`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AptRepositoriesResponse {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub digest: Option<String>,
+    #[serde(default)]
+    pub files: Vec<AptRepositoryFile>,
+    #[serde(rename = "standard-repos", default)]
+    pub standard_repos: Vec<AptStandardRepo>,
+}
+
+/// TLS certificate metadata returned by `/nodes/{node}/certificates/info`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NodeCertificate {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub filename: String,
+    #[serde(default)]
+    pub subject: Option<String>,
+    #[serde(default)]
+    pub issuer: Option<String>,
+    #[serde(default)]
+    pub notbefore: Option<i64>,
+    #[serde(default)]
+    pub notafter: Option<i64>,
+    #[serde(default)]
+    pub san: Vec<String>,
+    #[serde(default)]
+    pub fingerprint: Option<String>,
+    #[serde(rename = "public-key-type", default)]
+    pub public_key_type: Option<String>,
+    #[serde(rename = "public-key-bits", default)]
+    pub public_key_bits: Option<u32>,
+}
+
+/// Node subscription status returned by `/nodes/{node}/subscription`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NodeSubscription {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub key: Option<String>,
+    #[serde(default)]
+    pub level: Option<String>,
+    #[serde(default)]
+    pub productname: Option<String>,
+    #[serde(default)]
+    pub regdate: Option<String>,
+    #[serde(default)]
+    pub nextduedate: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+/// Node network interface entry returned by `/nodes/{node}/network`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NodeNetworkInterface {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub iface: String,
+    #[serde(rename = "type", default)]
+    pub iface_type: String,
+    #[serde(default)]
+    pub active: Option<u8>,
+    #[serde(default)]
+    pub autostart: Option<u8>,
+    #[serde(default)]
+    pub cidr: Option<String>,
+    #[serde(default)]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub netmask: Option<String>,
+    #[serde(default)]
+    pub gateway: Option<String>,
+    #[serde(default)]
+    pub bridge_ports: Option<String>,
+    #[serde(default)]
+    pub slaves: Option<String>,
+    #[serde(default)]
+    pub bond_mode: Option<String>,
+    #[serde(default)]
+    pub method: Option<String>,
+    #[serde(default)]
+    pub comments: Option<String>,
+}
+
+/// Cluster log entry returned by `/cluster/log`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ClusterLogEntry {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub time: Option<i64>,
+    #[serde(default)]
+    pub node: Option<String>,
+    #[serde(default)]
+    pub user: Option<String>,
+    #[serde(default)]
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub pri: Option<u8>,
+    #[serde(default)]
+    pub pid: Option<u64>,
+    #[serde(default)]
+    pub msg: Option<String>,
+}
+
+/// Cluster backup job returned by `/cluster/backup`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct BackupSchedule {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub schedule: Option<String>,
+    #[serde(default)]
+    pub storage: Option<String>,
+    #[serde(default)]
+    pub node: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_string_or_number")]
+    pub vmid: Option<String>,
+    #[serde(default)]
+    pub all: Option<u8>,
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub compress: Option<String>,
+    #[serde(default)]
+    pub enabled: Option<u8>,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
+/// Cluster HA resource returned by `/cluster/ha/resources`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HaResource {
+    #[serde(default)]
+    pub sid: String,
+    #[serde(rename = "type", default)]
+    pub resource_type: Option<String>,
+    #[serde(default)]
+    pub state: Option<String>,
+    #[serde(default)]
+    pub group: Option<String>,
+    #[serde(default)]
+    pub max_restart: Option<u64>,
+    #[serde(default)]
+    pub max_relocate: Option<u64>,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
+/// Cluster HA group returned by `/cluster/ha/groups`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HaGroup {
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub nodes: Option<String>,
+    #[serde(default)]
+    pub restricted: Option<u8>,
+    #[serde(default)]
+    pub nofailback: Option<u8>,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
+/// Resource pool summary returned by `GET /pools`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PoolSummary {
+    #[serde(default)]
+    pub poolid: String,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
+/// Member entry inside [`PoolDetails`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PoolMember {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(rename = "type", default)]
+    pub member_type: Option<String>,
+    #[serde(default)]
+    pub node: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub vmid: Option<u64>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub storage: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+}
+
+/// Resource pool detail returned by `GET /pools/{poolid}`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PoolDetails {
+    #[serde(default)]
+    pub poolid: String,
+    #[serde(default)]
+    pub comment: Option<String>,
+    #[serde(default)]
+    pub members: Vec<PoolMember>,
+}
+
+/// Cluster replication job returned by `/cluster/replication`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ReplicationJob {
+    #[serde(default)]
+    pub id: String,
+    #[serde(rename = "type", default)]
+    pub job_type: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub guest: Option<u64>,
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub schedule: Option<String>,
+    #[serde(default)]
+    pub rate: Option<f64>,
+    #[serde(default)]
+    pub disable: Option<u8>,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1138,5 +1538,62 @@ mod tests {
         assert!((gs.mem_pct.unwrap() - 25.0).abs() < 1e-6);
         assert_eq!(gs.disk_read_bps, Some(4096.0));
         assert_eq!(gs.disk_write_bps, Some(8192.0));
+    }
+
+    #[test]
+    fn test_tier2_models_deserialization() {
+        let pci: PciDevice = serde_json::from_str(
+            r#"{
+                "id": "0000:01:00.0",
+                "class": "0x030000",
+                "vendor": "0x10de",
+                "device": "0x2684",
+                "iommugroup": 12,
+                "mdev": 0
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(pci.display_vendor(), "0x10de");
+        assert_eq!(pci.display_device(), "0x2684");
+        assert_eq!(pci.iommugroup, Some(12));
+
+        let repos: AptRepositoriesResponse = serde_json::from_str(
+            r#"{
+                "digest": "abc",
+                "files": [{
+                    "path": "/etc/apt/sources.list.d/pve-enterprise.list",
+                    "file-type": "list",
+                    "repositories": [{
+                        "Enabled": 1,
+                        "Types": ["deb"],
+                        "URIs": ["https://enterprise.proxmox.com/debian/pve"],
+                        "Suites": ["bookworm"],
+                        "Components": ["pve-enterprise"]
+                    }]
+                }],
+                "standard-repos": [{"handle": "no-subscription", "status": 0}]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(repos.files.len(), 1);
+        assert!(repos.files[0].repositories[0].enabled);
+        assert_eq!(repos.standard_repos[0].status, Some(false));
+
+        let sched: BackupSchedule =
+            serde_json::from_str(r#"{"id":"backup-1","vmid":101,"enabled":1}"#).unwrap();
+        assert_eq!(sched.vmid.as_deref(), Some("101"));
+
+        let pool: PoolDetails = serde_json::from_str(
+            r#"{
+                "comment": "prod",
+                "members": [{"id": "qemu/201", "type": "qemu", "vmid": "201", "node": "pve04"}]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(pool.members[0].vmid, Some(201));
+
+        let rep: ReplicationJob =
+            serde_json::from_str(r#"{"id":"101-0","guest":"101","target":"pve02"}"#).unwrap();
+        assert_eq!(rep.guest, Some(101));
     }
 }
