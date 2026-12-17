@@ -4,12 +4,14 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 use futures::future::join_all;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tokio::sync::Semaphore;
 
 use crate::cli::{
-    StorageArgs, StorageCommands, StorageContentArgs, StorageDownloadArgs, StorageRmArgs,
+    StorageArgs, StorageCommands, StorageContentArgs, StorageDefAddArgs, StorageDefUpdateArgs,
+    StorageDownloadArgs, StorageRmArgs,
 };
+use crate::commands::node::insert_extra_json_pairs;
 use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_bytes, style_status, write_output};
@@ -24,6 +26,9 @@ pub async fn run(args: StorageArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -
         Some(StorageCommands::Content(c)) => run_content(c, cfg, out).await,
         Some(StorageCommands::Download(d)) => run_download(d, cfg, out).await,
         Some(StorageCommands::Rm(r)) => run_rm(r, cfg, out).await,
+        Some(StorageCommands::Add(a)) => run_def_add(a, cfg, out).await,
+        Some(StorageCommands::Update(u)) => run_def_update(u, cfg, out).await,
+        Some(StorageCommands::RmDef { storage }) => run_def_rm(&storage, cfg, out).await,
     }
 }
 
@@ -361,6 +366,132 @@ async fn run_rm(args: StorageRmArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
         rows,
         &res,
     )
+}
+
+pub(crate) fn build_storage_def_add_payload(args: &StorageDefAddArgs) -> Result<Value> {
+    let storage = args.storage.trim();
+    let storage_type = args.storage_type.trim();
+    if storage.is_empty() || storage_type.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "storage ID and --type must not be empty".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    map.insert("storage".to_string(), Value::String(storage.to_string()));
+    map.insert("type".to_string(), Value::String(storage_type.to_string()));
+    if let Some(c) = &args.content {
+        map.insert("content".to_string(), Value::String(c.clone()));
+    }
+    if let Some(n) = &args.nodes {
+        map.insert("nodes".to_string(), Value::String(n.clone()));
+    }
+    if let Some(e) = args.enable {
+        map.insert("disable".to_string(), Value::from(u8::from(!e)));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    Ok(Value::Object(map))
+}
+
+pub(crate) fn build_storage_def_update_payload(args: &StorageDefUpdateArgs) -> Result<Value> {
+    let mut map = Map::new();
+    if let Some(c) = &args.content {
+        map.insert("content".to_string(), Value::String(c.clone()));
+    }
+    if let Some(n) = &args.nodes {
+        map.insert("nodes".to_string(), Value::String(n.clone()));
+    }
+    if let Some(e) = args.enable {
+        map.insert("disable".to_string(), Value::from(u8::from(!e)));
+    }
+    if let Some(d) = &args.delete {
+        map.insert("delete".to_string(), Value::String(d.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    if map.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "storage update requires at least one field to update".to_string(),
+        ));
+    }
+    Ok(Value::Object(map))
+}
+
+fn render_storage_def_action(
+    storage: &str,
+    action: &str,
+    detail: Option<&str>,
+    format: OutputFormat,
+    out: &mut dyn Write,
+) -> Result<()> {
+    #[derive(Serialize)]
+    struct StorageDefResult {
+        storage: String,
+        action: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    }
+    let res = StorageDefResult {
+        storage: storage.to_string(),
+        action: action.to_string(),
+        detail: detail.map(ToString::to_string),
+    };
+    let rows = vec![vec![
+        res.storage.clone(),
+        res.action.clone(),
+        detail.unwrap_or("-").to_string(),
+    ]];
+    write_output(out, format, &["STORAGE", "ACTION", "DETAIL"], rows, &res)
+}
+
+async fn run_def_add(
+    args: StorageDefAddArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let payload = build_storage_def_add_payload(&args)?;
+    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(nodes[0])?;
+    client.add_storage_definition(&payload).await?;
+    render_storage_def_action(
+        args.storage.trim(),
+        "created",
+        Some(args.storage_type.trim()),
+        cfg.output,
+        out,
+    )
+}
+
+async fn run_def_update(
+    args: StorageDefUpdateArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let storage = args.storage.trim();
+    if storage.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "storage ID must not be empty".to_string(),
+        ));
+    }
+    let payload = build_storage_def_update_payload(&args)?;
+    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(nodes[0])?;
+    client.update_storage_definition(storage, &payload).await?;
+    render_storage_def_action(storage, "updated", None, cfg.output, out)
+}
+
+async fn run_def_rm(storage: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let trimmed = storage.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "storage ID must not be empty".to_string(),
+        ));
+    }
+    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(nodes[0])?;
+    client.delete_storage_definition(trimmed).await?;
+    render_storage_def_action(trimmed, "deleted", None, cfg.output, out)
 }
 
 /// List and inspect storage pools across configured Proxmox nodes.

@@ -13,9 +13,9 @@ use crate::cli::{
 };
 use crate::commands::ct::{
     apply_guest_config_mutation, normalize_indexed_device, parse_config_pairs, run_guest_backup,
-    run_guest_clone, run_guest_config, run_guest_migrate, run_guest_net, run_guest_power,
-    run_guest_power_args, run_guest_resize, run_guest_rm, run_guest_set, run_guest_stats,
-    run_guest_status, run_guest_tag, run_guest_template, run_guest_wait,
+    run_guest_clone, run_guest_config, run_guest_console, run_guest_migrate, run_guest_net,
+    run_guest_power, run_guest_power_args, run_guest_resize, run_guest_rm, run_guest_set,
+    run_guest_stats, run_guest_status, run_guest_tag, run_guest_template, run_guest_wait,
 };
 use crate::commands::templates::ensure_no_conflicting_backup_tasks;
 use crate::config::{OutputFormat, ResolvedConfig};
@@ -79,6 +79,9 @@ pub async fn run(args: VmArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
             run_guest_stats(stats_args, GuestKind::Qemu, cfg, out).await
         }
         VmCommands::Wait(wait_args) => run_guest_wait(wait_args, GuestKind::Qemu, cfg, out).await,
+        VmCommands::Console(console_args) => {
+            run_guest_console(console_args, GuestKind::Qemu, cfg, out).await
+        }
         VmCommands::Rm(rm_args) => run_guest_rm(rm_args, GuestKind::Qemu, cfg, out).await,
     }
 }

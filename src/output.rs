@@ -21,14 +21,14 @@ pub fn style_status(status: &str) -> String {
     let lower = status.to_ascii_lowercase();
     match lower.as_str() {
         "running" | "online" | "ok" | "active" | "env" | "keyring" | "cmd" | "quorate"
-        | "ready" => {
+        | "ready" | "health_ok" | "up" => {
             format!(
                 "{}",
                 status.if_supports_color(Stream::Stdout, |t| t.color(MOCHA_GREEN))
             )
         }
         "stopped" | "offline" | "err" | "error" | "inactive" | "disabled" | "missing"
-        | "invalid" | "no-quorum" => {
+        | "invalid" | "no-quorum" | "health_err" | "down" => {
             format!(
                 "{}",
                 status.if_supports_color(Stream::Stdout, |t| t.color(MOCHA_RED))

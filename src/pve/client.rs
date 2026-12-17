@@ -10,12 +10,14 @@ use url::Url;
 
 use crate::error::{PvectlError, Result};
 use crate::pve::models::{
-    AgentExecStart, AgentExecStatus, AgentFileReadResponse, AptRepositoriesResponse, AptUpdate,
-    AptVersion, BackupSchedule, ClusterLogEntry, ClusterMapping, ClusterStatusEntry, GuestKind,
-    GuestSummary, HaGroup, HaResource, InterfaceInfo, LogEntry, NodeCertificate, NodeInfo,
-    NodeNetworkInterface, NodeService, NodeSubscription, PciDevice, PoolDetails, PoolSummary,
-    QemuAgentNetworksResponse, RawLxcInterface, ReplicationJob, RrdDataPoint, SnapshotInfo,
-    StorageContentEntry, StorageEntry, TaskEntry, TaskStatus, TemplateInfo, UsbDevice, VersionInfo,
+    AccessAcl, AccessRole, AccessUser, AgentExecStart, AgentExecStatus, AgentFileReadResponse,
+    AptRepositoriesResponse, AptUpdate, AptVersion, BackupSchedule, CephMonitor, CephPool,
+    ClusterLogEntry, ClusterMapping, ClusterStatusEntry, FirewallAlias, FirewallRule,
+    FirewallSecurityGroup, GuestKind, GuestSummary, HaGroup, HaResource, InterfaceInfo, LogEntry,
+    MetricServer, NodeCertificate, NodeInfo, NodeNetworkInterface, NodeService, NodeSubscription,
+    PciDevice, PoolDetails, PoolSummary, QemuAgentNetworksResponse, RawLxcInterface,
+    ReplicationJob, RrdDataPoint, SdnVnet, SdnZone, SnapshotInfo, StorageContentEntry,
+    StorageEntry, TaskEntry, TaskStatus, TemplateInfo, UsbDevice, VersionInfo,
 };
 
 #[derive(Deserialize)]
@@ -1543,6 +1545,350 @@ impl ProxmoxClient {
             path.push_str(&ser.finish());
         }
         self.request(Method::DELETE, &path, None).await
+    }
+
+    // --- Tier 3: Ceph ---
+
+    /// Fetch Ceph status for a node (`GET /nodes/{node}/ceph/status`).
+    pub async fn get_ceph_status(&self, node: &str) -> Result<Value> {
+        let encoded_node = encode_path_segment(node);
+        let path = format!("nodes/{encoded_node}/ceph/status");
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Fetch cluster-wide Ceph status (`GET /cluster/ceph/status`).
+    pub async fn get_cluster_ceph_status(&self) -> Result<Value> {
+        self.request(Method::GET, "cluster/ceph/status", None).await
+    }
+
+    /// List Ceph pools on a node (`GET /nodes/{node}/ceph/pool`).
+    pub async fn get_ceph_pools(&self, node: &str) -> Result<Vec<CephPool>> {
+        let encoded_node = encode_path_segment(node);
+        let path = format!("nodes/{encoded_node}/ceph/pool");
+        let mut pools: Vec<CephPool> = self.request(Method::GET, &path, None).await?;
+        for pool in &mut pools {
+            if pool.node.is_empty() {
+                pool.node = node.to_string();
+            }
+        }
+        Ok(pools)
+    }
+
+    /// Create a Ceph pool on a node (`POST /nodes/{node}/ceph/pool`).
+    pub async fn create_ceph_pool(&self, node: &str, payload: &Value) -> Result<Value> {
+        let encoded_node = encode_path_segment(node);
+        let path = format!("nodes/{encoded_node}/ceph/pool");
+        self.request(Method::POST, &path, Some(payload)).await
+    }
+
+    /// Delete a Ceph pool on a node (`DELETE /nodes/{node}/ceph/pool/{name}?remove_storages={1|0}`).
+    pub async fn delete_ceph_pool(
+        &self,
+        node: &str,
+        name: &str,
+        remove_storages: bool,
+    ) -> Result<Value> {
+        let encoded_node = encode_path_segment(node);
+        let encoded_name = encode_path_segment(name);
+        let flag = if remove_storages { "1" } else { "0" };
+        let path = format!("nodes/{encoded_node}/ceph/pool/{encoded_name}?remove_storages={flag}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// Fetch raw Ceph OSD tree/list for a node (`GET /nodes/{node}/ceph/osd`).
+    pub async fn get_ceph_osds(&self, node: &str) -> Result<Value> {
+        let encoded_node = encode_path_segment(node);
+        let path = format!("nodes/{encoded_node}/ceph/osd");
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// List Ceph monitors on a node (`GET /nodes/{node}/ceph/mon`).
+    pub async fn get_ceph_monitors(&self, node: &str) -> Result<Vec<CephMonitor>> {
+        let encoded_node = encode_path_segment(node);
+        let path = format!("nodes/{encoded_node}/ceph/mon");
+        let mut mons: Vec<CephMonitor> = self.request(Method::GET, &path, None).await?;
+        for mon in &mut mons {
+            if mon.node.is_empty() {
+                mon.node = node.to_string();
+            }
+        }
+        Ok(mons)
+    }
+
+    // --- Tier 3: Firewall ---
+
+    /// List firewall rules (`GET {base_path}/rules`).
+    pub async fn get_firewall_rules(&self, base_path: &str) -> Result<Vec<FirewallRule>> {
+        let path = format!("{}/rules", base_path.trim_end_matches('/'));
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Add a firewall rule (`POST {base_path}/rules`).
+    pub async fn add_firewall_rule(&self, base_path: &str, payload: &Value) -> Result<Value> {
+        let path = format!("{}/rules", base_path.trim_end_matches('/'));
+        self.request(Method::POST, &path, Some(payload)).await
+    }
+
+    /// Delete a firewall rule (`DELETE {base_path}/rules/{pos}`).
+    pub async fn delete_firewall_rule(&self, base_path: &str, pos: u64) -> Result<Value> {
+        let path = format!("{}/rules/{pos}", base_path.trim_end_matches('/'));
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List firewall aliases (`GET {base_path}/aliases`).
+    pub async fn get_firewall_aliases(&self, base_path: &str) -> Result<Vec<FirewallAlias>> {
+        let path = format!("{}/aliases", base_path.trim_end_matches('/'));
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Create a firewall alias (`POST {base_path}/aliases`).
+    pub async fn create_firewall_alias(&self, base_path: &str, payload: &Value) -> Result<Value> {
+        let path = format!("{}/aliases", base_path.trim_end_matches('/'));
+        self.request(Method::POST, &path, Some(payload)).await
+    }
+
+    /// Update a firewall alias (`PUT {base_path}/aliases/{name}`).
+    pub async fn update_firewall_alias(
+        &self,
+        base_path: &str,
+        name: &str,
+        payload: &Value,
+    ) -> Result<Value> {
+        let encoded_name = encode_path_segment(name);
+        let path = format!("{}/aliases/{encoded_name}", base_path.trim_end_matches('/'));
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// Delete a firewall alias (`DELETE {base_path}/aliases/{name}`).
+    pub async fn delete_firewall_alias(&self, base_path: &str, name: &str) -> Result<Value> {
+        let encoded_name = encode_path_segment(name);
+        let path = format!("{}/aliases/{encoded_name}", base_path.trim_end_matches('/'));
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List cluster firewall security groups (`GET /cluster/firewall/groups`).
+    pub async fn get_security_groups(&self) -> Result<Vec<FirewallSecurityGroup>> {
+        self.request(Method::GET, "cluster/firewall/groups", None)
+            .await
+    }
+
+    /// Create a cluster firewall security group (`POST /cluster/firewall/groups`).
+    pub async fn create_security_group(&self, group: &str, comment: Option<&str>) -> Result<Value> {
+        let mut map = serde_json::Map::new();
+        map.insert("group".to_string(), Value::String(group.to_string()));
+        if let Some(c) = comment {
+            map.insert("comment".to_string(), Value::String(c.to_string()));
+        }
+        self.request(
+            Method::POST,
+            "cluster/firewall/groups",
+            Some(&Value::Object(map)),
+        )
+        .await
+    }
+
+    /// Delete a cluster firewall security group (`DELETE /cluster/firewall/groups/{group}`).
+    pub async fn delete_security_group(&self, group: &str) -> Result<Value> {
+        let encoded_group = encode_path_segment(group);
+        let path = format!("cluster/firewall/groups/{encoded_group}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List rules inside a firewall security group (`GET /cluster/firewall/groups/{group}`).
+    pub async fn get_security_group_rules(&self, group: &str) -> Result<Vec<FirewallRule>> {
+        let encoded_group = encode_path_segment(group);
+        let path = format!("cluster/firewall/groups/{encoded_group}");
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Add a rule to a firewall security group (`POST /cluster/firewall/groups/{group}`).
+    pub async fn add_security_group_rule(&self, group: &str, payload: &Value) -> Result<Value> {
+        let encoded_group = encode_path_segment(group);
+        let path = format!("cluster/firewall/groups/{encoded_group}");
+        self.request(Method::POST, &path, Some(payload)).await
+    }
+
+    /// Delete a rule from a firewall security group (`DELETE /cluster/firewall/groups/{group}/{pos}`).
+    pub async fn delete_security_group_rule(&self, group: &str, pos: u64) -> Result<Value> {
+        let encoded_group = encode_path_segment(group);
+        let path = format!("cluster/firewall/groups/{encoded_group}/{pos}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    // --- Tier 3: SDN ---
+
+    /// List SDN zones (`GET /cluster/sdn/zones`).
+    pub async fn get_sdn_zones(&self) -> Result<Vec<SdnZone>> {
+        self.request(Method::GET, "cluster/sdn/zones", None).await
+    }
+
+    /// Create an SDN zone (`POST /cluster/sdn/zones`).
+    pub async fn create_sdn_zone(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::POST, "cluster/sdn/zones", Some(payload))
+            .await
+    }
+
+    /// Delete an SDN zone (`DELETE /cluster/sdn/zones/{zone}`).
+    pub async fn delete_sdn_zone(&self, zone: &str) -> Result<Value> {
+        let encoded_zone = encode_path_segment(zone);
+        let path = format!("cluster/sdn/zones/{encoded_zone}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List SDN vnets (`GET /cluster/sdn/vnets`).
+    pub async fn get_sdn_vnets(&self) -> Result<Vec<SdnVnet>> {
+        self.request(Method::GET, "cluster/sdn/vnets", None).await
+    }
+
+    /// Create an SDN vnet (`POST /cluster/sdn/vnets`).
+    pub async fn create_sdn_vnet(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::POST, "cluster/sdn/vnets", Some(payload))
+            .await
+    }
+
+    /// Delete an SDN vnet (`DELETE /cluster/sdn/vnets/{vnet}`).
+    pub async fn delete_sdn_vnet(&self, vnet: &str) -> Result<Value> {
+        let encoded_vnet = encode_path_segment(vnet);
+        let path = format!("cluster/sdn/vnets/{encoded_vnet}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// Apply pending SDN changes across the cluster (`PUT /cluster/sdn`).
+    pub async fn apply_sdn(&self) -> Result<Value> {
+        self.request(Method::PUT, "cluster/sdn", None).await
+    }
+
+    // --- Tier 3: RBAC Access ---
+
+    /// List RBAC users (`GET /access/users`).
+    pub async fn get_users(&self) -> Result<Vec<AccessUser>> {
+        self.request(Method::GET, "access/users", None).await
+    }
+
+    /// Create an RBAC user (`POST /access/users`).
+    pub async fn create_user(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::POST, "access/users", Some(payload))
+            .await
+    }
+
+    /// Delete an RBAC user (`DELETE /access/users/{userid}`).
+    pub async fn delete_user(&self, userid: &str) -> Result<Value> {
+        let encoded_id = encode_path_segment(userid);
+        let path = format!("access/users/{encoded_id}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List RBAC roles (`GET /access/roles`).
+    pub async fn get_roles(&self) -> Result<Vec<AccessRole>> {
+        self.request(Method::GET, "access/roles", None).await
+    }
+
+    /// Create an RBAC role (`POST /access/roles`).
+    pub async fn create_role(&self, roleid: &str, privs: &str) -> Result<Value> {
+        let payload = json!({ "roleid": roleid, "privs": privs });
+        self.request(Method::POST, "access/roles", Some(&payload))
+            .await
+    }
+
+    /// Update an RBAC role (`PUT /access/roles/{roleid}`).
+    pub async fn update_role(&self, roleid: &str, privs: &str, append: bool) -> Result<Value> {
+        let encoded_id = encode_path_segment(roleid);
+        let path = format!("access/roles/{encoded_id}");
+        let mut map = serde_json::Map::new();
+        map.insert("privs".to_string(), Value::String(privs.to_string()));
+        if append {
+            map.insert("append".to_string(), Value::from(1));
+        }
+        self.request(Method::PUT, &path, Some(&Value::Object(map)))
+            .await
+    }
+
+    /// Delete an RBAC role (`DELETE /access/roles/{roleid}`).
+    pub async fn delete_role(&self, roleid: &str) -> Result<Value> {
+        let encoded_id = encode_path_segment(roleid);
+        let path = format!("access/roles/{encoded_id}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List RBAC ACL entries (`GET /access/acl`).
+    pub async fn get_acls(&self) -> Result<Vec<AccessAcl>> {
+        self.request(Method::GET, "access/acl", None).await
+    }
+
+    /// Update an RBAC ACL (`PUT /access/acl`).
+    pub async fn update_acl(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::PUT, "access/acl", Some(payload)).await
+    }
+
+    // --- Tier 3: Remaining Infrastructure Utilities ---
+
+    /// List external metric servers (`GET /cluster/metrics/server`).
+    pub async fn get_metric_servers(&self) -> Result<Vec<MetricServer>> {
+        self.request(Method::GET, "cluster/metrics/server", None)
+            .await
+    }
+
+    /// Fetch external metric server configuration (`GET /cluster/metrics/server/{id}`).
+    pub async fn get_metric_server(&self, id: &str) -> Result<Value> {
+        let encoded_id = encode_path_segment(id);
+        let path = format!("cluster/metrics/server/{encoded_id}");
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Create an external metric server (`POST /cluster/metrics/server`).
+    pub async fn create_metric_server(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::POST, "cluster/metrics/server", Some(payload))
+            .await
+    }
+
+    /// Update an external metric server (`PUT /cluster/metrics/server/{id}`).
+    pub async fn update_metric_server(&self, id: &str, payload: &Value) -> Result<Value> {
+        let encoded_id = encode_path_segment(id);
+        let path = format!("cluster/metrics/server/{encoded_id}");
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// Delete an external metric server (`DELETE /cluster/metrics/server/{id}`).
+    pub async fn delete_metric_server(&self, id: &str) -> Result<Value> {
+        let encoded_id = encode_path_segment(id);
+        let path = format!("cluster/metrics/server/{encoded_id}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// Add a cluster storage definition (`POST /storage`).
+    pub async fn add_storage_definition(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::POST, "storage", Some(payload)).await
+    }
+
+    /// Update a cluster storage definition (`PUT /storage/{storage}`).
+    pub async fn update_storage_definition(&self, storage: &str, payload: &Value) -> Result<Value> {
+        let encoded_storage = encode_path_segment(storage);
+        let path = format!("storage/{encoded_storage}");
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// Delete a cluster storage definition (`DELETE /storage/{storage}`).
+    pub async fn delete_storage_definition(&self, storage: &str) -> Result<Value> {
+        let encoded_storage = encode_path_segment(storage);
+        let path = format!("storage/{encoded_storage}");
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// Create a new Proxmox VE cluster (`POST /cluster/config`).
+    pub async fn create_cluster(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::POST, "cluster/config", Some(payload))
+            .await
+    }
+
+    /// Fetch cluster join metadata and fingerprint (`GET /cluster/config/join`).
+    pub async fn get_cluster_join_info(&self) -> Result<Value> {
+        self.request(Method::GET, "cluster/config/join", None).await
+    }
+
+    /// Join an existing Proxmox VE cluster (`POST /cluster/config/join`).
+    pub async fn join_cluster(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::POST, "cluster/config/join", Some(payload))
+            .await
     }
 }
 

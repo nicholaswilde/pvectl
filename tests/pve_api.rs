@@ -1927,3 +1927,498 @@ async fn test_tier2_api_methods() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn test_tier3_ceph_firewall_sdn_access_and_infra_api() {
+    let server = MockServer::start().await;
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    // --- #62 Ceph ---
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/ceph/status"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": { "health": { "status": "HEALTH_OK" } } })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ceph/status"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": { "health": { "status": "HEALTH_WARN" } } })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/ceph/pool"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": [{ "pool_name": "rbd", "pool": 1, "size": 3 }] })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/ceph/pool"))
+        .and(body_json(json!({ "name": "fast-rbd", "size": 3 })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:1:2:3:ceph:0:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/ceph/pool/fast-rbd"))
+        .and(query_param("remove_storages", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/ceph/pool/keep-storage"))
+        .and(query_param("remove_storages", "0"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/ceph/osd"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": { "flags": "noout", "root": { "children": [] } } })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/ceph/mon"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": [{ "name": "pve04", "quorum": 1, "rank": 0 }] })),
+        )
+        .mount(&server)
+        .await;
+
+    assert_eq!(
+        client.get_ceph_status("pve04").await.unwrap()["health"]["status"],
+        "HEALTH_OK"
+    );
+    assert_eq!(
+        client.get_cluster_ceph_status().await.unwrap()["health"]["status"],
+        "HEALTH_WARN"
+    );
+    let pools = client.get_ceph_pools("pve04").await.unwrap();
+    assert_eq!(pools[0].node, "pve04");
+    assert_eq!(pools[0].pool_name, "rbd");
+    client
+        .create_ceph_pool("pve04", &json!({ "name": "fast-rbd", "size": 3 }))
+        .await
+        .unwrap();
+    client
+        .delete_ceph_pool("pve04", "fast-rbd", true)
+        .await
+        .unwrap();
+    client
+        .delete_ceph_pool("pve04", "keep-storage", false)
+        .await
+        .unwrap();
+    assert_eq!(
+        client.get_ceph_osds("pve04").await.unwrap()["flags"],
+        "noout"
+    );
+    let mons = client.get_ceph_monitors("pve04").await.unwrap();
+    assert_eq!(mons[0].quorum, Some(true));
+
+    // --- #63 Firewall ---
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/rules"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "data": [{ "pos": 0, "type": "in", "action": "ACCEPT", "enable": 1 }] }),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/rules"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/firewall/rules/0"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/firewall/aliases"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": [{ "name": "lan", "cidr": "192.168.1.0/24" }] })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/firewall/aliases"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/firewall/aliases/lan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/firewall/aliases/lan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/groups"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": [{ "group": "web", "comment": "web ports" }] })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/groups"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/firewall/groups/web"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/groups/web"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": [{ "pos": 0, "type": "in", "action": "ACCEPT" }] })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/groups/web"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/firewall/groups/web/0"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    assert_eq!(
+        client.get_firewall_rules("cluster/firewall").await.unwrap()[0].enable,
+        Some(true)
+    );
+    client
+        .add_firewall_rule(
+            "cluster/firewall",
+            &json!({ "type": "in", "action": "ACCEPT" }),
+        )
+        .await
+        .unwrap();
+    client
+        .delete_firewall_rule("cluster/firewall", 0)
+        .await
+        .unwrap();
+    assert_eq!(
+        client
+            .get_firewall_aliases("nodes/pve04/firewall")
+            .await
+            .unwrap()[0]
+            .name,
+        "lan"
+    );
+    client
+        .create_firewall_alias(
+            "nodes/pve04/firewall",
+            &json!({ "name": "lan", "cidr": "192.168.1.0/24" }),
+        )
+        .await
+        .unwrap();
+    client
+        .update_firewall_alias(
+            "nodes/pve04/firewall",
+            "lan",
+            &json!({ "cidr": "10.0.0.0/8" }),
+        )
+        .await
+        .unwrap();
+    client
+        .delete_firewall_alias("nodes/pve04/firewall", "lan")
+        .await
+        .unwrap();
+    assert_eq!(client.get_security_groups().await.unwrap()[0].group, "web");
+    client
+        .create_security_group("web", Some("web ports"))
+        .await
+        .unwrap();
+    assert_eq!(
+        client.get_security_group_rules("web").await.unwrap().len(),
+        1
+    );
+    client
+        .add_security_group_rule("web", &json!({ "type": "in", "action": "ACCEPT" }))
+        .await
+        .unwrap();
+    client.delete_security_group_rule("web", 0).await.unwrap();
+    client.delete_security_group("web").await.unwrap();
+
+    // --- #64 SDN ---
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/sdn/zones"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "data": [{ "zone": "z1", "type": "vlan", "bridge": "vmbr0" }] }),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/sdn/zones"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/sdn/zones/z1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/sdn/vnets"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({ "data": [{ "vnet": "vn10", "zone": "z1", "vlanaware": 1 }] }),
+            ),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/sdn/vnets"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/sdn/vnets/vn10"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/sdn"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": "UPID:pve04:1:2:3:sdnreload:0:" })),
+        )
+        .mount(&server)
+        .await;
+
+    assert_eq!(client.get_sdn_zones().await.unwrap()[0].zone, "z1");
+    client
+        .create_sdn_zone(&json!({ "zone": "z1", "type": "vlan" }))
+        .await
+        .unwrap();
+    client.delete_sdn_zone("z1").await.unwrap();
+    assert_eq!(
+        client.get_sdn_vnets().await.unwrap()[0].vlanaware,
+        Some(true)
+    );
+    client
+        .create_sdn_vnet(&json!({ "vnet": "vn10", "zone": "z1" }))
+        .await
+        .unwrap();
+    client.delete_sdn_vnet("vn10").await.unwrap();
+    assert!(client
+        .apply_sdn()
+        .await
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .starts_with("UPID:"));
+
+    // --- #65 Access ---
+    Mock::given(method("GET"))
+        .and(path("/api2/json/access/users"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": [{ "userid": "alice@pve", "enable": 1 }] })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/users"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/access/users/alice@pve"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/access/roles"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({ "data": [{ "roleid": "AuditorPlus", "privs": "VM.Audit" }] }),
+            ),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/roles"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/access/roles/AuditorPlus"))
+        .and(body_json(
+            json!({ "privs": "Datastore.Audit", "append": 1 }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/access/roles/AuditorPlus"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/access/acl"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({ "data": [{ "path": "/", "type": "user", "ugid": "alice@pve", "roleid": "PVEAuditor", "propagate": 1 }] }),
+            ),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/access/acl"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    assert_eq!(client.get_users().await.unwrap()[0].userid, "alice@pve");
+    client
+        .create_user(&json!({ "userid": "alice@pve" }))
+        .await
+        .unwrap();
+    client.delete_user("alice@pve").await.unwrap();
+    assert_eq!(client.get_roles().await.unwrap()[0].roleid, "AuditorPlus");
+    client.create_role("AuditorPlus", "VM.Audit").await.unwrap();
+    client
+        .update_role("AuditorPlus", "Datastore.Audit", true)
+        .await
+        .unwrap();
+    client.delete_role("AuditorPlus").await.unwrap();
+    assert_eq!(client.get_acls().await.unwrap()[0].roleid, "PVEAuditor");
+    client
+        .update_acl(&json!({ "path": "/", "roles": "PVEAuditor", "users": "alice@pve" }))
+        .await
+        .unwrap();
+
+    // --- #66 Infra Utilities ---
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/metrics/server"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": [{ "id": "influx1", "type": "influxdb", "server": "10.0.0.5", "port": 8086, "disable": 0 }] })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/metrics/server/influx1"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": { "id": "influx1", "type": "influxdb" } })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/metrics/server"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/metrics/server/influx1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/metrics/server/influx1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/storage/nfs-bak"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/storage/nfs-bak"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/config"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": "UPID:pve04:1:2:3:clustercreate:0:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/config/join"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": { "preferred_node": "pve04", "nodelist": [] } })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/config/join"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": "UPID:pve04:1:2:3:clusterjoin:0:" })),
+        )
+        .mount(&server)
+        .await;
+
+    assert_eq!(client.get_metric_servers().await.unwrap()[0].id, "influx1");
+    assert_eq!(
+        client.get_metric_server("influx1").await.unwrap()["id"],
+        "influx1"
+    );
+    client
+        .create_metric_server(
+            &json!({ "id": "influx1", "type": "influxdb", "server": "10.0.0.5", "port": 8086 }),
+        )
+        .await
+        .unwrap();
+    client
+        .update_metric_server("influx1", &json!({ "port": 8087 }))
+        .await
+        .unwrap();
+    client.delete_metric_server("influx1").await.unwrap();
+    client
+        .add_storage_definition(&json!({ "storage": "nfs-bak", "type": "nfs" }))
+        .await
+        .unwrap();
+    client
+        .update_storage_definition("nfs-bak", &json!({ "content": "backup" }))
+        .await
+        .unwrap();
+    client.delete_storage_definition("nfs-bak").await.unwrap();
+    client
+        .create_cluster(&json!({ "clustername": "homelab" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        client.get_cluster_join_info().await.unwrap()["preferred_node"],
+        "pve04"
+    );
+    client
+        .join_cluster(&json!({ "hostname": "pve01", "fingerprint": "AA:BB", "password": "pw" }))
+        .await
+        .unwrap();
+}

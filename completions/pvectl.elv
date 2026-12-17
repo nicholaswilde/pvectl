@@ -42,7 +42,11 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand ct 'Create and manage LXC containers'
             cand vm 'Manage QEMU virtual machines'
             cand node 'Manage and run commands on Proxmox host nodes'
-            cand cluster 'Inspect Proxmox cluster quorum and membership status'
+            cand cluster 'Inspect Proxmox cluster quorum, status, metrics, and day-2 operations'
+            cand ceph 'Inspect Ceph health, status, pools, OSDs, and monitors'
+            cand firewall 'Manage Proxmox cluster, node, and guest firewall rules, aliases, and security groups'
+            cand sdn 'Manage Proxmox Software-Defined Networking (SDN) zones, vnets, and apply'
+            cand access 'Manage Proxmox RBAC users, roles, and ACLs'
             cand snap 'Manage guest snapshots'
             cand logs 'Fetch and filter node syslog entries'
             cand tasks 'List recent, running, or failed node tasks'
@@ -220,6 +224,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand net 'Manage LXC container network interfaces (`net0`, `net1`, ...)'
             cand stats 'Show RRD resource usage stats for an LXC container'
             cand wait 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
+            cand console 'Print the Proxmox web UI console URL for an LXC container'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -771,6 +776,22 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
         }
+        &'pvectl;ct;console'= {
+            cand --console-type 'Proxmox web console viewer type'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
         &'pvectl;ct;rm'= {
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
@@ -814,6 +835,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand net 'Manage LXC container network interfaces (`net0`, `net1`, ...)'
             cand stats 'Show RRD resource usage stats for an LXC container'
             cand wait 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
+            cand console 'Print the Proxmox web UI console URL for an LXC container'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -880,6 +902,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;ct;help;wait'= {
         }
+        &'pvectl;ct;help;console'= {
+        }
         &'pvectl;ct;help;rm'= {
         }
         &'pvectl;ct;help;help'= {
@@ -923,6 +947,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand usb 'Manage QEMU VM USB passthrough devices (`usb0`, ...)'
             cand stats 'Show RRD resource usage stats for a QEMU VM'
             cand wait 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
+            cand console 'Print the Proxmox web UI console URL for a QEMU VM'
             cand rm 'Destroy (remove) a QEMU VM (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -1655,6 +1680,22 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
         }
+        &'pvectl;vm;console'= {
+            cand --console-type 'Proxmox web console viewer type'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
         &'pvectl;vm;rm'= {
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
@@ -1702,6 +1743,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand usb 'Manage QEMU VM USB passthrough devices (`usb0`, ...)'
             cand stats 'Show RRD resource usage stats for a QEMU VM'
             cand wait 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
+            cand console 'Print the Proxmox web UI console URL for a QEMU VM'
             cand rm 'Destroy (remove) a QEMU VM (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -1790,6 +1832,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;vm;help;stats'= {
         }
         &'pvectl;vm;help;wait'= {
+        }
+        &'pvectl;vm;help;console'= {
         }
         &'pvectl;vm;help;rm'= {
         }
@@ -2684,6 +2728,10 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand ha 'Manage cluster High Availability (HA) resources and groups'
             cand pool 'Manage cluster resource pools'
             cand replication 'Manage cluster ZFS replication jobs'
+            cand metrics 'Manage cluster external metric servers (InfluxDB / Graphite)'
+            cand create 'Create a new Proxmox VE cluster (`POST /cluster/config`)'
+            cand join-info 'Fetch cluster join information and fingerprint (`GET /cluster/config/join`)'
+            cand join 'Join an existing Proxmox VE cluster (`POST /cluster/config/join`)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;cluster;status'= {
@@ -3407,6 +3455,209 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;cluster;replication;help;help'= {
         }
+        &'pvectl;cluster;metrics'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand ls 'List external metric servers'
+            cand show 'Show detailed configuration of a metric server'
+            cand create 'Create an external metric server'
+            cand update 'Update an external metric server'
+            cand rm 'Delete an external metric server'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;cluster;metrics;ls'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;cluster;metrics;show'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;cluster;metrics;create'= {
+            cand --type 'Metric server type (`influxdb` or `graphite`)'
+            cand --server 'Metric server hostname or IP'
+            cand --port 'Metric server port'
+            cand --proto 'Transport protocol (`udp`, `tcp`)'
+            cand --disable 'Disable (`true`) or enable (`false`) this metric server'
+            cand --server-timeout 'Metric server HTTP/network timeout in seconds'
+            cand --mtu 'UDP MTU size'
+            cand --bucket 'InfluxDB bucket'
+            cand --organization 'InfluxDB organization'
+            cand --token 'Direct InfluxDB API token (prefer --token-env or --token-cmd)'
+            cand --token-env 'Name of environment variable containing the InfluxDB token'
+            cand --token-cmd 'Command whose first stdout line provides the InfluxDB token'
+            cand --influxdbproto 'InfluxDB protocol (`udp`, `http`, `https`)'
+            cand --path 'Graphite root path prefix'
+            cand --extra 'Extra metric server parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;cluster;metrics;update'= {
+            cand --server 'Metric server hostname or IP'
+            cand --port 'Metric server port'
+            cand --proto 'Transport protocol (`udp`, `tcp`)'
+            cand --disable 'Disable (`true`) or enable (`false`) this metric server'
+            cand --server-timeout 'Metric server HTTP/network timeout in seconds'
+            cand --mtu 'UDP MTU size'
+            cand --bucket 'InfluxDB bucket'
+            cand --organization 'InfluxDB organization'
+            cand --token 'Direct InfluxDB API token (prefer --token-env or --token-cmd)'
+            cand --token-env 'Name of environment variable containing the InfluxDB token'
+            cand --token-cmd 'Command whose first stdout line provides the InfluxDB token'
+            cand --influxdbproto 'InfluxDB protocol (`udp`, `http`, `https`)'
+            cand --path 'Graphite root path prefix'
+            cand --delete 'Comma-separated option keys to delete'
+            cand --extra 'Extra metric server parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;cluster;metrics;rm'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;cluster;metrics;help'= {
+            cand ls 'List external metric servers'
+            cand show 'Show detailed configuration of a metric server'
+            cand create 'Create an external metric server'
+            cand update 'Update an external metric server'
+            cand rm 'Delete an external metric server'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;cluster;metrics;help;ls'= {
+        }
+        &'pvectl;cluster;metrics;help;show'= {
+        }
+        &'pvectl;cluster;metrics;help;create'= {
+        }
+        &'pvectl;cluster;metrics;help;update'= {
+        }
+        &'pvectl;cluster;metrics;help;rm'= {
+        }
+        &'pvectl;cluster;metrics;help;help'= {
+        }
+        &'pvectl;cluster;create'= {
+            cand --link0 'Primary corosync ring0 address/IP (`link0`)'
+            cand --link1 'Secondary corosync ring1 address/IP (`link1`)'
+            cand --extra 'Extra cluster creation parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --wait 'Wait for the cluster creation task to complete (bounded by --timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;cluster;join-info'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;cluster;join'= {
+            cand --fingerprint 'Expected TLS certificate SHA-256 fingerprint of the peer'
+            cand --password 'Direct root password for peer authentication (prefer --password-env or --password-cmd)'
+            cand --password-env 'Name of environment variable containing the peer password'
+            cand --password-cmd 'Command whose first stdout line provides the peer password'
+            cand --link0 'Local corosync link0 address/IP (`link0`)'
+            cand --extra 'Extra cluster join parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --force 'Force cluster join even if configuration warnings exist'
+            cand --wait 'Wait for the cluster join task to complete (bounded by --timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
         &'pvectl;cluster;help'= {
             cand status 'Show cluster quorum state and member votes'
             cand mapping 'Manage cluster PCI/USB hardware mappings'
@@ -3415,6 +3666,10 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand ha 'Manage cluster High Availability (HA) resources and groups'
             cand pool 'Manage cluster resource pools'
             cand replication 'Manage cluster ZFS replication jobs'
+            cand metrics 'Manage cluster external metric servers (InfluxDB / Graphite)'
+            cand create 'Create a new Proxmox VE cluster (`POST /cluster/config`)'
+            cand join-info 'Fetch cluster join information and fingerprint (`GET /cluster/config/join`)'
+            cand join 'Join an existing Proxmox VE cluster (`POST /cluster/config/join`)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;cluster;help;status'= {
@@ -3509,7 +3764,1256 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;cluster;help;replication;rm'= {
         }
+        &'pvectl;cluster;help;metrics'= {
+            cand ls 'List external metric servers'
+            cand show 'Show detailed configuration of a metric server'
+            cand create 'Create an external metric server'
+            cand update 'Update an external metric server'
+            cand rm 'Delete an external metric server'
+        }
+        &'pvectl;cluster;help;metrics;ls'= {
+        }
+        &'pvectl;cluster;help;metrics;show'= {
+        }
+        &'pvectl;cluster;help;metrics;create'= {
+        }
+        &'pvectl;cluster;help;metrics;update'= {
+        }
+        &'pvectl;cluster;help;metrics;rm'= {
+        }
+        &'pvectl;cluster;help;create'= {
+        }
+        &'pvectl;cluster;help;join-info'= {
+        }
+        &'pvectl;cluster;help;join'= {
+        }
         &'pvectl;cluster;help;help'= {
+        }
+        &'pvectl;ceph'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand health 'Show a compact, agent-friendly Ceph cluster health summary'
+            cand status 'Show detailed Ceph cluster status'
+            cand pools 'List, create, or delete Ceph pools'
+            cand osds 'List Ceph OSDs (flattens Proxmox 9 CRUSH tree and legacy arrays)'
+            cand monitors 'List Ceph monitors'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;ceph;health'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;ceph;status'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;ceph;pools'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand ls 'List Ceph pools'
+            cand create 'Create a Ceph pool'
+            cand rm 'Delete a Ceph pool (requires --force/--yes)'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;ceph;pools;ls'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;ceph;pools;create'= {
+            cand --size 'Replica count (`size`)'
+            cand --min-size 'Minimum replica count (`min_size`)'
+            cand --pg-num 'Placement group count (`pg_num`)'
+            cand --crush-rule 'CRUSH rule name'
+            cand --application 'Ceph pool application (`rbd`, `cephfs`, `rgw`)'
+            cand --add-storages 'Automatically add Proxmox storage definitions for the pool'
+            cand --extra 'Extra Ceph pool parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --wait 'Wait for the pool creation task to complete (bounded by --timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;ceph;pools;rm'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --remove-storages 'Also remove associated Proxmox storage definitions'
+            cand -f 'Confirm destructive pool deletion (required safety guard)'
+            cand -y 'Confirm destructive pool deletion (required safety guard)'
+            cand --force 'Confirm destructive pool deletion (required safety guard)'
+            cand --yes 'Confirm destructive pool deletion (required safety guard)'
+            cand --wait 'Wait for the pool deletion task to complete (bounded by --timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;ceph;pools;help'= {
+            cand ls 'List Ceph pools'
+            cand create 'Create a Ceph pool'
+            cand rm 'Delete a Ceph pool (requires --force/--yes)'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;ceph;pools;help;ls'= {
+        }
+        &'pvectl;ceph;pools;help;create'= {
+        }
+        &'pvectl;ceph;pools;help;rm'= {
+        }
+        &'pvectl;ceph;pools;help;help'= {
+        }
+        &'pvectl;ceph;osds'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;ceph;monitors'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;ceph;help'= {
+            cand health 'Show a compact, agent-friendly Ceph cluster health summary'
+            cand status 'Show detailed Ceph cluster status'
+            cand pools 'List, create, or delete Ceph pools'
+            cand osds 'List Ceph OSDs (flattens Proxmox 9 CRUSH tree and legacy arrays)'
+            cand monitors 'List Ceph monitors'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;ceph;help;health'= {
+        }
+        &'pvectl;ceph;help;status'= {
+        }
+        &'pvectl;ceph;help;pools'= {
+            cand ls 'List Ceph pools'
+            cand create 'Create a Ceph pool'
+            cand rm 'Delete a Ceph pool (requires --force/--yes)'
+        }
+        &'pvectl;ceph;help;pools;ls'= {
+        }
+        &'pvectl;ceph;help;pools;create'= {
+        }
+        &'pvectl;ceph;help;pools;rm'= {
+        }
+        &'pvectl;ceph;help;osds'= {
+        }
+        &'pvectl;ceph;help;monitors'= {
+        }
+        &'pvectl;ceph;help;help'= {
+        }
+        &'pvectl;firewall'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand rules 'List, add, or delete firewall rules'
+            cand aliases 'List, create, update, or delete firewall aliases'
+            cand groups 'Manage cluster firewall security groups and their rules'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;firewall;rules'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand ls 'List firewall rules'
+            cand add 'Add a firewall rule'
+            cand rm 'Delete a firewall rule by position'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;firewall;rules;ls'= {
+            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
+            cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;firewall;rules;add'= {
+            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
+            cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
+            cand --direction 'Rule direction/type (`in`, `out`, `forward`, or `group`)'
+            cand --action 'Rule action (`ACCEPT`, `DROP`, `REJECT`, or security group name)'
+            cand --enable 'Enable (`true`) or disable (`false`) the rule'
+            cand --proto 'Protocol (`tcp`, `udp`, `icmp`, etc.)'
+            cand --source 'Source IP/CIDR or alias'
+            cand --dest 'Destination IP/CIDR or alias'
+            cand --sport 'Source port or range'
+            cand --dport 'Destination port or range'
+            cand --iface 'Network interface name (e.g. `net0`, `vmbr0`)'
+            cand --macro 'Predefined Proxmox firewall macro (e.g. `SSH`, `HTTP`)'
+            cand --log 'Log level (`emerg`, `alert`, `crit`, `err`, `warning`, `notice`, `info`, `debug`, `nolog`)'
+            cand --comment 'Rule comment'
+            cand --pos 'Insert rule at explicit position index'
+            cand --extra 'Extra Proxmox firewall rule parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;firewall;rules;rm'= {
+            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
+            cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;firewall;rules;help'= {
+            cand ls 'List firewall rules'
+            cand add 'Add a firewall rule'
+            cand rm 'Delete a firewall rule by position'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;firewall;rules;help;ls'= {
+        }
+        &'pvectl;firewall;rules;help;add'= {
+        }
+        &'pvectl;firewall;rules;help;rm'= {
+        }
+        &'pvectl;firewall;rules;help;help'= {
+        }
+        &'pvectl;firewall;aliases'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand ls 'List firewall aliases'
+            cand create 'Create a firewall alias'
+            cand update 'Update a firewall alias'
+            cand rm 'Delete a firewall alias'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;firewall;aliases;ls'= {
+            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
+            cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;firewall;aliases;create'= {
+            cand --comment 'Optional alias comment'
+            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
+            cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;firewall;aliases;update'= {
+            cand --comment 'Optional alias comment'
+            cand --rename 'Rename the alias'
+            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
+            cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;firewall;aliases;rm'= {
+            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
+            cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;firewall;aliases;help'= {
+            cand ls 'List firewall aliases'
+            cand create 'Create a firewall alias'
+            cand update 'Update a firewall alias'
+            cand rm 'Delete a firewall alias'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;firewall;aliases;help;ls'= {
+        }
+        &'pvectl;firewall;aliases;help;create'= {
+        }
+        &'pvectl;firewall;aliases;help;update'= {
+        }
+        &'pvectl;firewall;aliases;help;rm'= {
+        }
+        &'pvectl;firewall;aliases;help;help'= {
+        }
+        &'pvectl;firewall;groups'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand ls 'List cluster firewall security groups'
+            cand create 'Create a cluster firewall security group'
+            cand rm 'Delete a cluster firewall security group'
+            cand rules 'List, add, or delete rules inside a security group'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;firewall;groups;ls'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;firewall;groups;create'= {
+            cand --comment 'Optional comment'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;firewall;groups;rm'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;firewall;groups;rules'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand ls 'List rules in the security group'
+            cand add 'Add a rule to the security group'
+            cand rm 'Delete a rule from the security group by position'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;firewall;groups;rules;ls'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;firewall;groups;rules;add'= {
+            cand --direction 'Rule direction/type (`in`, `out`, `forward`, or `group`)'
+            cand --action 'Rule action (`ACCEPT`, `DROP`, `REJECT`, or security group name)'
+            cand --enable 'Enable (`true`) or disable (`false`) the rule'
+            cand --proto 'Protocol (`tcp`, `udp`, `icmp`, etc.)'
+            cand --source 'Source IP/CIDR or alias'
+            cand --dest 'Destination IP/CIDR or alias'
+            cand --sport 'Source port or range'
+            cand --dport 'Destination port or range'
+            cand --iface 'Network interface name (e.g. `net0`, `vmbr0`)'
+            cand --macro 'Predefined Proxmox firewall macro (e.g. `SSH`, `HTTP`)'
+            cand --log 'Log level (`emerg`, `alert`, `crit`, `err`, `warning`, `notice`, `info`, `debug`, `nolog`)'
+            cand --comment 'Rule comment'
+            cand --pos 'Insert rule at explicit position index'
+            cand --extra 'Extra Proxmox firewall rule parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;firewall;groups;rules;rm'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;firewall;groups;rules;help'= {
+            cand ls 'List rules in the security group'
+            cand add 'Add a rule to the security group'
+            cand rm 'Delete a rule from the security group by position'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;firewall;groups;rules;help;ls'= {
+        }
+        &'pvectl;firewall;groups;rules;help;add'= {
+        }
+        &'pvectl;firewall;groups;rules;help;rm'= {
+        }
+        &'pvectl;firewall;groups;rules;help;help'= {
+        }
+        &'pvectl;firewall;groups;help'= {
+            cand ls 'List cluster firewall security groups'
+            cand create 'Create a cluster firewall security group'
+            cand rm 'Delete a cluster firewall security group'
+            cand rules 'List, add, or delete rules inside a security group'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;firewall;groups;help;ls'= {
+        }
+        &'pvectl;firewall;groups;help;create'= {
+        }
+        &'pvectl;firewall;groups;help;rm'= {
+        }
+        &'pvectl;firewall;groups;help;rules'= {
+            cand ls 'List rules in the security group'
+            cand add 'Add a rule to the security group'
+            cand rm 'Delete a rule from the security group by position'
+        }
+        &'pvectl;firewall;groups;help;rules;ls'= {
+        }
+        &'pvectl;firewall;groups;help;rules;add'= {
+        }
+        &'pvectl;firewall;groups;help;rules;rm'= {
+        }
+        &'pvectl;firewall;groups;help;help'= {
+        }
+        &'pvectl;firewall;help'= {
+            cand rules 'List, add, or delete firewall rules'
+            cand aliases 'List, create, update, or delete firewall aliases'
+            cand groups 'Manage cluster firewall security groups and their rules'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;firewall;help;rules'= {
+            cand ls 'List firewall rules'
+            cand add 'Add a firewall rule'
+            cand rm 'Delete a firewall rule by position'
+        }
+        &'pvectl;firewall;help;rules;ls'= {
+        }
+        &'pvectl;firewall;help;rules;add'= {
+        }
+        &'pvectl;firewall;help;rules;rm'= {
+        }
+        &'pvectl;firewall;help;aliases'= {
+            cand ls 'List firewall aliases'
+            cand create 'Create a firewall alias'
+            cand update 'Update a firewall alias'
+            cand rm 'Delete a firewall alias'
+        }
+        &'pvectl;firewall;help;aliases;ls'= {
+        }
+        &'pvectl;firewall;help;aliases;create'= {
+        }
+        &'pvectl;firewall;help;aliases;update'= {
+        }
+        &'pvectl;firewall;help;aliases;rm'= {
+        }
+        &'pvectl;firewall;help;groups'= {
+            cand ls 'List cluster firewall security groups'
+            cand create 'Create a cluster firewall security group'
+            cand rm 'Delete a cluster firewall security group'
+            cand rules 'List, add, or delete rules inside a security group'
+        }
+        &'pvectl;firewall;help;groups;ls'= {
+        }
+        &'pvectl;firewall;help;groups;create'= {
+        }
+        &'pvectl;firewall;help;groups;rm'= {
+        }
+        &'pvectl;firewall;help;groups;rules'= {
+            cand ls 'List rules in the security group'
+            cand add 'Add a rule to the security group'
+            cand rm 'Delete a rule from the security group by position'
+        }
+        &'pvectl;firewall;help;groups;rules;ls'= {
+        }
+        &'pvectl;firewall;help;groups;rules;add'= {
+        }
+        &'pvectl;firewall;help;groups;rules;rm'= {
+        }
+        &'pvectl;firewall;help;help'= {
+        }
+        &'pvectl;sdn'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand zones 'List, create, or delete SDN zones'
+            cand vnets 'List, create, or delete SDN virtual networks (vnets)'
+            cand apply 'Apply pending SDN configuration across the cluster (`PUT /cluster/sdn`)'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;sdn;zones'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand ls 'List SDN zones'
+            cand create 'Create an SDN zone'
+            cand rm 'Delete an SDN zone'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;sdn;zones;ls'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;sdn;zones;create'= {
+            cand --type 'Zone plugin type (`simple`, `vlan`, `qinq`, `vxlan`, `evpn`)'
+            cand --bridge 'Underlying bridge name (for `vlan` / `qinq` zones)'
+            cand --mtu 'Zone MTU'
+            cand --nodes 'Comma-separated cluster node names'
+            cand --tag 'Service VLAN tag'
+            cand --ipam 'IPAM plugin ID'
+            cand --dns 'DNS plugin ID'
+            cand --dnszone 'DNS domain name'
+            cand --extra 'Extra SDN zone parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;sdn;zones;rm'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;sdn;zones;help'= {
+            cand ls 'List SDN zones'
+            cand create 'Create an SDN zone'
+            cand rm 'Delete an SDN zone'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;sdn;zones;help;ls'= {
+        }
+        &'pvectl;sdn;zones;help;create'= {
+        }
+        &'pvectl;sdn;zones;help;rm'= {
+        }
+        &'pvectl;sdn;zones;help;help'= {
+        }
+        &'pvectl;sdn;vnets'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand ls 'List SDN vnets'
+            cand create 'Create an SDN vnet'
+            cand rm 'Delete an SDN vnet'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;sdn;vnets;ls'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;sdn;vnets;create'= {
+            cand --zone 'Owning SDN zone ID'
+            cand --alias 'Optional vnet alias/description'
+            cand --tag 'VLAN/VXLAN tag'
+            cand --vlanaware 'Enable (`true`) or disable (`false`) VLAN awareness'
+            cand --extra 'Extra SDN vnet parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;sdn;vnets;rm'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;sdn;vnets;help'= {
+            cand ls 'List SDN vnets'
+            cand create 'Create an SDN vnet'
+            cand rm 'Delete an SDN vnet'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;sdn;vnets;help;ls'= {
+        }
+        &'pvectl;sdn;vnets;help;create'= {
+        }
+        &'pvectl;sdn;vnets;help;rm'= {
+        }
+        &'pvectl;sdn;vnets;help;help'= {
+        }
+        &'pvectl;sdn;apply'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --wait 'Wait for the SDN reload task to complete (bounded by --timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;sdn;help'= {
+            cand zones 'List, create, or delete SDN zones'
+            cand vnets 'List, create, or delete SDN virtual networks (vnets)'
+            cand apply 'Apply pending SDN configuration across the cluster (`PUT /cluster/sdn`)'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;sdn;help;zones'= {
+            cand ls 'List SDN zones'
+            cand create 'Create an SDN zone'
+            cand rm 'Delete an SDN zone'
+        }
+        &'pvectl;sdn;help;zones;ls'= {
+        }
+        &'pvectl;sdn;help;zones;create'= {
+        }
+        &'pvectl;sdn;help;zones;rm'= {
+        }
+        &'pvectl;sdn;help;vnets'= {
+            cand ls 'List SDN vnets'
+            cand create 'Create an SDN vnet'
+            cand rm 'Delete an SDN vnet'
+        }
+        &'pvectl;sdn;help;vnets;ls'= {
+        }
+        &'pvectl;sdn;help;vnets;create'= {
+        }
+        &'pvectl;sdn;help;vnets;rm'= {
+        }
+        &'pvectl;sdn;help;apply'= {
+        }
+        &'pvectl;sdn;help;help'= {
+        }
+        &'pvectl;access'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand users 'List, create, or delete RBAC users'
+            cand roles 'List, create, update, or delete RBAC roles'
+            cand acls 'List or update RBAC ACLs'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;access;users'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand ls 'List RBAC users'
+            cand create 'Create an RBAC user'
+            cand rm 'Delete an RBAC user'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;access;users;ls'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;access;users;create'= {
+            cand --password 'Direct user password (prefer --password-env or --password-cmd)'
+            cand --password-env 'Name of environment variable containing the user password'
+            cand --password-cmd 'Command whose first stdout line provides the user password'
+            cand --email 'Email address'
+            cand --firstname 'First name'
+            cand --lastname 'Last name'
+            cand --expire 'Account expiration Unix timestamp (0 for never)'
+            cand --enable 'Enable (`true`) or disable (`false`) the user account'
+            cand --comment 'User comment'
+            cand --groups 'Comma-separated group IDs'
+            cand --extra 'Extra Proxmox user parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;access;users;rm'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;access;users;help'= {
+            cand ls 'List RBAC users'
+            cand create 'Create an RBAC user'
+            cand rm 'Delete an RBAC user'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;access;users;help;ls'= {
+        }
+        &'pvectl;access;users;help;create'= {
+        }
+        &'pvectl;access;users;help;rm'= {
+        }
+        &'pvectl;access;users;help;help'= {
+        }
+        &'pvectl;access;roles'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand ls 'List RBAC roles'
+            cand create 'Create an RBAC role'
+            cand update 'Update an RBAC role''s privileges'
+            cand rm 'Delete an RBAC role'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;access;roles;ls'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;access;roles;create'= {
+            cand --privs 'Comma-separated privilege list (e.g. `VM.Audit,Datastore.Audit`)'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;access;roles;update'= {
+            cand --privs 'Comma-separated privilege list'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --append 'Append privileges to existing role rather than replacing'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;access;roles;rm'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;access;roles;help'= {
+            cand ls 'List RBAC roles'
+            cand create 'Create an RBAC role'
+            cand update 'Update an RBAC role''s privileges'
+            cand rm 'Delete an RBAC role'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;access;roles;help;ls'= {
+        }
+        &'pvectl;access;roles;help;create'= {
+        }
+        &'pvectl;access;roles;help;update'= {
+        }
+        &'pvectl;access;roles;help;rm'= {
+        }
+        &'pvectl;access;roles;help;help'= {
+        }
+        &'pvectl;access;acls'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand ls 'List RBAC ACL entries'
+            cand set 'Create, update, or remove an RBAC ACL entry'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;access;acls;ls'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;access;acls;set'= {
+            cand --roles 'Comma-separated role IDs'
+            cand --users 'Comma-separated user IDs'
+            cand --groups 'Comma-separated group IDs'
+            cand --tokens 'Comma-separated API token IDs'
+            cand --propagate 'Propagate ACL to child objects (`true` or `false`)'
+            cand --extra 'Extra ACL parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --delete 'Remove the specified ACL entry instead of adding it'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;access;acls;help'= {
+            cand ls 'List RBAC ACL entries'
+            cand set 'Create, update, or remove an RBAC ACL entry'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;access;acls;help;ls'= {
+        }
+        &'pvectl;access;acls;help;set'= {
+        }
+        &'pvectl;access;acls;help;help'= {
+        }
+        &'pvectl;access;help'= {
+            cand users 'List, create, or delete RBAC users'
+            cand roles 'List, create, update, or delete RBAC roles'
+            cand acls 'List or update RBAC ACLs'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;access;help;users'= {
+            cand ls 'List RBAC users'
+            cand create 'Create an RBAC user'
+            cand rm 'Delete an RBAC user'
+        }
+        &'pvectl;access;help;users;ls'= {
+        }
+        &'pvectl;access;help;users;create'= {
+        }
+        &'pvectl;access;help;users;rm'= {
+        }
+        &'pvectl;access;help;roles'= {
+            cand ls 'List RBAC roles'
+            cand create 'Create an RBAC role'
+            cand update 'Update an RBAC role''s privileges'
+            cand rm 'Delete an RBAC role'
+        }
+        &'pvectl;access;help;roles;ls'= {
+        }
+        &'pvectl;access;help;roles;create'= {
+        }
+        &'pvectl;access;help;roles;update'= {
+        }
+        &'pvectl;access;help;roles;rm'= {
+        }
+        &'pvectl;access;help;acls'= {
+            cand ls 'List RBAC ACL entries'
+            cand set 'Create, update, or remove an RBAC ACL entry'
+        }
+        &'pvectl;access;help;acls;ls'= {
+        }
+        &'pvectl;access;help;acls;set'= {
+        }
+        &'pvectl;access;help;help'= {
         }
         &'pvectl;snap'= {
             cand -C 'Explicit configuration file path'
@@ -3732,6 +5236,9 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand content 'List volumes inside a storage pool'
             cand download 'Download a remote file URL directly to Proxmox storage'
             cand rm 'Delete a volume from Proxmox storage (requires --force/--yes)'
+            cand add 'Add a cluster storage definition (`POST /storage`)'
+            cand update 'Update a cluster storage definition (`PUT /storage/{storage}`)'
+            cand rm-def 'Remove a cluster storage definition (`DELETE /storage/{storage}`)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;storage;content'= {
@@ -3790,10 +5297,68 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
         }
+        &'pvectl;storage;add'= {
+            cand --type 'Storage plugin type (e.g. `dir`, `nfs`, `cifs`, `zfspool`, `lvmthin`, `pbs`)'
+            cand --content 'Allowed content types (comma-separated, e.g. `images,rootdir,iso,vztmpl,backup`)'
+            cand --nodes 'Comma-separated list of cluster nodes allowed to use this storage'
+            cand --enable 'Enable (`true`) or disable (`false`) the storage definition'
+            cand --extra 'Extra Proxmox storage parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;storage;update'= {
+            cand --content 'Allowed content types (comma-separated)'
+            cand --nodes 'Comma-separated list of cluster nodes'
+            cand --enable 'Enable (`true`) or disable (`false`) the storage definition'
+            cand --delete 'Comma-separated option keys to delete'
+            cand --extra 'Extra Proxmox storage parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;storage;rm-def'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
         &'pvectl;storage;help'= {
             cand content 'List volumes inside a storage pool'
             cand download 'Download a remote file URL directly to Proxmox storage'
             cand rm 'Delete a volume from Proxmox storage (requires --force/--yes)'
+            cand add 'Add a cluster storage definition (`POST /storage`)'
+            cand update 'Update a cluster storage definition (`PUT /storage/{storage}`)'
+            cand rm-def 'Remove a cluster storage definition (`DELETE /storage/{storage}`)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;storage;help;content'= {
@@ -3801,6 +5366,12 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;storage;help;download'= {
         }
         &'pvectl;storage;help;rm'= {
+        }
+        &'pvectl;storage;help;add'= {
+        }
+        &'pvectl;storage;help;update'= {
+        }
+        &'pvectl;storage;help;rm-def'= {
         }
         &'pvectl;storage;help;help'= {
         }
@@ -4099,7 +5670,11 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand ct 'Create and manage LXC containers'
             cand vm 'Manage QEMU virtual machines'
             cand node 'Manage and run commands on Proxmox host nodes'
-            cand cluster 'Inspect Proxmox cluster quorum and membership status'
+            cand cluster 'Inspect Proxmox cluster quorum, status, metrics, and day-2 operations'
+            cand ceph 'Inspect Ceph health, status, pools, OSDs, and monitors'
+            cand firewall 'Manage Proxmox cluster, node, and guest firewall rules, aliases, and security groups'
+            cand sdn 'Manage Proxmox Software-Defined Networking (SDN) zones, vnets, and apply'
+            cand access 'Manage Proxmox RBAC users, roles, and ACLs'
             cand snap 'Manage guest snapshots'
             cand logs 'Fetch and filter node syslog entries'
             cand tasks 'List recent, running, or failed node tasks'
@@ -4148,6 +5723,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand net 'Manage LXC container network interfaces (`net0`, `net1`, ...)'
             cand stats 'Show RRD resource usage stats for an LXC container'
             cand wait 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
+            cand console 'Print the Proxmox web UI console URL for an LXC container'
             cand rm 'Destroy (remove) an LXC container (requires --force/--yes)'
         }
         &'pvectl;help;ct;create'= {
@@ -4213,6 +5789,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;help;ct;wait'= {
         }
+        &'pvectl;help;ct;console'= {
+        }
         &'pvectl;help;ct;rm'= {
         }
         &'pvectl;help;vm'= {
@@ -4241,6 +5819,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand usb 'Manage QEMU VM USB passthrough devices (`usb0`, ...)'
             cand stats 'Show RRD resource usage stats for a QEMU VM'
             cand wait 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections'
+            cand console 'Print the Proxmox web UI console URL for a QEMU VM'
             cand rm 'Destroy (remove) a QEMU VM (requires --force/--yes)'
         }
         &'pvectl;help;vm;create'= {
@@ -4328,6 +5907,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;help;vm;stats'= {
         }
         &'pvectl;help;vm;wait'= {
+        }
+        &'pvectl;help;vm;console'= {
         }
         &'pvectl;help;vm;rm'= {
         }
@@ -4449,6 +6030,10 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand ha 'Manage cluster High Availability (HA) resources and groups'
             cand pool 'Manage cluster resource pools'
             cand replication 'Manage cluster ZFS replication jobs'
+            cand metrics 'Manage cluster external metric servers (InfluxDB / Graphite)'
+            cand create 'Create a new Proxmox VE cluster (`POST /cluster/config`)'
+            cand join-info 'Fetch cluster join information and fingerprint (`GET /cluster/config/join`)'
+            cand join 'Join an existing Proxmox VE cluster (`POST /cluster/config/join`)'
         }
         &'pvectl;help;cluster;status'= {
         }
@@ -4542,6 +6127,175 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;help;cluster;replication;rm'= {
         }
+        &'pvectl;help;cluster;metrics'= {
+            cand ls 'List external metric servers'
+            cand show 'Show detailed configuration of a metric server'
+            cand create 'Create an external metric server'
+            cand update 'Update an external metric server'
+            cand rm 'Delete an external metric server'
+        }
+        &'pvectl;help;cluster;metrics;ls'= {
+        }
+        &'pvectl;help;cluster;metrics;show'= {
+        }
+        &'pvectl;help;cluster;metrics;create'= {
+        }
+        &'pvectl;help;cluster;metrics;update'= {
+        }
+        &'pvectl;help;cluster;metrics;rm'= {
+        }
+        &'pvectl;help;cluster;create'= {
+        }
+        &'pvectl;help;cluster;join-info'= {
+        }
+        &'pvectl;help;cluster;join'= {
+        }
+        &'pvectl;help;ceph'= {
+            cand health 'Show a compact, agent-friendly Ceph cluster health summary'
+            cand status 'Show detailed Ceph cluster status'
+            cand pools 'List, create, or delete Ceph pools'
+            cand osds 'List Ceph OSDs (flattens Proxmox 9 CRUSH tree and legacy arrays)'
+            cand monitors 'List Ceph monitors'
+        }
+        &'pvectl;help;ceph;health'= {
+        }
+        &'pvectl;help;ceph;status'= {
+        }
+        &'pvectl;help;ceph;pools'= {
+            cand ls 'List Ceph pools'
+            cand create 'Create a Ceph pool'
+            cand rm 'Delete a Ceph pool (requires --force/--yes)'
+        }
+        &'pvectl;help;ceph;pools;ls'= {
+        }
+        &'pvectl;help;ceph;pools;create'= {
+        }
+        &'pvectl;help;ceph;pools;rm'= {
+        }
+        &'pvectl;help;ceph;osds'= {
+        }
+        &'pvectl;help;ceph;monitors'= {
+        }
+        &'pvectl;help;firewall'= {
+            cand rules 'List, add, or delete firewall rules'
+            cand aliases 'List, create, update, or delete firewall aliases'
+            cand groups 'Manage cluster firewall security groups and their rules'
+        }
+        &'pvectl;help;firewall;rules'= {
+            cand ls 'List firewall rules'
+            cand add 'Add a firewall rule'
+            cand rm 'Delete a firewall rule by position'
+        }
+        &'pvectl;help;firewall;rules;ls'= {
+        }
+        &'pvectl;help;firewall;rules;add'= {
+        }
+        &'pvectl;help;firewall;rules;rm'= {
+        }
+        &'pvectl;help;firewall;aliases'= {
+            cand ls 'List firewall aliases'
+            cand create 'Create a firewall alias'
+            cand update 'Update a firewall alias'
+            cand rm 'Delete a firewall alias'
+        }
+        &'pvectl;help;firewall;aliases;ls'= {
+        }
+        &'pvectl;help;firewall;aliases;create'= {
+        }
+        &'pvectl;help;firewall;aliases;update'= {
+        }
+        &'pvectl;help;firewall;aliases;rm'= {
+        }
+        &'pvectl;help;firewall;groups'= {
+            cand ls 'List cluster firewall security groups'
+            cand create 'Create a cluster firewall security group'
+            cand rm 'Delete a cluster firewall security group'
+            cand rules 'List, add, or delete rules inside a security group'
+        }
+        &'pvectl;help;firewall;groups;ls'= {
+        }
+        &'pvectl;help;firewall;groups;create'= {
+        }
+        &'pvectl;help;firewall;groups;rm'= {
+        }
+        &'pvectl;help;firewall;groups;rules'= {
+            cand ls 'List rules in the security group'
+            cand add 'Add a rule to the security group'
+            cand rm 'Delete a rule from the security group by position'
+        }
+        &'pvectl;help;firewall;groups;rules;ls'= {
+        }
+        &'pvectl;help;firewall;groups;rules;add'= {
+        }
+        &'pvectl;help;firewall;groups;rules;rm'= {
+        }
+        &'pvectl;help;sdn'= {
+            cand zones 'List, create, or delete SDN zones'
+            cand vnets 'List, create, or delete SDN virtual networks (vnets)'
+            cand apply 'Apply pending SDN configuration across the cluster (`PUT /cluster/sdn`)'
+        }
+        &'pvectl;help;sdn;zones'= {
+            cand ls 'List SDN zones'
+            cand create 'Create an SDN zone'
+            cand rm 'Delete an SDN zone'
+        }
+        &'pvectl;help;sdn;zones;ls'= {
+        }
+        &'pvectl;help;sdn;zones;create'= {
+        }
+        &'pvectl;help;sdn;zones;rm'= {
+        }
+        &'pvectl;help;sdn;vnets'= {
+            cand ls 'List SDN vnets'
+            cand create 'Create an SDN vnet'
+            cand rm 'Delete an SDN vnet'
+        }
+        &'pvectl;help;sdn;vnets;ls'= {
+        }
+        &'pvectl;help;sdn;vnets;create'= {
+        }
+        &'pvectl;help;sdn;vnets;rm'= {
+        }
+        &'pvectl;help;sdn;apply'= {
+        }
+        &'pvectl;help;access'= {
+            cand users 'List, create, or delete RBAC users'
+            cand roles 'List, create, update, or delete RBAC roles'
+            cand acls 'List or update RBAC ACLs'
+        }
+        &'pvectl;help;access;users'= {
+            cand ls 'List RBAC users'
+            cand create 'Create an RBAC user'
+            cand rm 'Delete an RBAC user'
+        }
+        &'pvectl;help;access;users;ls'= {
+        }
+        &'pvectl;help;access;users;create'= {
+        }
+        &'pvectl;help;access;users;rm'= {
+        }
+        &'pvectl;help;access;roles'= {
+            cand ls 'List RBAC roles'
+            cand create 'Create an RBAC role'
+            cand update 'Update an RBAC role''s privileges'
+            cand rm 'Delete an RBAC role'
+        }
+        &'pvectl;help;access;roles;ls'= {
+        }
+        &'pvectl;help;access;roles;create'= {
+        }
+        &'pvectl;help;access;roles;update'= {
+        }
+        &'pvectl;help;access;roles;rm'= {
+        }
+        &'pvectl;help;access;acls'= {
+            cand ls 'List RBAC ACL entries'
+            cand set 'Create, update, or remove an RBAC ACL entry'
+        }
+        &'pvectl;help;access;acls;ls'= {
+        }
+        &'pvectl;help;access;acls;set'= {
+        }
         &'pvectl;help;snap'= {
             cand ls 'List snapshots for a guest'
             cand create 'Create a snapshot'
@@ -4573,12 +6327,21 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand content 'List volumes inside a storage pool'
             cand download 'Download a remote file URL directly to Proxmox storage'
             cand rm 'Delete a volume from Proxmox storage (requires --force/--yes)'
+            cand add 'Add a cluster storage definition (`POST /storage`)'
+            cand update 'Update a cluster storage definition (`PUT /storage/{storage}`)'
+            cand rm-def 'Remove a cluster storage definition (`DELETE /storage/{storage}`)'
         }
         &'pvectl;help;storage;content'= {
         }
         &'pvectl;help;storage;download'= {
         }
         &'pvectl;help;storage;rm'= {
+        }
+        &'pvectl;help;storage;add'= {
+        }
+        &'pvectl;help;storage;update'= {
+        }
+        &'pvectl;help;storage;rm-def'= {
         }
         &'pvectl;help;wake'= {
         }

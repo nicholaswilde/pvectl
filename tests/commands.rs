@@ -5,25 +5,36 @@ use std::time::Duration;
 
 use clap_complete::Shell;
 use pvectl::cli::{
-    AuthArgs, AuthCommands, BackupMode, Cli, ClusterArgs, ClusterBackupCreateArgs,
-    ClusterBackupScheduleArgs, ClusterBackupScheduleCommands, ClusterBackupUpdateArgs,
-    ClusterCommands, ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands, ClusterHaUpdateArgs,
+    AccessAclSetArgs, AccessAclsArgs, AccessAclsCommands, AccessArgs, AccessCommands,
+    AccessRoleCreateArgs, AccessRoleUpdateArgs, AccessRolesArgs, AccessRolesCommands,
+    AccessUserCreateArgs, AccessUsersArgs, AccessUsersCommands, AuthArgs, AuthCommands, BackupMode,
+    CephArgs, CephCommands, CephNodeTargetArgs, CephPoolCreateArgs, CephPoolRmArgs, CephPoolsArgs,
+    CephPoolsCommands, Cli, ClusterArgs, ClusterBackupCreateArgs, ClusterBackupScheduleArgs,
+    ClusterBackupScheduleCommands, ClusterBackupUpdateArgs, ClusterCommands, ClusterCreateArgs,
+    ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands, ClusterHaUpdateArgs, ClusterJoinArgs,
     ClusterLogArgs, ClusterMappingArgs, ClusterMappingCommands, ClusterMappingKind,
-    ClusterMappingKindArgs, ClusterMappingSetArgs, ClusterPoolArgs, ClusterPoolCommands,
-    ClusterPoolUpdateArgs, ClusterReplicationArgs, ClusterReplicationCommands,
-    ClusterReplicationCreateArgs, ClusterReplicationUpdateArgs, Commands, CtArgs, CtBackupArgs,
-    CtCommands, CtConvertArgs, CtCreateArgs, CtExportArgs, CtMountAddArgs, CtMountArgs,
-    CtMountCommands, CtRestoreArgs, ExecArgs, ExportCompress, GuestBackupArgs, GuestCloneArgs,
-    GuestMigrateArgs, GuestNetAddArgs, GuestNetArgs, GuestNetCommands, GuestPowerArgs,
-    GuestResizeArgs, GuestRmArgs, GuestSetArgs, GuestStatsArgs, GuestTagArgs, GuestTagCommands,
-    GuestTypeFilter, GuestWaitArgs, IpArgs, LogLevel, LogsArgs, LsArgs, NodeAptArgs,
-    NodeAptCommands, NodeArgs, NodeCertArgs, NodeCertCommands, NodeCertUploadArgs, NodeCommands,
-    NodeExecArgs, NodeNetArgs, NodeNetBondArgs, NodeNetBridgeArgs, NodeNetCommands,
-    NodeNetUpdateArgs, NodePciArgs, NodePullArgs, NodePushArgs, NodeRepoArgs, NodeRepoCommands,
-    NodeServiceActionArgs, NodeServicesArgs, NodeServicesCommands, NodeStatsArgs,
-    NodeSubscriptionArgs, NodeSubscriptionCommands, NodeUsbArgs, PullArgs, PushArgs, ResolveArgs,
-    ResourceTypeFilter, RrdTimeframe, SnapArgs, SnapCommands, StatusFilter, StorageArgs,
-    StorageCommands, StorageContentArgs, StorageDownloadArgs, StorageRmArgs, TaskStatusFilter,
+    ClusterMappingKindArgs, ClusterMappingSetArgs, ClusterMetricCreateArgs,
+    ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands, ClusterPoolArgs,
+    ClusterPoolCommands, ClusterPoolUpdateArgs, ClusterReplicationArgs, ClusterReplicationCommands,
+    ClusterReplicationCreateArgs, ClusterReplicationUpdateArgs, Commands, ConsoleType, CtArgs,
+    CtBackupArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtExportArgs, CtMountAddArgs,
+    CtMountArgs, CtMountCommands, CtRestoreArgs, ExecArgs, ExportCompress, FirewallAliasCreateArgs,
+    FirewallAliasRmArgs, FirewallAliasUpdateArgs, FirewallAliasesArgs, FirewallAliasesCommands,
+    FirewallArgs, FirewallCommands, FirewallGroupRulesArgs, FirewallGroupRulesCommands,
+    FirewallGroupsArgs, FirewallGroupsCommands, FirewallRuleAddArgs, FirewallRulePayloadArgs,
+    FirewallRuleRmArgs, FirewallRulesArgs, FirewallRulesCommands, FirewallScope,
+    FirewallTargetArgs, GuestBackupArgs, GuestCloneArgs, GuestConsoleArgs, GuestMigrateArgs,
+    GuestNetAddArgs, GuestNetArgs, GuestNetCommands, GuestPowerArgs, GuestResizeArgs, GuestRmArgs,
+    GuestSetArgs, GuestStatsArgs, GuestTagArgs, GuestTagCommands, GuestTypeFilter, GuestWaitArgs,
+    IpArgs, LogLevel, LogsArgs, LsArgs, NodeAptArgs, NodeAptCommands, NodeArgs, NodeCertArgs,
+    NodeCertCommands, NodeCertUploadArgs, NodeCommands, NodeExecArgs, NodeNetArgs, NodeNetBondArgs,
+    NodeNetBridgeArgs, NodeNetCommands, NodeNetUpdateArgs, NodePciArgs, NodePullArgs, NodePushArgs,
+    NodeRepoArgs, NodeRepoCommands, NodeServiceActionArgs, NodeServicesArgs, NodeServicesCommands,
+    NodeStatsArgs, NodeSubscriptionArgs, NodeSubscriptionCommands, NodeUsbArgs, PullArgs, PushArgs,
+    ResolveArgs, ResourceTypeFilter, RrdTimeframe, SdnArgs, SdnCommands, SdnVnetCreateArgs,
+    SdnVnetsArgs, SdnVnetsCommands, SdnZoneCreateArgs, SdnZonesArgs, SdnZonesCommands, SnapArgs,
+    SnapCommands, StatusFilter, StorageArgs, StorageCommands, StorageContentArgs,
+    StorageDefAddArgs, StorageDefUpdateArgs, StorageDownloadArgs, StorageRmArgs, TaskStatusFilter,
     TasksArgs, TasksCommands, TemplatesArgs, TemplatesCommands, TemplatesPruneArgs,
     TemplatesRefreshArgs, TemplatesUploadArgs, VmArgs, VmCloudinitArgs, VmCloudinitCommands,
     VmCloudinitSetArgs, VmCommands, VmCreateArgs, VmDiskAddArgs, VmDiskArgs, VmDiskCommands,
@@ -12982,4 +12993,1046 @@ async fn test_tier2_cluster_day2() {
     assert_eq!(pool_json["members"][0]["vmid"], 201);
 
     unsafe { std::env::remove_var(env_name) };
+}
+
+#[tokio::test]
+async fn test_tier3_ceph_commands_end_to_end() {
+    let dir = tempdir().unwrap();
+    let server = MockServer::start().await;
+    let env_name = "PVECTL_TEST_TIER3_CEPH_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=tok123") };
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "table", false);
+
+    let ceph_payload = json!({
+        "health": {
+            "status": "HEALTH_WARN",
+            "checks": {
+                "OSD_NEARFULL": {
+                    "severity": "HEALTH_WARN",
+                    "summary": { "message": "1 nearfull osd(s)" }
+                }
+            }
+        },
+        "quorum_names": ["pve04"],
+        "osdmap": { "osdmap": { "num_osds": 3, "num_up_osds": 3, "num_in_osds": 3 } },
+        "pgmap": {
+            "num_pgs": 128,
+            "bytes_used": 1073741824_u64,
+            "bytes_total": 4294967296_u64,
+            "pgs_by_state": [{ "state_name": "active+clean", "count": 128 }]
+        }
+    });
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ceph/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": ceph_payload })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/ceph/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": ceph_payload })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/ceph/pool"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{
+                "pool_name": "rbd",
+                "pool": 1,
+                "size": 3,
+                "min_size": 2,
+                "pg_num": 128,
+                "bytes_used": 1048576,
+                "percent_used": 12.5,
+                "crush_rule_name": "replicated_rule"
+            }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/ceph/pool"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:1:2:3:ceph:0:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/ceph/pool/rbd"))
+        .and(query_param("remove_storages", "1"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:1:2:3:ceph:0:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/tasks/UPID:pve04:1:2:3:ceph:0:/status",
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": { "status": "stopped", "exitstatus": "OK" } })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/ceph/osd"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "flags": "noout",
+                "root": {
+                    "type": "root",
+                    "children": [{
+                        "type": "osd",
+                        "id": 0,
+                        "name": "osd.0",
+                        "host": "pve04",
+                        "status": "up",
+                        "in": 1,
+                        "device_class": "nvme",
+                        "crush_weight": 1.8,
+                        "percent_used": 10.0,
+                        "pgs": 64
+                    }]
+                }
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/ceph/mon"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{
+                "name": "pve04",
+                "host": "pve04",
+                "addr": "192.0.2.10:6789",
+                "state": "running",
+                "quorum": 1,
+                "rank": 0
+            }]
+        })))
+        .mount(&server)
+        .await;
+
+    // ceph health (cluster) JSON <= 1024 bytes
+    let mut json_out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ceph(CephArgs {
+                command: CephCommands::Health(CephNodeTargetArgs::default()),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut json_out,
+    )
+    .await
+    .unwrap();
+    assert!(json_out.len() <= 1024);
+    let health_json: serde_json::Value = serde_json::from_slice(&json_out).unwrap();
+    assert_eq!(health_json["health"], "HEALTH_WARN");
+    assert_eq!(health_json["source"], "/cluster/ceph/status");
+
+    // ceph health (node-scoped) plain
+    let mut plain_out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ceph(CephArgs {
+                command: CephCommands::Health(CephNodeTargetArgs {
+                    node: Some("pve04".into()),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut plain_out,
+    )
+    .await
+    .unwrap();
+    assert!(String::from_utf8(plain_out)
+        .unwrap()
+        .contains("/nodes/pve04/ceph/status"));
+
+    // ceph pools rm without --force fails
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Ceph(CephArgs {
+                command: CephCommands::Pools(CephPoolsArgs {
+                    command: Some(CephPoolsCommands::Rm(CephPoolRmArgs {
+                        name: "rbd".into(),
+                        remove_storages: false,
+                        force: false,
+                        wait: false,
+                    })),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+    for cmd in [
+        CephCommands::Status(CephNodeTargetArgs::default()),
+        CephCommands::Pools(CephPoolsArgs { command: None }),
+        CephCommands::Pools(CephPoolsArgs {
+            command: Some(CephPoolsCommands::Create(CephPoolCreateArgs {
+                name: "rbd".into(),
+                size: Some(3),
+                min_size: Some(2),
+                pg_num: Some(128),
+                crush_rule: None,
+                application: Some("rbd".into()),
+                add_storages: Some(true),
+                wait: true,
+                extra: vec![],
+            })),
+        }),
+        CephCommands::Pools(CephPoolsArgs {
+            command: Some(CephPoolsCommands::Rm(CephPoolRmArgs {
+                name: "rbd".into(),
+                remove_storages: true,
+                force: true,
+                wait: true,
+            })),
+        }),
+        CephCommands::Osds(CephNodeTargetArgs::default()),
+        CephCommands::Monitors(CephNodeTargetArgs::default()),
+    ] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Ceph(CephArgs { command: cmd }),
+                cfg_path.clone(),
+                Some(OutputFormat::Table),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        assert!(!out.is_empty());
+    }
+
+    unsafe { std::env::remove_var(env_name) };
+}
+
+#[tokio::test]
+async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
+    let dir = tempdir().unwrap();
+    let server = MockServer::start().await;
+    let env_name = "PVECTL_TEST_TIER3_MAIN_TOK";
+    let pw_env = "PVECTL_TEST_TIER3_USER_PW";
+    let metric_tok_env = "PVECTL_TEST_TIER3_INFLUX_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!pvectl=tok123");
+        std::env::set_var(pw_env, "s3cr3t-user-pw-value");
+        std::env::set_var(metric_tok_env, "s3cr3t-influx-token-value");
+    }
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "table", false);
+
+    // Firewall mocks (cluster, node, guest LXC 101, groups)
+    for base in [
+        "/api2/json/cluster/firewall",
+        "/api2/json/nodes/pve04/firewall",
+        "/api2/json/nodes/pve04/lxc/101/firewall",
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("{base}/rules")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [{ "pos": 0, "type": "in", "action": "ACCEPT", "enable": 1, "proto": "tcp", "dport": "22" }]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(format!("{base}/rules")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+            .mount(&server)
+            .await;
+        Mock::given(method("DELETE"))
+            .and(path(format!("{base}/rules/0")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/aliases"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": [{ "name": "lan", "cidr": "192.168.1.0/24" }] })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/aliases"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/firewall/aliases/lan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/firewall/aliases/lan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/groups"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": [{ "group": "web", "comment": "web" }] })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/groups"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/firewall/groups/web"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/groups/web"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": [{ "pos": 0, "type": "in", "action": "ACCEPT" }] })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/groups/web"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/firewall/groups/web/0"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    for (cmd, node_override) in [
+        (
+            FirewallCommands::Rules(FirewallRulesArgs { command: None }),
+            None,
+        ),
+        (
+            FirewallCommands::Rules(FirewallRulesArgs {
+                command: Some(FirewallRulesCommands::Ls(FirewallTargetArgs::default())),
+            }),
+            Some("pve04"),
+        ),
+        (
+            FirewallCommands::Rules(FirewallRulesArgs {
+                command: Some(FirewallRulesCommands::Ls(FirewallTargetArgs {
+                    scope: Some(FirewallScope::Cluster),
+                    guest: None,
+                    guest_type: None,
+                })),
+            }),
+            Some("pve04"),
+        ),
+        (
+            FirewallCommands::Rules(FirewallRulesArgs {
+                command: Some(FirewallRulesCommands::Ls(FirewallTargetArgs {
+                    scope: None,
+                    guest: Some("101".into()),
+                    guest_type: Some(GuestTypeFilter::Lxc),
+                })),
+            }),
+            Some("pve04"),
+        ),
+        (
+            FirewallCommands::Rules(FirewallRulesArgs {
+                command: Some(FirewallRulesCommands::Add(Box::new(FirewallRuleAddArgs {
+                    target: FirewallTargetArgs::default(),
+                    rule: FirewallRulePayloadArgs {
+                        direction: "in".into(),
+                        action: "ACCEPT".into(),
+                        enable: Some(true),
+                        proto: Some("tcp".into()),
+                        source: None,
+                        dest: None,
+                        sport: None,
+                        dport: Some("22".into()),
+                        iface: None,
+                        macro_name: None,
+                        log: None,
+                        comment: None,
+                        pos: None,
+                        extra: vec![],
+                    },
+                }))),
+            }),
+            None,
+        ),
+        (
+            FirewallCommands::Rules(FirewallRulesArgs {
+                command: Some(FirewallRulesCommands::Rm(FirewallRuleRmArgs {
+                    pos: 0,
+                    target: FirewallTargetArgs::default(),
+                })),
+            }),
+            None,
+        ),
+        (
+            FirewallCommands::Aliases(FirewallAliasesArgs { command: None }),
+            None,
+        ),
+        (
+            FirewallCommands::Aliases(FirewallAliasesArgs {
+                command: Some(FirewallAliasesCommands::Create(FirewallAliasCreateArgs {
+                    name: "lan".into(),
+                    cidr: "192.168.1.0/24".into(),
+                    comment: None,
+                    target: FirewallTargetArgs::default(),
+                })),
+            }),
+            None,
+        ),
+        (
+            FirewallCommands::Aliases(FirewallAliasesArgs {
+                command: Some(FirewallAliasesCommands::Update(FirewallAliasUpdateArgs {
+                    name: "lan".into(),
+                    cidr: "10.0.0.0/8".into(),
+                    comment: Some("updated".into()),
+                    rename: None,
+                    target: FirewallTargetArgs::default(),
+                })),
+            }),
+            None,
+        ),
+        (
+            FirewallCommands::Aliases(FirewallAliasesArgs {
+                command: Some(FirewallAliasesCommands::Rm(FirewallAliasRmArgs {
+                    name: "lan".into(),
+                    target: FirewallTargetArgs::default(),
+                })),
+            }),
+            None,
+        ),
+        (
+            FirewallCommands::Groups(FirewallGroupsArgs { command: None }),
+            None,
+        ),
+        (
+            FirewallCommands::Groups(FirewallGroupsArgs {
+                command: Some(FirewallGroupsCommands::Create {
+                    name: "web".into(),
+                    comment: Some("web".into()),
+                }),
+            }),
+            None,
+        ),
+        (
+            FirewallCommands::Groups(FirewallGroupsArgs {
+                command: Some(FirewallGroupsCommands::Rules(Box::new(
+                    FirewallGroupRulesArgs {
+                        group: "web".into(),
+                        command: None,
+                    },
+                ))),
+            }),
+            None,
+        ),
+        (
+            FirewallCommands::Groups(FirewallGroupsArgs {
+                command: Some(FirewallGroupsCommands::Rules(Box::new(
+                    FirewallGroupRulesArgs {
+                        group: "web".into(),
+                        command: Some(FirewallGroupRulesCommands::Add(Box::new(
+                            FirewallRulePayloadArgs {
+                                direction: "in".into(),
+                                action: "ACCEPT".into(),
+                                enable: None,
+                                proto: Some("tcp".into()),
+                                source: None,
+                                dest: None,
+                                sport: None,
+                                dport: Some("443".into()),
+                                iface: None,
+                                macro_name: None,
+                                log: None,
+                                comment: None,
+                                pos: None,
+                                extra: vec![],
+                            },
+                        ))),
+                    },
+                ))),
+            }),
+            None,
+        ),
+        (
+            FirewallCommands::Groups(FirewallGroupsArgs {
+                command: Some(FirewallGroupsCommands::Rules(Box::new(
+                    FirewallGroupRulesArgs {
+                        group: "web".into(),
+                        command: Some(FirewallGroupRulesCommands::Rm { pos: 0 }),
+                    },
+                ))),
+            }),
+            None,
+        ),
+        (
+            FirewallCommands::Groups(FirewallGroupsArgs {
+                command: Some(FirewallGroupsCommands::Rm { name: "web".into() }),
+            }),
+            None,
+        ),
+    ] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Firewall(FirewallArgs { command: cmd }),
+                cfg_path.clone(),
+                Some(OutputFormat::Table),
+                node_override,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        assert!(!out.is_empty());
+    }
+
+    // SDN mocks & commands
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/sdn/zones"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "data": [{ "zone": "z1", "type": "vlan", "bridge": "vmbr0" }] }),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/sdn/zones"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/sdn/zones/z1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/sdn/vnets"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({ "data": [{ "vnet": "vn10", "zone": "z1", "vlanaware": 1 }] }),
+            ),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/sdn/vnets"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/sdn/vnets/vn10"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/sdn"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:1:2:3:sdn:0:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/tasks/UPID:pve04:1:2:3:sdn:0:/status",
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": { "status": "stopped", "exitstatus": "OK" } })),
+        )
+        .mount(&server)
+        .await;
+
+    for cmd in [
+        SdnCommands::Zones(SdnZonesArgs { command: None }),
+        SdnCommands::Zones(SdnZonesArgs {
+            command: Some(SdnZonesCommands::Create(SdnZoneCreateArgs {
+                zone: "z1".into(),
+                zone_type: "vlan".into(),
+                bridge: Some("vmbr0".into()),
+                mtu: Some(1500),
+                nodes: None,
+                tag: None,
+                ipam: None,
+                dns: None,
+                dnszone: None,
+                extra: vec![],
+            })),
+        }),
+        SdnCommands::Vnets(SdnVnetsArgs { command: None }),
+        SdnCommands::Vnets(SdnVnetsArgs {
+            command: Some(SdnVnetsCommands::Create(SdnVnetCreateArgs {
+                vnet: "vn10".into(),
+                zone: "z1".into(),
+                alias: Some("prod".into()),
+                tag: Some(10),
+                vlanaware: Some(true),
+                extra: vec![],
+            })),
+        }),
+        SdnCommands::Apply { wait: true },
+        SdnCommands::Vnets(SdnVnetsArgs {
+            command: Some(SdnVnetsCommands::Rm {
+                vnet: "vn10".into(),
+            }),
+        }),
+        SdnCommands::Zones(SdnZonesArgs {
+            command: Some(SdnZonesCommands::Rm { zone: "z1".into() }),
+        }),
+    ] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Sdn(SdnArgs { command: cmd }),
+                cfg_path.clone(),
+                Some(OutputFormat::Plain),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        assert!(!out.is_empty());
+    }
+
+    // Access mocks & commands
+    Mock::given(method("GET"))
+        .and(path("/api2/json/access/users"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": [{ "userid": "alice@pve", "enable": 1 }] })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/users"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/access/users/alice@pve"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/access/roles"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(
+                json!({ "data": [{ "roleid": "AuditorPlus", "privs": "VM.Audit" }] }),
+            ),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/roles"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/access/roles/AuditorPlus"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/access/roles/AuditorPlus"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/access/acl"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "data": [{ "path": "/", "type": "user", "ugid": "alice@pve", "roleid": "PVEAuditor", "propagate": 1 }] }),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/access/acl"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    for cmd in [
+        AccessCommands::Users(AccessUsersArgs { command: None }),
+        AccessCommands::Users(AccessUsersArgs {
+            command: Some(AccessUsersCommands::Create(Box::new(
+                AccessUserCreateArgs {
+                    userid: "alice@pve".into(),
+                    password: None,
+                    password_env: Some(pw_env.into()),
+                    password_cmd: None,
+                    email: Some("alice@example.com".into()),
+                    firstname: Some("Alice".into()),
+                    lastname: None,
+                    expire: None,
+                    enable: Some(true),
+                    comment: None,
+                    groups: None,
+                    extra: vec![],
+                },
+            ))),
+        }),
+        AccessCommands::Users(AccessUsersArgs {
+            command: Some(AccessUsersCommands::Rm {
+                userid: "alice@pve".into(),
+            }),
+        }),
+        AccessCommands::Roles(AccessRolesArgs { command: None }),
+        AccessCommands::Roles(AccessRolesArgs {
+            command: Some(AccessRolesCommands::Create(AccessRoleCreateArgs {
+                roleid: "AuditorPlus".into(),
+                privs: "VM.Audit".into(),
+            })),
+        }),
+        AccessCommands::Roles(AccessRolesArgs {
+            command: Some(AccessRolesCommands::Update(AccessRoleUpdateArgs {
+                roleid: "AuditorPlus".into(),
+                privs: "Datastore.Audit".into(),
+                append: true,
+            })),
+        }),
+        AccessCommands::Roles(AccessRolesArgs {
+            command: Some(AccessRolesCommands::Rm {
+                roleid: "AuditorPlus".into(),
+            }),
+        }),
+        AccessCommands::Acls(AccessAclsArgs { command: None }),
+        AccessCommands::Acls(AccessAclsArgs {
+            command: Some(AccessAclsCommands::Set(AccessAclSetArgs {
+                path: "/".into(),
+                roles: "PVEAuditor".into(),
+                users: Some("alice@pve".into()),
+                groups: None,
+                tokens: None,
+                propagate: Some(true),
+                delete: false,
+                extra: vec![],
+            })),
+        }),
+    ] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Access(AccessArgs { command: cmd }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(!text.is_empty());
+        assert!(!text.contains("s3cr3t-user-pw-value"));
+    }
+
+    // #66 Infra mocks & commands (metrics, cluster create/join-info/join, storage defs, console)
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/metrics/server"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "data": [{ "id": "influx1", "type": "influxdb", "server": "10.0.0.5", "port": 8086, "disable": 0 }] }),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/metrics/server/influx1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "data": { "id": "influx1", "type": "influxdb", "port": 8086 } }),
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/metrics/server"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/metrics/server/influx1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/metrics/server/influx1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/config"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": "UPID:pve04:1:2:3:cluster:0:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/config/join"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "preferred_node": "pve04",
+                "nodelist": [{ "name": "pve04", "pve_addr": "192.0.2.10", "pve_fp": "AA:BB" }]
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/config/join"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": "UPID:pve04:1:2:3:cluster:0:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/tasks/UPID:pve04:1:2:3:cluster:0:/status",
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": { "status": "stopped", "exitstatus": "OK" } })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/storage/nfs-bak"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/storage/nfs-bak"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    for cmd in [
+        ClusterCommands::Metrics(ClusterMetricsArgs { command: None }),
+        ClusterCommands::Metrics(ClusterMetricsArgs {
+            command: Some(ClusterMetricsCommands::Show {
+                id: "influx1".into(),
+            }),
+        }),
+        ClusterCommands::Metrics(ClusterMetricsArgs {
+            command: Some(ClusterMetricsCommands::Create(ClusterMetricCreateArgs {
+                id: "influx1".into(),
+                server_type: "influxdb".into(),
+                server: "10.0.0.5".into(),
+                port: 8086,
+                proto: None,
+                disable: Some(false),
+                server_timeout: Some(10),
+                mtu: None,
+                bucket: Some("proxmox".into()),
+                organization: Some("homelab".into()),
+                token: None,
+                token_env: Some(metric_tok_env.into()),
+                token_cmd: None,
+                influxdbproto: Some("https".into()),
+                path: None,
+                extra: vec![],
+            })),
+        }),
+        ClusterCommands::Metrics(ClusterMetricsArgs {
+            command: Some(ClusterMetricsCommands::Update(ClusterMetricUpdateArgs {
+                id: "influx1".into(),
+                server: None,
+                port: Some(8087),
+                proto: None,
+                disable: None,
+                server_timeout: None,
+                mtu: None,
+                bucket: None,
+                organization: None,
+                token: None,
+                token_env: None,
+                token_cmd: None,
+                influxdbproto: None,
+                path: None,
+                delete: None,
+                extra: vec![],
+            })),
+        }),
+        ClusterCommands::Metrics(ClusterMetricsArgs {
+            command: Some(ClusterMetricsCommands::Rm {
+                id: "influx1".into(),
+            }),
+        }),
+        ClusterCommands::Create(ClusterCreateArgs {
+            clustername: "homelab".into(),
+            link0: Some("192.0.2.10".into()),
+            link1: None,
+            wait: true,
+            extra: vec![],
+        }),
+        ClusterCommands::JoinInfo,
+        ClusterCommands::Join(ClusterJoinArgs {
+            hostname: "pve01".into(),
+            fingerprint: "AA:BB".into(),
+            password: None,
+            password_env: Some(pw_env.into()),
+            password_cmd: None,
+            link0: None,
+            force: true,
+            wait: true,
+            extra: vec![],
+        }),
+    ] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Cluster(ClusterArgs { command: cmd }),
+                cfg_path.clone(),
+                Some(OutputFormat::Table),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(!text.is_empty());
+        assert!(!text.contains("s3cr3t-influx-token-value"));
+        assert!(!text.contains("s3cr3t-user-pw-value"));
+    }
+
+    for scmd in [
+        StorageCommands::Add(StorageDefAddArgs {
+            storage: "nfs-bak".into(),
+            storage_type: "nfs".into(),
+            content: Some("backup,iso".into()),
+            nodes: Some("pve04".into()),
+            enable: Some(true),
+            extra: vec!["server=10.0.0.10".into(), "export=/bak".into()],
+        }),
+        StorageCommands::Update(StorageDefUpdateArgs {
+            storage: "nfs-bak".into(),
+            content: Some("backup".into()),
+            nodes: None,
+            enable: None,
+            delete: None,
+            extra: vec![],
+        }),
+        StorageCommands::RmDef {
+            storage: "nfs-bak".into(),
+        },
+    ] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Storage(StorageArgs {
+                    content: None,
+                    active: false,
+                    command: Some(scmd),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Table),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        assert!(!out.is_empty());
+    }
+
+    // Console URL: zero-API fast-path (no token env needed!) + API discovery
+    let mut no_tok_cfg = dir.path().join("no_tok.toml");
+    fs::write(
+        &no_tok_cfg,
+        format!(
+            "[[nodes]]\nname = \"pve04\"\napi_url = \"{}\"\n",
+            server.uri()
+        ),
+    )
+    .unwrap();
+    let mut plain_console = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::Console(GuestConsoleArgs {
+                    target: "101".into(),
+                    console_type: ConsoleType::Novnc,
+                }),
+            }),
+            no_tok_cfg.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut plain_console,
+    )
+    .await
+    .unwrap();
+    let plain_url = String::from_utf8(plain_console).unwrap();
+    assert_eq!(
+        plain_url.trim(),
+        format!("{}/?console=lxc&novnc=1&vmid=101&node=pve04", server.uri())
+    );
+
+    // VM console via API discovery + JSON output
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("lxc.json")))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(fixture("qemu.json")))
+        .mount(&server)
+        .await;
+    let mut json_console = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Console(GuestConsoleArgs {
+                    target: "201".into(),
+                    console_type: ConsoleType::Xtermjs,
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut json_console,
+    )
+    .await
+    .unwrap();
+    let console_json: serde_json::Value = serde_json::from_slice(&json_console).unwrap();
+    assert_eq!(console_json["node"], "pve04");
+    assert_eq!(console_json["type"], "vm");
+    assert_eq!(console_json["vmid"], 201);
+    assert_eq!(console_json["console_type"], "xtermjs");
+    assert_eq!(
+        console_json["url"],
+        format!(
+            "{}/?console=kvm&xtermjs=1&vmid=201&node=pve04",
+            server.uri()
+        )
+    );
+
+    let _ = fs::remove_file(&mut no_tok_cfg);
+    unsafe {
+        std::env::remove_var(env_name);
+        std::env::remove_var(pw_env);
+        std::env::remove_var(metric_tok_env);
+    }
 }

@@ -1,0 +1,437 @@
+use std::io::Write;
+
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::cli::{
+    AccessAclSetArgs, AccessAclsCommands, AccessArgs, AccessCommands, AccessRoleCreateArgs,
+    AccessRoleUpdateArgs, AccessRolesCommands, AccessUserCreateArgs, AccessUsersCommands,
+};
+use crate::commands::node::{insert_extra_json_pairs, opt_text};
+use crate::commands::resolve_secret_input;
+use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
+use crate::error::{PvectlError, Result};
+use crate::output::{style_status, write_output};
+use crate::pve::client::ProxmoxClient;
+use crate::pve::MultiNodeCoordinator;
+
+/// Dispatch `pvectl access` subcommands.
+pub async fn run(args: AccessArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args.command {
+        AccessCommands::Users(u_args) => match u_args.command.unwrap_or(AccessUsersCommands::Ls) {
+            AccessUsersCommands::Ls => run_users_ls(cfg, out).await,
+            AccessUsersCommands::Create(create_args) => {
+                run_users_create(*create_args, cfg, out).await
+            }
+            AccessUsersCommands::Rm { userid } => run_users_rm(&userid, cfg, out).await,
+        },
+        AccessCommands::Roles(r_args) => match r_args.command.unwrap_or(AccessRolesCommands::Ls) {
+            AccessRolesCommands::Ls => run_roles_ls(cfg, out).await,
+            AccessRolesCommands::Create(create_args) => {
+                run_roles_create(create_args, cfg, out).await
+            }
+            AccessRolesCommands::Update(update_args) => {
+                run_roles_update(update_args, cfg, out).await
+            }
+            AccessRolesCommands::Rm { roleid } => run_roles_rm(&roleid, cfg, out).await,
+        },
+        AccessCommands::Acls(a_args) => match a_args.command.unwrap_or(AccessAclsCommands::Ls) {
+            AccessAclsCommands::Ls => run_acls_ls(cfg, out).await,
+            AccessAclsCommands::Set(set_args) => run_acls_set(set_args, cfg, out).await,
+        },
+    }
+}
+
+fn primary_cluster_client(cfg: &ResolvedConfig) -> Result<ProxmoxClient> {
+    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    coord.client_for_node(nodes[0])
+}
+
+fn render_access_action(
+    resource: &str,
+    id: &str,
+    action: &str,
+    detail: Option<&str>,
+    format: OutputFormat,
+    out: &mut dyn Write,
+) -> Result<()> {
+    #[derive(Serialize)]
+    struct AccessActionResult {
+        resource: String,
+        id: String,
+        action: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    }
+    let res = AccessActionResult {
+        resource: resource.to_string(),
+        id: id.to_string(),
+        action: action.to_string(),
+        detail: detail.map(ToString::to_string),
+    };
+    let rows = vec![vec![
+        res.resource.clone(),
+        res.id.clone(),
+        res.action.clone(),
+        detail.unwrap_or("-").to_string(),
+    ]];
+    write_output(
+        out,
+        format,
+        &["RESOURCE", "ID", "ACTION", "DETAIL"],
+        rows,
+        &res,
+    )
+}
+
+async fn run_users_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let client = primary_cluster_client(cfg)?;
+    let mut users = client.get_users().await?;
+    users.sort_by(|a, b| a.userid.cmp(&b.userid));
+    let rows: Vec<Vec<String>> = users
+        .iter()
+        .map(|u| {
+            let enable_col = match u.enable {
+                Some(true) => {
+                    if cfg.output == OutputFormat::Table {
+                        style_status("ok")
+                    } else {
+                        "yes".to_string()
+                    }
+                }
+                Some(false) => {
+                    if cfg.output == OutputFormat::Table {
+                        style_status("disabled")
+                    } else {
+                        "no".to_string()
+                    }
+                }
+                None => "-".to_string(),
+            };
+            let full_name = match (u.firstname.as_deref(), u.lastname.as_deref()) {
+                (Some(f), Some(l)) if !f.is_empty() && !l.is_empty() => format!("{f} {l}"),
+                (Some(f), _) if !f.is_empty() => f.to_string(),
+                (_, Some(l)) if !l.is_empty() => l.to_string(),
+                _ => "-".to_string(),
+            };
+            vec![
+                u.userid.clone(),
+                enable_col,
+                full_name,
+                opt_text(u.email.as_deref()),
+                opt_text(u.groups.as_deref()),
+                opt_text(u.comment.as_deref()),
+            ]
+        })
+        .collect();
+    write_output(
+        out,
+        cfg.output,
+        &["USERID", "ENABLE", "NAME", "EMAIL", "GROUPS", "COMMENT"],
+        rows,
+        &users,
+    )
+}
+
+pub(crate) fn build_user_create_payload(args: &AccessUserCreateArgs) -> Result<Value> {
+    let userid = args.userid.trim();
+    if userid.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "userid must not be empty".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    map.insert("userid".to_string(), Value::String(userid.to_string()));
+    if let Some(pw) = resolve_secret_input(
+        args.password.as_deref(),
+        args.password_env.as_deref(),
+        args.password_cmd.as_deref(),
+        "password",
+    )? {
+        map.insert("password".to_string(), Value::String(pw));
+    }
+    if let Some(v) = &args.email {
+        map.insert("email".to_string(), Value::String(v.clone()));
+    }
+    if let Some(v) = &args.firstname {
+        map.insert("firstname".to_string(), Value::String(v.clone()));
+    }
+    if let Some(v) = &args.lastname {
+        map.insert("lastname".to_string(), Value::String(v.clone()));
+    }
+    if let Some(expire) = args.expire {
+        map.insert("expire".to_string(), Value::from(expire));
+    }
+    if let Some(enable) = args.enable {
+        map.insert("enable".to_string(), Value::from(u8::from(enable)));
+    }
+    if let Some(v) = &args.comment {
+        map.insert("comment".to_string(), Value::String(v.clone()));
+    }
+    if let Some(v) = &args.groups {
+        map.insert("groups".to_string(), Value::String(v.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    Ok(Value::Object(map))
+}
+
+async fn run_users_create(
+    args: AccessUserCreateArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let payload = build_user_create_payload(&args)?;
+    let client = primary_cluster_client(cfg)?;
+    client.create_user(&payload).await?;
+    render_access_action("user", args.userid.trim(), "created", None, cfg.output, out)
+}
+
+async fn run_users_rm(userid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let trimmed = userid.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "userid must not be empty".to_string(),
+        ));
+    }
+    let client = primary_cluster_client(cfg)?;
+    client.delete_user(trimmed).await?;
+    render_access_action("user", trimmed, "deleted", None, cfg.output, out)
+}
+
+async fn run_roles_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let client = primary_cluster_client(cfg)?;
+    let mut roles = client.get_roles().await?;
+    roles.sort_by(|a, b| a.roleid.cmp(&b.roleid));
+    let rows: Vec<Vec<String>> = roles
+        .iter()
+        .map(|r| {
+            let special = match r.special {
+                Some(true) => "yes".to_string(),
+                Some(false) => "no".to_string(),
+                None => "-".to_string(),
+            };
+            vec![r.roleid.clone(), special, opt_text(r.privs.as_deref())]
+        })
+        .collect();
+    write_output(
+        out,
+        cfg.output,
+        &["ROLEID", "SPECIAL", "PRIVS"],
+        rows,
+        &roles,
+    )
+}
+
+async fn run_roles_create(
+    args: AccessRoleCreateArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let roleid = args.roleid.trim();
+    let privs = args.privs.trim();
+    if roleid.is_empty() || privs.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "roleid and --privs must not be empty".to_string(),
+        ));
+    }
+    let client = primary_cluster_client(cfg)?;
+    client.create_role(roleid, privs).await?;
+    render_access_action("role", roleid, "created", Some(privs), cfg.output, out)
+}
+
+async fn run_roles_update(
+    args: AccessRoleUpdateArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let roleid = args.roleid.trim();
+    let privs = args.privs.trim();
+    if roleid.is_empty() || privs.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "roleid and --privs must not be empty".to_string(),
+        ));
+    }
+    let client = primary_cluster_client(cfg)?;
+    client.update_role(roleid, privs, args.append).await?;
+    render_access_action("role", roleid, "updated", Some(privs), cfg.output, out)
+}
+
+async fn run_roles_rm(roleid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let trimmed = roleid.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "roleid must not be empty".to_string(),
+        ));
+    }
+    let client = primary_cluster_client(cfg)?;
+    client.delete_role(trimmed).await?;
+    render_access_action("role", trimmed, "deleted", None, cfg.output, out)
+}
+
+async fn run_acls_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let client = primary_cluster_client(cfg)?;
+    let mut acls = client.get_acls().await?;
+    acls.sort_by(|a, b| {
+        a.path
+            .cmp(&b.path)
+            .then_with(|| a.acl_type.cmp(&b.acl_type))
+            .then_with(|| a.ugid.cmp(&b.ugid))
+            .then_with(|| a.roleid.cmp(&b.roleid))
+    });
+    let rows: Vec<Vec<String>> = acls
+        .iter()
+        .map(|a| {
+            let prop = match a.propagate {
+                Some(true) => "yes".to_string(),
+                Some(false) => "no".to_string(),
+                None => "-".to_string(),
+            };
+            vec![
+                a.path.clone(),
+                a.acl_type.clone(),
+                a.ugid.clone(),
+                a.roleid.clone(),
+                prop,
+            ]
+        })
+        .collect();
+    write_output(
+        out,
+        cfg.output,
+        &["PATH", "TYPE", "UGID", "ROLEID", "PROPAGATE"],
+        rows,
+        &acls,
+    )
+}
+
+pub(crate) fn build_acl_set_payload(args: &AccessAclSetArgs) -> Result<Value> {
+    let path = args.path.trim();
+    let roles = args.roles.trim();
+    if path.is_empty() || roles.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "ACL path and --roles must not be empty".to_string(),
+        ));
+    }
+    if args.users.is_none()
+        && args.groups.is_none()
+        && args.tokens.is_none()
+        && args.extra.is_empty()
+    {
+        return Err(PvectlError::InvalidInput(
+            "access acls set requires at least one of --users, --groups, --tokens, or --extra"
+                .to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    map.insert("path".to_string(), Value::String(path.to_string()));
+    map.insert("roles".to_string(), Value::String(roles.to_string()));
+    if let Some(u) = &args.users {
+        map.insert("users".to_string(), Value::String(u.clone()));
+    }
+    if let Some(g) = &args.groups {
+        map.insert("groups".to_string(), Value::String(g.clone()));
+    }
+    if let Some(t) = &args.tokens {
+        map.insert("tokens".to_string(), Value::String(t.clone()));
+    }
+    if let Some(p) = args.propagate {
+        map.insert("propagate".to_string(), Value::from(u8::from(p)));
+    }
+    if args.delete {
+        map.insert("delete".to_string(), Value::from(1));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    Ok(Value::Object(map))
+}
+
+async fn run_acls_set(
+    args: AccessAclSetArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let payload = build_acl_set_payload(&args)?;
+    let client = primary_cluster_client(cfg)?;
+    client.update_acl(&payload).await?;
+    let action = if args.delete { "deleted" } else { "updated" };
+    render_access_action(
+        "acl",
+        args.path.trim(),
+        action,
+        Some(args.roles.trim()),
+        cfg.output,
+        out,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_build_user_create_payload_and_secret_exclusion() {
+        let ok = build_user_create_payload(&AccessUserCreateArgs {
+            userid: "alice@pve".to_string(),
+            password: None,
+            password_env: None,
+            password_cmd: None,
+            email: Some("alice@example.com".to_string()),
+            firstname: Some("Alice".to_string()),
+            lastname: None,
+            expire: Some(0),
+            enable: Some(true),
+            comment: None,
+            groups: Some("admins".to_string()),
+            extra: vec![],
+        })
+        .unwrap();
+        assert_eq!(ok["userid"], "alice@pve");
+        assert_eq!(ok["enable"], 1);
+        assert_eq!(ok["groups"], "admins");
+
+        let conflict = build_user_create_payload(&AccessUserCreateArgs {
+            userid: "alice@pve".to_string(),
+            password: Some("pw1".to_string()),
+            password_env: Some("PW_VAR".to_string()),
+            password_cmd: None,
+            email: None,
+            firstname: None,
+            lastname: None,
+            expire: None,
+            enable: None,
+            comment: None,
+            groups: None,
+            extra: vec![],
+        });
+        assert!(conflict.is_err());
+    }
+
+    #[test]
+    fn test_build_acl_set_payload_validation() {
+        let missing_principal = build_acl_set_payload(&AccessAclSetArgs {
+            path: "/".to_string(),
+            roles: "PVEAuditor".to_string(),
+            users: None,
+            groups: None,
+            tokens: None,
+            propagate: None,
+            delete: false,
+            extra: vec![],
+        });
+        assert!(missing_principal.is_err());
+
+        let valid = build_acl_set_payload(&AccessAclSetArgs {
+            path: "/vms/101".to_string(),
+            roles: "PVEVMUser".to_string(),
+            users: Some("alice@pve".to_string()),
+            groups: None,
+            tokens: None,
+            propagate: Some(true),
+            delete: false,
+            extra: vec![],
+        })
+        .unwrap();
+        assert_eq!(valid["path"], "/vms/101");
+        assert_eq!(valid["propagate"], 1);
+    }
+}

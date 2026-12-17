@@ -6,13 +6,15 @@ use serde_json::{Map, Value};
 
 use crate::cli::{
     ClusterArgs, ClusterBackupCreateArgs, ClusterBackupScheduleArgs, ClusterBackupScheduleCommands,
-    ClusterBackupUpdateArgs, ClusterCommands, ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands,
-    ClusterHaUpdateArgs, ClusterLogArgs, ClusterMappingArgs, ClusterMappingCommands,
-    ClusterMappingKind, ClusterMappingSetArgs, ClusterPoolArgs, ClusterPoolCommands,
-    ClusterPoolUpdateArgs, ClusterReplicationArgs, ClusterReplicationCommands,
+    ClusterBackupUpdateArgs, ClusterCommands, ClusterCreateArgs, ClusterHaAddArgs, ClusterHaArgs,
+    ClusterHaCommands, ClusterHaUpdateArgs, ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs,
+    ClusterMappingCommands, ClusterMappingKind, ClusterMappingSetArgs, ClusterMetricCreateArgs,
+    ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands, ClusterPoolArgs,
+    ClusterPoolCommands, ClusterPoolUpdateArgs, ClusterReplicationArgs, ClusterReplicationCommands,
     ClusterReplicationCreateArgs, ClusterReplicationUpdateArgs,
 };
-use crate::commands::node::{insert_extra_json_pairs, opt_text as opt_str};
+use crate::commands::node::{insert_extra_json_pairs, opt_text as opt_str, resolve_single_node};
+use crate::commands::resolve_secret_input;
 use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
@@ -30,6 +32,10 @@ pub async fn run(args: ClusterArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -
         ClusterCommands::Ha(ha_args) => run_ha(ha_args, cfg, out).await,
         ClusterCommands::Pool(pool_args) => run_pool(pool_args, cfg, out).await,
         ClusterCommands::Replication(rep_args) => run_replication(rep_args, cfg, out).await,
+        ClusterCommands::Metrics(m_args) => run_metrics(m_args, cfg, out).await,
+        ClusterCommands::Create(c_args) => run_cluster_create(c_args, cfg, out).await,
+        ClusterCommands::JoinInfo => run_cluster_join_info(cfg, out).await,
+        ClusterCommands::Join(j_args) => run_cluster_join(j_args, cfg, out).await,
     }
 }
 
@@ -886,6 +892,339 @@ async fn run_replication(
             render_cluster_action("replication", id.trim(), "deleted", None, cfg.output, out)
         }
     }
+}
+
+pub(crate) fn build_metric_create_payload(args: &ClusterMetricCreateArgs) -> Result<Value> {
+    let id = args.id.trim();
+    let server_type = args.server_type.trim();
+    let server = args.server.trim();
+    if id.is_empty() || server_type.is_empty() || server.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "metric server id, --type, and --server must not be empty".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    map.insert("id".to_string(), Value::String(id.to_string()));
+    map.insert("type".to_string(), Value::String(server_type.to_string()));
+    map.insert("server".to_string(), Value::String(server.to_string()));
+    map.insert("port".to_string(), Value::from(args.port));
+    if let Some(p) = &args.proto {
+        map.insert("proto".to_string(), Value::String(p.clone()));
+    }
+    if let Some(d) = args.disable {
+        map.insert("disable".to_string(), Value::from(u8::from(d)));
+    }
+    if let Some(t) = args.server_timeout {
+        map.insert("timeout".to_string(), Value::from(t));
+    }
+    if let Some(m) = args.mtu {
+        map.insert("mtu".to_string(), Value::from(m));
+    }
+    if let Some(b) = &args.bucket {
+        map.insert("bucket".to_string(), Value::String(b.clone()));
+    }
+    if let Some(o) = &args.organization {
+        map.insert("organization".to_string(), Value::String(o.clone()));
+    }
+    if let Some(tok) = resolve_secret_input(
+        args.token.as_deref(),
+        args.token_env.as_deref(),
+        args.token_cmd.as_deref(),
+        "token",
+    )? {
+        map.insert("token".to_string(), Value::String(tok));
+    }
+    if let Some(ip) = &args.influxdbproto {
+        map.insert("influxdbproto".to_string(), Value::String(ip.clone()));
+    }
+    if let Some(path) = &args.path {
+        map.insert("path".to_string(), Value::String(path.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    Ok(Value::Object(map))
+}
+
+pub(crate) fn build_metric_update_payload(args: &ClusterMetricUpdateArgs) -> Result<Value> {
+    let mut map = Map::new();
+    if let Some(s) = &args.server {
+        map.insert("server".to_string(), Value::String(s.clone()));
+    }
+    if let Some(p) = args.port {
+        map.insert("port".to_string(), Value::from(p));
+    }
+    if let Some(p) = &args.proto {
+        map.insert("proto".to_string(), Value::String(p.clone()));
+    }
+    if let Some(d) = args.disable {
+        map.insert("disable".to_string(), Value::from(u8::from(d)));
+    }
+    if let Some(t) = args.server_timeout {
+        map.insert("timeout".to_string(), Value::from(t));
+    }
+    if let Some(m) = args.mtu {
+        map.insert("mtu".to_string(), Value::from(m));
+    }
+    if let Some(b) = &args.bucket {
+        map.insert("bucket".to_string(), Value::String(b.clone()));
+    }
+    if let Some(o) = &args.organization {
+        map.insert("organization".to_string(), Value::String(o.clone()));
+    }
+    if let Some(tok) = resolve_secret_input(
+        args.token.as_deref(),
+        args.token_env.as_deref(),
+        args.token_cmd.as_deref(),
+        "token",
+    )? {
+        map.insert("token".to_string(), Value::String(tok));
+    }
+    if let Some(ip) = &args.influxdbproto {
+        map.insert("influxdbproto".to_string(), Value::String(ip.clone()));
+    }
+    if let Some(path) = &args.path {
+        map.insert("path".to_string(), Value::String(path.clone()));
+    }
+    if let Some(del) = &args.delete {
+        map.insert("delete".to_string(), Value::String(del.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    if map.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "cluster metrics update requires at least one field to update".to_string(),
+        ));
+    }
+    Ok(Value::Object(map))
+}
+
+async fn run_metrics(
+    args: ClusterMetricsArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let client = primary_cluster_client(cfg)?;
+    match args.command.unwrap_or(ClusterMetricsCommands::Ls) {
+        ClusterMetricsCommands::Ls => {
+            let mut items = client.get_metric_servers().await?;
+            items.sort_by(|a, b| a.id.cmp(&b.id));
+            let rows: Vec<Vec<String>> = items
+                .iter()
+                .map(|m| {
+                    let enabled = match m.disable {
+                        Some(true) => "no".to_string(),
+                        Some(false) | None => "yes".to_string(),
+                    };
+                    vec![
+                        m.id.clone(),
+                        opt_str(m.server_type.as_deref()),
+                        opt_str(m.server.as_deref()),
+                        m.port
+                            .map(|p| p.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                        enabled,
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["ID", "TYPE", "SERVER", "PORT", "ENABLED"],
+                rows,
+                &items,
+            )
+        }
+        ClusterMetricsCommands::Show { id } => {
+            let trimmed = id.trim();
+            let val = client.get_metric_server(trimmed).await?;
+            let rows: Vec<Vec<String>> = val
+                .as_object()
+                .map(|obj| {
+                    let mut pairs: Vec<(&String, &Value)> = obj.iter().collect();
+                    pairs.sort_by(|a, b| a.0.cmp(b.0));
+                    pairs
+                        .into_iter()
+                        .map(|(k, v)| {
+                            let val_str = match v {
+                                Value::String(s) => s.clone(),
+                                other => other.to_string(),
+                            };
+                            vec![k.clone(), val_str]
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            write_output(out, cfg.output, &["KEY", "VALUE"], rows, &val)
+        }
+        ClusterMetricsCommands::Create(create_args) => {
+            let payload = build_metric_create_payload(&create_args)?;
+            client.create_metric_server(&payload).await?;
+            render_cluster_action(
+                "metrics",
+                create_args.id.trim(),
+                "created",
+                Some(create_args.server_type.trim()),
+                cfg.output,
+                out,
+            )
+        }
+        ClusterMetricsCommands::Update(update_args) => {
+            let payload = build_metric_update_payload(&update_args)?;
+            client
+                .update_metric_server(update_args.id.trim(), &payload)
+                .await?;
+            render_cluster_action(
+                "metrics",
+                update_args.id.trim(),
+                "updated",
+                None,
+                cfg.output,
+                out,
+            )
+        }
+        ClusterMetricsCommands::Rm { id } => {
+            let trimmed = id.trim();
+            client.delete_metric_server(trimmed).await?;
+            render_cluster_action("metrics", trimmed, "deleted", None, cfg.output, out)
+        }
+    }
+}
+
+pub(crate) fn build_cluster_create_payload(args: &ClusterCreateArgs) -> Result<Value> {
+    let name = args.clustername.trim();
+    if name.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "clustername must not be empty".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    map.insert("clustername".to_string(), Value::String(name.to_string()));
+    if let Some(l0) = &args.link0 {
+        map.insert("link0".to_string(), Value::String(l0.clone()));
+    }
+    if let Some(l1) = &args.link1 {
+        map.insert("link1".to_string(), Value::String(l1.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    Ok(Value::Object(map))
+}
+
+async fn run_cluster_create(
+    args: ClusterCreateArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let payload = build_cluster_create_payload(&args)?;
+    let (node_cfg, client) = resolve_single_node(cfg, None)?;
+    let result = client.create_cluster(&payload).await?;
+    let detail = if args.wait && result.as_str().is_some_and(|s| s.starts_with("UPID:")) {
+        let st = client
+            .wait_for_upid_value(&node_cfg.name, &result, cfg.timeout_secs)
+            .await?;
+        st.exitstatus.unwrap_or_else(|| "OK".to_string())
+    } else {
+        result
+            .as_str()
+            .map(ToString::to_string)
+            .unwrap_or_else(|| "created".to_string())
+    };
+    render_cluster_action(
+        "cluster",
+        args.clustername.trim(),
+        "created",
+        Some(&detail),
+        cfg.output,
+        out,
+    )
+}
+
+async fn run_cluster_join_info(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let client = primary_cluster_client(cfg)?;
+    let val = client.get_cluster_join_info().await?;
+    let mut rows = Vec::new();
+    if let Some(preferred) = val.get("preferred_node").and_then(|v| v.as_str()) {
+        rows.push(vec!["preferred_node".to_string(), preferred.to_string()]);
+    }
+    if let Some(nodelist) = val.get("nodelist").and_then(|v| v.as_array()) {
+        for node in nodelist {
+            let name = node.get("name").and_then(|v| v.as_str()).unwrap_or("-");
+            let addr = node.get("pve_addr").and_then(|v| v.as_str()).unwrap_or("-");
+            let fp = node.get("pve_fp").and_then(|v| v.as_str()).unwrap_or("-");
+            rows.push(vec![format!("node:{name}"), format!("{addr} ({fp})")]);
+        }
+    }
+    if rows.is_empty() {
+        if let Some(obj) = val.as_object() {
+            for (k, v) in obj {
+                rows.push(vec![k.clone(), v.to_string()]);
+            }
+        }
+    }
+    write_output(out, cfg.output, &["KEY", "VALUE"], rows, &val)
+}
+
+pub(crate) fn build_cluster_join_payload(args: &ClusterJoinArgs) -> Result<Value> {
+    let hostname = args.hostname.trim();
+    let fingerprint = args.fingerprint.trim();
+    if hostname.is_empty() || fingerprint.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "hostname and --fingerprint must not be empty".to_string(),
+        ));
+    }
+    let password = resolve_secret_input(
+        args.password.as_deref(),
+        args.password_env.as_deref(),
+        args.password_cmd.as_deref(),
+        "password",
+    )?
+    .ok_or_else(|| {
+        PvectlError::InvalidInput(
+            "cluster join requires --password, --password-env, or --password-cmd".to_string(),
+        )
+    })?;
+
+    let mut map = Map::new();
+    map.insert("hostname".to_string(), Value::String(hostname.to_string()));
+    map.insert(
+        "fingerprint".to_string(),
+        Value::String(fingerprint.to_string()),
+    );
+    map.insert("password".to_string(), Value::String(password));
+    if let Some(l0) = &args.link0 {
+        map.insert("link0".to_string(), Value::String(l0.clone()));
+    }
+    if args.force {
+        map.insert("force".to_string(), Value::from(1));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    Ok(Value::Object(map))
+}
+
+async fn run_cluster_join(
+    args: ClusterJoinArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let payload = build_cluster_join_payload(&args)?;
+    let (node_cfg, client) = resolve_single_node(cfg, None)?;
+    let result = client.join_cluster(&payload).await?;
+    let detail = if args.wait && result.as_str().is_some_and(|s| s.starts_with("UPID:")) {
+        let st = client
+            .wait_for_upid_value(&node_cfg.name, &result, cfg.timeout_secs)
+            .await?;
+        st.exitstatus.unwrap_or_else(|| "OK".to_string())
+    } else {
+        result
+            .as_str()
+            .map(ToString::to_string)
+            .unwrap_or_else(|| "joined".to_string())
+    };
+    render_cluster_action(
+        "cluster",
+        args.hostname.trim(),
+        "joined",
+        Some(&detail),
+        cfg.output,
+        out,
+    )
 }
 
 #[cfg(test)]

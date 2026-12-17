@@ -14,11 +14,11 @@ use serde_json::Value;
 use tokio::sync::Semaphore;
 
 use crate::cli::{
-    BackupMode, CtArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtMountArgs, CtMountCommands,
-    CtRestoreArgs, ExportCompress, GuestBackupArgs, GuestCloneArgs, GuestMigrateArgs,
-    GuestNetAddArgs, GuestNetArgs, GuestNetCommands, GuestPowerArgs, GuestResizeArgs, GuestRmArgs,
-    GuestSetArgs, GuestStatsArgs, GuestTagArgs, GuestTagCommands, GuestWaitArgs, RrdTimeframe,
-    StatusFilter,
+    BackupMode, ConsoleType, CtArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtMountArgs,
+    CtMountCommands, CtRestoreArgs, ExportCompress, GuestBackupArgs, GuestCloneArgs,
+    GuestConsoleArgs, GuestMigrateArgs, GuestNetAddArgs, GuestNetArgs, GuestNetCommands,
+    GuestPowerArgs, GuestResizeArgs, GuestRmArgs, GuestSetArgs, GuestStatsArgs, GuestTagArgs,
+    GuestTagCommands, GuestWaitArgs, RrdTimeframe, StatusFilter,
 };
 use crate::commands::ip::select_primary_ip;
 use crate::commands::transfer::resolve_qemu_ssh_host;
@@ -137,6 +137,9 @@ pub async fn run(args: CtArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
             run_guest_stats(stats_args, GuestKind::Lxc, cfg, out).await
         }
         CtCommands::Wait(wait_args) => run_guest_wait(wait_args, GuestKind::Lxc, cfg, out).await,
+        CtCommands::Console(console_args) => {
+            run_guest_console(console_args, GuestKind::Lxc, cfg, out).await
+        }
         CtCommands::Rm(rm_args) => run_guest_rm(rm_args, GuestKind::Lxc, cfg, out).await,
     }
 }
@@ -1877,6 +1880,97 @@ pub(crate) async fn run_guest_wait(
 
     crate::pve::invalidate_guest_cache(&node_cfg);
     render_guest_wait_result(&res, cfg.output, out)
+}
+
+/// Build the Proxmox web UI console URL for an LXC container or QEMU VM.
+pub fn build_console_url(
+    api_url: &str,
+    node: &str,
+    vmid: u64,
+    kind: GuestKind,
+    console_type: ConsoleType,
+) -> Result<String> {
+    let mut url = url::Url::parse(api_url.trim()).map_err(|e| PvectlError::InvalidUrl {
+        url: api_url.to_string(),
+        reason: e.to_string(),
+    })?;
+    url.set_path("/");
+    url.set_query(None);
+    let console_val = match kind {
+        GuestKind::Lxc => "lxc",
+        GuestKind::Qemu => "kvm",
+    };
+    url.query_pairs_mut()
+        .append_pair("console", console_val)
+        .append_pair(console_type.as_str(), "1")
+        .append_pair("vmid", &vmid.to_string())
+        .append_pair("node", node);
+    Ok(url.to_string())
+}
+
+pub(crate) async fn run_guest_console(
+    args: GuestConsoleArgs,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let (effective_node, effective_target) =
+        resolve_alias(&cfg.aliases, &args.target, cfg.default_node.as_deref())?;
+    let (guest, node_cfg) = if let Some((g, n)) =
+        try_fast_path_guest(cfg, effective_node, effective_target, expected_kind)?
+    {
+        (g, n.clone())
+    } else {
+        let coord = MultiNodeCoordinator::from_config(cfg);
+        let (g, n, _client) =
+            resolve_expected_guest_fast_path(&coord, cfg, &args.target, expected_kind).await?;
+        (g, n)
+    };
+
+    let url = build_console_url(
+        &node_cfg.api_url,
+        &guest.node,
+        guest.vmid,
+        guest.kind,
+        args.console_type,
+    )?;
+
+    if cfg.output == OutputFormat::Plain {
+        writeln!(out, "{url}")?;
+        return Ok(());
+    }
+
+    #[derive(Serialize)]
+    struct GuestConsoleResult {
+        node: String,
+        #[serde(rename = "type")]
+        kind: String,
+        vmid: u64,
+        console_type: String,
+        url: String,
+    }
+
+    let res = GuestConsoleResult {
+        node: guest.node.clone(),
+        kind: guest.kind.label().to_string(),
+        vmid: guest.vmid,
+        console_type: args.console_type.as_str().to_string(),
+        url: url.clone(),
+    };
+    let rows = vec![vec![
+        res.node.clone(),
+        res.kind.clone(),
+        res.vmid.to_string(),
+        res.console_type.clone(),
+        res.url.clone(),
+    ]];
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "TYPE", "VMID", "CONSOLE", "URL"],
+        rows,
+        &res,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -5980,5 +6074,47 @@ mod tests {
         )
         .unwrap();
         assert_eq!(qemu_net, "e1000=02:11:22:33:44:55,bridge=vmbr1,queues=4");
+    }
+
+    #[test]
+    fn test_build_console_url() {
+        let lxc = build_console_url(
+            "https://pve04.example.com:8006/api2/json",
+            "pve04",
+            101,
+            GuestKind::Lxc,
+            ConsoleType::Novnc,
+        )
+        .unwrap();
+        assert_eq!(
+            lxc,
+            "https://pve04.example.com:8006/?console=lxc&novnc=1&vmid=101&node=pve04"
+        );
+
+        let vm_xterm = build_console_url(
+            "https://pve04.example.com:8006",
+            "pve04",
+            201,
+            GuestKind::Qemu,
+            ConsoleType::Xtermjs,
+        )
+        .unwrap();
+        assert_eq!(
+            vm_xterm,
+            "https://pve04.example.com:8006/?console=kvm&xtermjs=1&vmid=201&node=pve04"
+        );
+
+        let vm_spice = build_console_url(
+            "https://pve04.example.com:8006/",
+            "pve04",
+            202,
+            GuestKind::Qemu,
+            ConsoleType::Spice,
+        )
+        .unwrap();
+        assert_eq!(
+            vm_spice,
+            "https://pve04.example.com:8006/?console=kvm&spice=1&vmid=202&node=pve04"
+        );
     }
 }

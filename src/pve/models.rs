@@ -1231,6 +1231,237 @@ pub struct ReplicationJob {
     pub comment: Option<String>,
 }
 
+/// Ceph pool entry returned by `GET /nodes/{node}/ceph/pool`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CephPool {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub pool_name: String,
+    #[serde(default)]
+    pub pool: Option<u64>,
+    #[serde(default)]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub min_size: Option<u64>,
+    #[serde(default)]
+    pub pg_num: Option<u64>,
+    #[serde(default)]
+    pub bytes_used: Option<u64>,
+    #[serde(default)]
+    pub percent_used: Option<f64>,
+    #[serde(default)]
+    pub crush_rule_name: Option<String>,
+    #[serde(default)]
+    pub application_metadata: Option<serde_json::Value>,
+}
+
+/// Flattened Ceph OSD entry extracted from `/nodes/{node}/ceph/osd`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CephOsd {
+    #[serde(default)]
+    pub id: Option<i64>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub host: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(rename = "in", default)]
+    pub in_cluster: Option<u8>,
+    #[serde(default)]
+    pub device_class: Option<String>,
+    #[serde(default)]
+    pub crush_weight: Option<f64>,
+    #[serde(default)]
+    pub percent_used: Option<f64>,
+    #[serde(default)]
+    pub pgs: Option<u64>,
+}
+
+/// Flattened Ceph OSD report with cluster-wide OSD flags.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CephOsdsReport {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub flags: Option<serde_json::Value>,
+    #[serde(default)]
+    pub osds: Vec<CephOsd>,
+}
+
+/// Ceph monitor entry returned by `GET /nodes/{node}/ceph/mon`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CephMonitor {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub host: Option<String>,
+    #[serde(default)]
+    pub addr: Option<String>,
+    #[serde(default)]
+    pub state: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub quorum: Option<bool>,
+    #[serde(default)]
+    pub rank: Option<i64>,
+}
+
+/// Proxmox firewall rule entry returned by `/.../firewall/rules` or `/cluster/firewall/groups/{group}`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FirewallRule {
+    #[serde(default)]
+    pub pos: Option<u64>,
+    #[serde(rename = "type", default)]
+    pub rule_type: Option<String>,
+    #[serde(default)]
+    pub action: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub enable: Option<bool>,
+    #[serde(default)]
+    pub proto: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_string_or_number")]
+    pub sport: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_string_or_number")]
+    pub dport: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub dest: Option<String>,
+    #[serde(default)]
+    pub iface: Option<String>,
+    #[serde(rename = "macro", default)]
+    pub macro_name: Option<String>,
+    #[serde(default)]
+    pub log: Option<String>,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
+/// Proxmox firewall alias entry returned by `/.../firewall/aliases`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FirewallAlias {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub cidr: String,
+    #[serde(default)]
+    pub comment: Option<String>,
+    #[serde(default)]
+    pub digest: Option<String>,
+}
+
+/// Proxmox cluster firewall security group entry returned by `GET /cluster/firewall/groups`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FirewallSecurityGroup {
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub comment: Option<String>,
+    #[serde(default)]
+    pub digest: Option<String>,
+}
+
+/// Proxmox SDN zone entry returned by `GET /cluster/sdn/zones`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SdnZone {
+    #[serde(default)]
+    pub zone: String,
+    #[serde(rename = "type", default)]
+    pub zone_type: Option<String>,
+    #[serde(default)]
+    pub bridge: Option<String>,
+    #[serde(default)]
+    pub mtu: Option<u64>,
+    #[serde(default)]
+    pub nodes: Option<String>,
+    #[serde(default)]
+    pub state: Option<String>,
+    #[serde(default)]
+    pub pending: Option<serde_json::Value>,
+}
+
+/// Proxmox SDN vnet entry returned by `GET /cluster/sdn/vnets`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SdnVnet {
+    #[serde(default)]
+    pub vnet: String,
+    #[serde(default)]
+    pub zone: Option<String>,
+    #[serde(default)]
+    pub alias: Option<String>,
+    #[serde(default)]
+    pub tag: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub vlanaware: Option<bool>,
+    #[serde(default)]
+    pub state: Option<String>,
+}
+
+/// Proxmox RBAC user entry returned by `GET /access/users`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AccessUser {
+    #[serde(default)]
+    pub userid: String,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub enable: Option<bool>,
+    #[serde(default)]
+    pub expire: Option<i64>,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub firstname: Option<String>,
+    #[serde(default)]
+    pub lastname: Option<String>,
+    #[serde(default)]
+    pub groups: Option<String>,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
+/// Proxmox RBAC role entry returned by `GET /access/roles`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AccessRole {
+    #[serde(default)]
+    pub roleid: String,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub special: Option<bool>,
+    #[serde(default)]
+    pub privs: Option<String>,
+}
+
+/// Proxmox RBAC ACL entry returned by `GET /access/acl`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AccessAcl {
+    #[serde(default)]
+    pub path: String,
+    #[serde(rename = "type", default)]
+    pub acl_type: String,
+    #[serde(default)]
+    pub ugid: String,
+    #[serde(default)]
+    pub roleid: String,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub propagate: Option<bool>,
+}
+
+/// Proxmox external metric server entry returned by `GET /cluster/metrics/server`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MetricServer {
+    #[serde(default)]
+    pub id: String,
+    #[serde(rename = "type", default)]
+    pub server_type: Option<String>,
+    #[serde(default)]
+    pub server: Option<String>,
+    #[serde(default)]
+    pub port: Option<u16>,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub disable: Option<bool>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1595,5 +1826,48 @@ mod tests {
         let rep: ReplicationJob =
             serde_json::from_str(r#"{"id":"101-0","guest":"101","target":"pve02"}"#).unwrap();
         assert_eq!(rep.guest, Some(101));
+    }
+
+    #[test]
+    fn test_tier3_models_deserialization() {
+        let pool: CephPool = serde_json::from_str(
+            r#"{"pool_name":"rbd","pool":1,"size":3,"min_size":2,"pg_num":128,"bytes_used":1024,"percent_used":1.5,"crush_rule_name":"replicated_rule"}"#,
+        )
+        .unwrap();
+        assert_eq!(pool.pool_name, "rbd");
+        assert_eq!(pool.pg_num, Some(128));
+
+        let mon: CephMonitor = serde_json::from_str(
+            r#"{"name":"pve01","host":"pve01","addr":"10.0.0.1:6789","state":"running","quorum":1,"rank":0}"#,
+        )
+        .unwrap();
+        assert_eq!(mon.quorum, Some(true));
+
+        let rule: FirewallRule = serde_json::from_str(
+            r#"{"pos":0,"type":"in","action":"ACCEPT","enable":1,"proto":"tcp","dport":22,"comment":"ssh"}"#,
+        )
+        .unwrap();
+        assert_eq!(rule.enable, Some(true));
+        assert_eq!(rule.dport.as_deref(), Some("22"));
+
+        let vnet: SdnVnet =
+            serde_json::from_str(r#"{"vnet":"vn10","zone":"z1","tag":10,"vlanaware":1}"#).unwrap();
+        assert_eq!(vnet.vlanaware, Some(true));
+
+        let user: AccessUser =
+            serde_json::from_str(r#"{"userid":"alice@pve","enable":1,"email":"a@b.c"}"#).unwrap();
+        assert_eq!(user.enable, Some(true));
+
+        let acl: AccessAcl = serde_json::from_str(
+            r#"{"path":"/","type":"user","ugid":"alice@pve","roleid":"PVEAuditor","propagate":1}"#,
+        )
+        .unwrap();
+        assert_eq!(acl.propagate, Some(true));
+
+        let ms: MetricServer = serde_json::from_str(
+            r#"{"id":"influx1","type":"influxdb","server":"10.0.0.5","port":8086,"disable":0}"#,
+        )
+        .unwrap();
+        assert_eq!(ms.disable, Some(false));
     }
 }

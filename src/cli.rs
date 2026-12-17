@@ -91,8 +91,21 @@ pub enum Commands {
     /// Manage and run commands on Proxmox host nodes
     Node(NodeArgs),
 
-    /// Inspect Proxmox cluster quorum and membership status
+    /// Inspect Proxmox cluster quorum, status, metrics, and day-2 operations
     Cluster(ClusterArgs),
+
+    /// Inspect Ceph health, status, pools, OSDs, and monitors
+    Ceph(CephArgs),
+
+    /// Manage Proxmox cluster, node, and guest firewall rules, aliases, and security groups
+    #[command(alias = "fw")]
+    Firewall(FirewallArgs),
+
+    /// Manage Proxmox Software-Defined Networking (SDN) zones, vnets, and apply
+    Sdn(SdnArgs),
+
+    /// Manage Proxmox RBAC users, roles, and ACLs
+    Access(AccessArgs),
 
     /// Manage guest snapshots
     Snap(SnapArgs),
@@ -426,6 +439,8 @@ pub enum CtCommands {
     Stats(GuestStatsArgs),
     /// Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections
     Wait(GuestWaitArgs),
+    /// Print the Proxmox web UI console URL for an LXC container
+    Console(GuestConsoleArgs),
     /// Destroy (remove) an LXC container (requires --force/--yes)
     #[command(alias = "delete", alias = "destroy")]
     Rm(GuestRmArgs),
@@ -712,6 +727,8 @@ pub enum VmCommands {
     Stats(GuestStatsArgs),
     /// Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections
     Wait(GuestWaitArgs),
+    /// Print the Proxmox web UI console URL for a QEMU VM
+    Console(GuestConsoleArgs),
     /// Destroy (remove) a QEMU VM (requires --force/--yes)
     #[command(alias = "delete", alias = "destroy")]
     Rm(GuestRmArgs),
@@ -1030,6 +1047,16 @@ pub enum ClusterCommands {
     Pool(ClusterPoolArgs),
     /// Manage cluster ZFS replication jobs
     Replication(ClusterReplicationArgs),
+    /// Manage cluster external metric servers (InfluxDB / Graphite)
+    #[command(alias = "metric")]
+    Metrics(ClusterMetricsArgs),
+    /// Create a new Proxmox VE cluster (`POST /cluster/config`)
+    Create(ClusterCreateArgs),
+    /// Fetch cluster join information and fingerprint (`GET /cluster/config/join`)
+    #[command(name = "join-info")]
+    JoinInfo,
+    /// Join an existing Proxmox VE cluster (`POST /cluster/config/join`)
+    Join(ClusterJoinArgs),
 }
 
 #[derive(Args, Debug, Clone, Default)]
@@ -2558,6 +2585,17 @@ pub enum StorageCommands {
     /// Delete a volume from Proxmox storage (requires --force/--yes)
     #[command(alias = "delete", alias = "del")]
     Rm(StorageRmArgs),
+    /// Add a cluster storage definition (`POST /storage`)
+    #[command(alias = "create")]
+    Add(StorageDefAddArgs),
+    /// Update a cluster storage definition (`PUT /storage/{storage}`)
+    Update(StorageDefUpdateArgs),
+    /// Remove a cluster storage definition (`DELETE /storage/{storage}`)
+    #[command(name = "rm-def", alias = "delete-def", alias = "del-def")]
+    RmDef {
+        /// Storage definition ID
+        storage: String,
+    },
 }
 
 /// Arguments for listing storage contents (`pvectl storage content`).
@@ -2801,6 +2839,1050 @@ pub enum AuthCommands {
     },
     /// Show API token resolution status per configured node (env vs keyring vs missing)
     Status,
+}
+
+/// Web UI console type for `pvectl ct|vm console`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ValueEnum, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConsoleType {
+    #[default]
+    Novnc,
+    Xtermjs,
+    Spice,
+}
+
+impl ConsoleType {
+    /// Query parameter key expected by the Proxmox VE web UI.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Novnc => "novnc",
+            Self::Xtermjs => "xtermjs",
+            Self::Spice => "spice",
+        }
+    }
+}
+
+/// Arguments for `pvectl ct console` / `pvectl vm console`.
+#[derive(Args, Debug, Clone)]
+pub struct GuestConsoleArgs {
+    /// Guest hostname, VMID, or alias
+    pub target: String,
+
+    /// Proxmox web console viewer type
+    #[arg(long = "console-type", value_enum, default_value_t = ConsoleType::Novnc)]
+    pub console_type: ConsoleType,
+}
+
+/// Arguments for adding a cluster storage definition (`pvectl storage add`).
+#[derive(Args, Debug, Clone)]
+pub struct StorageDefAddArgs {
+    /// Storage ID
+    pub storage: String,
+
+    /// Storage plugin type (e.g. `dir`, `nfs`, `cifs`, `zfspool`, `lvmthin`, `pbs`)
+    #[arg(long = "type", value_name = "TYPE")]
+    pub storage_type: String,
+
+    /// Allowed content types (comma-separated, e.g. `images,rootdir,iso,vztmpl,backup`)
+    #[arg(long)]
+    pub content: Option<String>,
+
+    /// Comma-separated list of cluster nodes allowed to use this storage
+    #[arg(long)]
+    pub nodes: Option<String>,
+
+    /// Enable (`true`) or disable (`false`) the storage definition
+    #[arg(long)]
+    pub enable: Option<bool>,
+
+    /// Extra Proxmox storage parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for updating a cluster storage definition (`pvectl storage update`).
+#[derive(Args, Debug, Clone)]
+pub struct StorageDefUpdateArgs {
+    /// Storage ID
+    pub storage: String,
+
+    /// Allowed content types (comma-separated)
+    #[arg(long)]
+    pub content: Option<String>,
+
+    /// Comma-separated list of cluster nodes
+    #[arg(long)]
+    pub nodes: Option<String>,
+
+    /// Enable (`true`) or disable (`false`) the storage definition
+    #[arg(long)]
+    pub enable: Option<bool>,
+
+    /// Comma-separated option keys to delete
+    #[arg(long)]
+    pub delete: Option<String>,
+
+    /// Extra Proxmox storage parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+// --- Tier 3: Ceph (#62) ---
+
+/// Arguments for `pvectl ceph`.
+#[derive(Args, Debug, Clone)]
+pub struct CephArgs {
+    #[command(subcommand)]
+    pub command: CephCommands,
+}
+
+/// Subcommands for `pvectl ceph`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum CephCommands {
+    /// Show a compact, agent-friendly Ceph cluster health summary
+    Health(CephNodeTargetArgs),
+    /// Show detailed Ceph cluster status
+    Status(CephNodeTargetArgs),
+    /// List, create, or delete Ceph pools
+    #[command(alias = "pool")]
+    Pools(CephPoolsArgs),
+    /// List Ceph OSDs (flattens Proxmox 9 CRUSH tree and legacy arrays)
+    #[command(alias = "osd")]
+    Osds(CephNodeTargetArgs),
+    /// List Ceph monitors
+    #[command(alias = "mon", alias = "mons")]
+    Monitors(CephNodeTargetArgs),
+}
+
+/// Optional target node argument for Ceph queries.
+#[derive(Args, Debug, Clone, Default)]
+pub struct CephNodeTargetArgs {
+    /// Optional configured Proxmox node name (overrides -n/--node)
+    #[arg(id = "target_node", value_name = "NODE")]
+    pub node: Option<String>,
+}
+
+/// Arguments for `pvectl ceph pools`.
+#[derive(Args, Debug, Clone)]
+pub struct CephPoolsArgs {
+    #[command(subcommand)]
+    pub command: Option<CephPoolsCommands>,
+}
+
+/// Subcommands for `pvectl ceph pools`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum CephPoolsCommands {
+    /// List Ceph pools
+    Ls(CephNodeTargetArgs),
+    /// Create a Ceph pool
+    #[command(alias = "add")]
+    Create(CephPoolCreateArgs),
+    /// Delete a Ceph pool (requires --force/--yes)
+    #[command(alias = "delete", alias = "del")]
+    Rm(CephPoolRmArgs),
+}
+
+/// Arguments for `pvectl ceph pools create`.
+#[derive(Args, Debug, Clone)]
+pub struct CephPoolCreateArgs {
+    /// Pool name
+    pub name: String,
+
+    /// Replica count (`size`)
+    #[arg(long)]
+    pub size: Option<u64>,
+
+    /// Minimum replica count (`min_size`)
+    #[arg(long = "min-size")]
+    pub min_size: Option<u64>,
+
+    /// Placement group count (`pg_num`)
+    #[arg(long = "pg-num")]
+    pub pg_num: Option<u64>,
+
+    /// CRUSH rule name
+    #[arg(long = "crush-rule")]
+    pub crush_rule: Option<String>,
+
+    /// Ceph pool application (`rbd`, `cephfs`, `rgw`)
+    #[arg(long)]
+    pub application: Option<String>,
+
+    /// Automatically add Proxmox storage definitions for the pool
+    #[arg(long = "add-storages")]
+    pub add_storages: Option<bool>,
+
+    /// Wait for the pool creation task to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
+
+    /// Extra Ceph pool parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl ceph pools rm`.
+#[derive(Args, Debug, Clone)]
+pub struct CephPoolRmArgs {
+    /// Pool name
+    pub name: String,
+
+    /// Also remove associated Proxmox storage definitions
+    #[arg(long = "remove-storages")]
+    pub remove_storages: bool,
+
+    /// Confirm destructive pool deletion (required safety guard)
+    #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+    pub force: bool,
+
+    /// Wait for the pool deletion task to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
+}
+
+// --- Tier 3: Firewall (#63) ---
+
+/// Scope for firewall rules and aliases when `--guest` is not specified.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum FirewallScope {
+    Cluster,
+    Node,
+}
+
+/// Shared firewall target selector (cluster, node, or guest).
+#[derive(Args, Debug, Clone, Default)]
+pub struct FirewallTargetArgs {
+    /// Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)
+    #[arg(long, value_enum)]
+    pub scope: Option<FirewallScope>,
+
+    /// Guest hostname, VMID, or alias (targets guest firewall)
+    #[arg(long, value_name = "TARGET")]
+    pub guest: Option<String>,
+
+    /// Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest
+    #[arg(long = "guest-type", value_enum)]
+    pub guest_type: Option<GuestTypeFilter>,
+}
+
+/// Shared payload arguments for adding a firewall rule or security group rule.
+#[derive(Args, Debug, Clone)]
+pub struct FirewallRulePayloadArgs {
+    /// Rule direction/type (`in`, `out`, `forward`, or `group`)
+    #[arg(long, alias = "rule-type", value_name = "DIR")]
+    pub direction: String,
+
+    /// Rule action (`ACCEPT`, `DROP`, `REJECT`, or security group name)
+    #[arg(long)]
+    pub action: String,
+
+    /// Enable (`true`) or disable (`false`) the rule
+    #[arg(long)]
+    pub enable: Option<bool>,
+
+    /// Protocol (`tcp`, `udp`, `icmp`, etc.)
+    #[arg(long)]
+    pub proto: Option<String>,
+
+    /// Source IP/CIDR or alias
+    #[arg(long)]
+    pub source: Option<String>,
+
+    /// Destination IP/CIDR or alias
+    #[arg(long)]
+    pub dest: Option<String>,
+
+    /// Source port or range
+    #[arg(long)]
+    pub sport: Option<String>,
+
+    /// Destination port or range
+    #[arg(long)]
+    pub dport: Option<String>,
+
+    /// Network interface name (e.g. `net0`, `vmbr0`)
+    #[arg(long)]
+    pub iface: Option<String>,
+
+    /// Predefined Proxmox firewall macro (e.g. `SSH`, `HTTP`)
+    #[arg(long = "macro", value_name = "MACRO")]
+    pub macro_name: Option<String>,
+
+    /// Log level (`emerg`, `alert`, `crit`, `err`, `warning`, `notice`, `info`, `debug`, `nolog`)
+    #[arg(long)]
+    pub log: Option<String>,
+
+    /// Rule comment
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    /// Insert rule at explicit position index
+    #[arg(long)]
+    pub pos: Option<u64>,
+
+    /// Extra Proxmox firewall rule parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl firewall`.
+#[derive(Args, Debug, Clone)]
+pub struct FirewallArgs {
+    #[command(subcommand)]
+    pub command: FirewallCommands,
+}
+
+/// Subcommands for `pvectl firewall`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum FirewallCommands {
+    /// List, add, or delete firewall rules
+    #[command(alias = "rule")]
+    Rules(FirewallRulesArgs),
+    /// List, create, update, or delete firewall aliases
+    #[command(alias = "alias")]
+    Aliases(FirewallAliasesArgs),
+    /// Manage cluster firewall security groups and their rules
+    #[command(alias = "group", alias = "sg")]
+    Groups(FirewallGroupsArgs),
+}
+
+/// Arguments for `pvectl firewall rules`.
+#[derive(Args, Debug, Clone)]
+pub struct FirewallRulesArgs {
+    #[command(subcommand)]
+    pub command: Option<FirewallRulesCommands>,
+}
+
+/// Subcommands for `pvectl firewall rules`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum FirewallRulesCommands {
+    /// List firewall rules
+    Ls(FirewallTargetArgs),
+    /// Add a firewall rule
+    Add(Box<FirewallRuleAddArgs>),
+    /// Delete a firewall rule by position
+    #[command(alias = "delete", alias = "del")]
+    Rm(FirewallRuleRmArgs),
+}
+
+/// Arguments for `pvectl firewall rules add`.
+#[derive(Args, Debug, Clone)]
+pub struct FirewallRuleAddArgs {
+    #[command(flatten)]
+    pub target: FirewallTargetArgs,
+
+    #[command(flatten)]
+    pub rule: FirewallRulePayloadArgs,
+}
+
+/// Arguments for `pvectl firewall rules rm`.
+#[derive(Args, Debug, Clone)]
+pub struct FirewallRuleRmArgs {
+    /// Rule position index (`pos`)
+    pub pos: u64,
+
+    #[command(flatten)]
+    pub target: FirewallTargetArgs,
+}
+
+/// Arguments for `pvectl firewall aliases`.
+#[derive(Args, Debug, Clone)]
+pub struct FirewallAliasesArgs {
+    #[command(subcommand)]
+    pub command: Option<FirewallAliasesCommands>,
+}
+
+/// Subcommands for `pvectl firewall aliases`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum FirewallAliasesCommands {
+    /// List firewall aliases
+    Ls(FirewallTargetArgs),
+    /// Create a firewall alias
+    #[command(alias = "add")]
+    Create(FirewallAliasCreateArgs),
+    /// Update a firewall alias
+    #[command(alias = "set")]
+    Update(FirewallAliasUpdateArgs),
+    /// Delete a firewall alias
+    #[command(alias = "delete", alias = "del")]
+    Rm(FirewallAliasRmArgs),
+}
+
+/// Arguments for `pvectl firewall aliases create`.
+#[derive(Args, Debug, Clone)]
+pub struct FirewallAliasCreateArgs {
+    /// Alias name
+    pub name: String,
+
+    /// IP address or CIDR block
+    pub cidr: String,
+
+    /// Optional alias comment
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    #[command(flatten)]
+    pub target: FirewallTargetArgs,
+}
+
+/// Arguments for `pvectl firewall aliases update`.
+#[derive(Args, Debug, Clone)]
+pub struct FirewallAliasUpdateArgs {
+    /// Existing alias name
+    pub name: String,
+
+    /// New IP address or CIDR block
+    pub cidr: String,
+
+    /// Optional alias comment
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    /// Rename the alias
+    #[arg(long)]
+    pub rename: Option<String>,
+
+    #[command(flatten)]
+    pub target: FirewallTargetArgs,
+}
+
+/// Arguments for `pvectl firewall aliases rm`.
+#[derive(Args, Debug, Clone)]
+pub struct FirewallAliasRmArgs {
+    /// Alias name
+    pub name: String,
+
+    #[command(flatten)]
+    pub target: FirewallTargetArgs,
+}
+
+/// Arguments for `pvectl firewall groups`.
+#[derive(Args, Debug, Clone)]
+pub struct FirewallGroupsArgs {
+    #[command(subcommand)]
+    pub command: Option<FirewallGroupsCommands>,
+}
+
+/// Subcommands for `pvectl firewall groups`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum FirewallGroupsCommands {
+    /// List cluster firewall security groups
+    Ls,
+    /// Create a cluster firewall security group
+    #[command(alias = "add")]
+    Create {
+        /// Security group name
+        name: String,
+        /// Optional comment
+        #[arg(long)]
+        comment: Option<String>,
+    },
+    /// Delete a cluster firewall security group
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Security group name
+        name: String,
+    },
+    /// List, add, or delete rules inside a security group
+    #[command(alias = "rule")]
+    Rules(Box<FirewallGroupRulesArgs>),
+}
+
+/// Arguments for `pvectl firewall groups rules`.
+#[derive(Args, Debug, Clone)]
+pub struct FirewallGroupRulesArgs {
+    /// Security group name
+    pub group: String,
+
+    #[command(subcommand)]
+    pub command: Option<FirewallGroupRulesCommands>,
+}
+
+/// Subcommands for `pvectl firewall groups rules <GROUP>`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum FirewallGroupRulesCommands {
+    /// List rules in the security group
+    Ls,
+    /// Add a rule to the security group
+    Add(Box<FirewallRulePayloadArgs>),
+    /// Delete a rule from the security group by position
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Rule position index (`pos`)
+        pos: u64,
+    },
+}
+
+// --- Tier 3: SDN (#64) ---
+
+/// Arguments for `pvectl sdn`.
+#[derive(Args, Debug, Clone)]
+pub struct SdnArgs {
+    #[command(subcommand)]
+    pub command: SdnCommands,
+}
+
+/// Subcommands for `pvectl sdn`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum SdnCommands {
+    /// List, create, or delete SDN zones
+    #[command(alias = "zone")]
+    Zones(SdnZonesArgs),
+    /// List, create, or delete SDN virtual networks (vnets)
+    #[command(alias = "vnet")]
+    Vnets(SdnVnetsArgs),
+    /// Apply pending SDN configuration across the cluster (`PUT /cluster/sdn`)
+    Apply {
+        /// Wait for the SDN reload task to complete (bounded by --timeout)
+        #[arg(long)]
+        wait: bool,
+    },
+}
+
+/// Arguments for `pvectl sdn zones`.
+#[derive(Args, Debug, Clone)]
+pub struct SdnZonesArgs {
+    #[command(subcommand)]
+    pub command: Option<SdnZonesCommands>,
+}
+
+/// Subcommands for `pvectl sdn zones`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum SdnZonesCommands {
+    /// List SDN zones
+    Ls,
+    /// Create an SDN zone
+    #[command(alias = "add")]
+    Create(SdnZoneCreateArgs),
+    /// Delete an SDN zone
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Zone ID
+        zone: String,
+    },
+}
+
+/// Arguments for `pvectl sdn zones create`.
+#[derive(Args, Debug, Clone)]
+pub struct SdnZoneCreateArgs {
+    /// Zone ID
+    pub zone: String,
+
+    /// Zone plugin type (`simple`, `vlan`, `qinq`, `vxlan`, `evpn`)
+    #[arg(long = "type", value_name = "TYPE")]
+    pub zone_type: String,
+
+    /// Underlying bridge name (for `vlan` / `qinq` zones)
+    #[arg(long)]
+    pub bridge: Option<String>,
+
+    /// Zone MTU
+    #[arg(long)]
+    pub mtu: Option<u64>,
+
+    /// Comma-separated cluster node names
+    #[arg(long)]
+    pub nodes: Option<String>,
+
+    /// Service VLAN tag
+    #[arg(long)]
+    pub tag: Option<u64>,
+
+    /// IPAM plugin ID
+    #[arg(long)]
+    pub ipam: Option<String>,
+
+    /// DNS plugin ID
+    #[arg(long)]
+    pub dns: Option<String>,
+
+    /// DNS domain name
+    #[arg(long)]
+    pub dnszone: Option<String>,
+
+    /// Extra SDN zone parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl sdn vnets`.
+#[derive(Args, Debug, Clone)]
+pub struct SdnVnetsArgs {
+    #[command(subcommand)]
+    pub command: Option<SdnVnetsCommands>,
+}
+
+/// Subcommands for `pvectl sdn vnets`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum SdnVnetsCommands {
+    /// List SDN vnets
+    Ls,
+    /// Create an SDN vnet
+    #[command(alias = "add")]
+    Create(SdnVnetCreateArgs),
+    /// Delete an SDN vnet
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Vnet ID
+        vnet: String,
+    },
+}
+
+/// Arguments for `pvectl sdn vnets create`.
+#[derive(Args, Debug, Clone)]
+pub struct SdnVnetCreateArgs {
+    /// Vnet ID
+    pub vnet: String,
+
+    /// Owning SDN zone ID
+    #[arg(long)]
+    pub zone: String,
+
+    /// Optional vnet alias/description
+    #[arg(long)]
+    pub alias: Option<String>,
+
+    /// VLAN/VXLAN tag
+    #[arg(long)]
+    pub tag: Option<u64>,
+
+    /// Enable (`true`) or disable (`false`) VLAN awareness
+    #[arg(long)]
+    pub vlanaware: Option<bool>,
+
+    /// Extra SDN vnet parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+// --- Tier 3: RBAC Access (#65) ---
+
+/// Arguments for `pvectl access`.
+#[derive(Args, Debug, Clone)]
+pub struct AccessArgs {
+    #[command(subcommand)]
+    pub command: AccessCommands,
+}
+
+/// Subcommands for `pvectl access`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum AccessCommands {
+    /// List, create, or delete RBAC users
+    #[command(alias = "user")]
+    Users(AccessUsersArgs),
+    /// List, create, update, or delete RBAC roles
+    #[command(alias = "role")]
+    Roles(AccessRolesArgs),
+    /// List or update RBAC ACLs
+    #[command(alias = "acl")]
+    Acls(AccessAclsArgs),
+}
+
+/// Arguments for `pvectl access users`.
+#[derive(Args, Debug, Clone)]
+pub struct AccessUsersArgs {
+    #[command(subcommand)]
+    pub command: Option<AccessUsersCommands>,
+}
+
+/// Subcommands for `pvectl access users`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum AccessUsersCommands {
+    /// List RBAC users
+    Ls,
+    /// Create an RBAC user
+    #[command(alias = "add")]
+    Create(Box<AccessUserCreateArgs>),
+    /// Delete an RBAC user
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Full user ID including realm (e.g. `alice@pve`)
+        userid: String,
+    },
+}
+
+/// Arguments for `pvectl access users create`.
+#[derive(Args, Debug, Clone)]
+pub struct AccessUserCreateArgs {
+    /// Full user ID including realm (e.g. `alice@pve`)
+    pub userid: String,
+
+    /// Direct user password (prefer --password-env or --password-cmd)
+    #[arg(long)]
+    pub password: Option<String>,
+
+    /// Name of environment variable containing the user password
+    #[arg(long = "password-env", value_name = "VAR")]
+    pub password_env: Option<String>,
+
+    /// Command whose first stdout line provides the user password
+    #[arg(long = "password-cmd", value_name = "CMD")]
+    pub password_cmd: Option<String>,
+
+    /// Email address
+    #[arg(long)]
+    pub email: Option<String>,
+
+    /// First name
+    #[arg(long)]
+    pub firstname: Option<String>,
+
+    /// Last name
+    #[arg(long)]
+    pub lastname: Option<String>,
+
+    /// Account expiration Unix timestamp (0 for never)
+    #[arg(long)]
+    pub expire: Option<i64>,
+
+    /// Enable (`true`) or disable (`false`) the user account
+    #[arg(long)]
+    pub enable: Option<bool>,
+
+    /// User comment
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    /// Comma-separated group IDs
+    #[arg(long)]
+    pub groups: Option<String>,
+
+    /// Extra Proxmox user parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl access roles`.
+#[derive(Args, Debug, Clone)]
+pub struct AccessRolesArgs {
+    #[command(subcommand)]
+    pub command: Option<AccessRolesCommands>,
+}
+
+/// Subcommands for `pvectl access roles`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum AccessRolesCommands {
+    /// List RBAC roles
+    Ls,
+    /// Create an RBAC role
+    #[command(alias = "add")]
+    Create(AccessRoleCreateArgs),
+    /// Update an RBAC role's privileges
+    #[command(alias = "set")]
+    Update(AccessRoleUpdateArgs),
+    /// Delete an RBAC role
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Role ID
+        roleid: String,
+    },
+}
+
+/// Arguments for `pvectl access roles create`.
+#[derive(Args, Debug, Clone)]
+pub struct AccessRoleCreateArgs {
+    /// Role ID
+    pub roleid: String,
+
+    /// Comma-separated privilege list (e.g. `VM.Audit,Datastore.Audit`)
+    #[arg(long)]
+    pub privs: String,
+}
+
+/// Arguments for `pvectl access roles update`.
+#[derive(Args, Debug, Clone)]
+pub struct AccessRoleUpdateArgs {
+    /// Role ID
+    pub roleid: String,
+
+    /// Comma-separated privilege list
+    #[arg(long)]
+    pub privs: String,
+
+    /// Append privileges to existing role rather than replacing
+    #[arg(long)]
+    pub append: bool,
+}
+
+/// Arguments for `pvectl access acls`.
+#[derive(Args, Debug, Clone)]
+pub struct AccessAclsArgs {
+    #[command(subcommand)]
+    pub command: Option<AccessAclsCommands>,
+}
+
+/// Subcommands for `pvectl access acls`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum AccessAclsCommands {
+    /// List RBAC ACL entries
+    Ls,
+    /// Create, update, or remove an RBAC ACL entry
+    #[command(alias = "update")]
+    Set(AccessAclSetArgs),
+}
+
+/// Arguments for `pvectl access acls set`.
+#[derive(Args, Debug, Clone)]
+pub struct AccessAclSetArgs {
+    /// ACL path (e.g. `/`, `/vms/101`, `/storage/local`)
+    pub path: String,
+
+    /// Comma-separated role IDs
+    #[arg(long)]
+    pub roles: String,
+
+    /// Comma-separated user IDs
+    #[arg(long)]
+    pub users: Option<String>,
+
+    /// Comma-separated group IDs
+    #[arg(long)]
+    pub groups: Option<String>,
+
+    /// Comma-separated API token IDs
+    #[arg(long)]
+    pub tokens: Option<String>,
+
+    /// Propagate ACL to child objects (`true` or `false`)
+    #[arg(long)]
+    pub propagate: Option<bool>,
+
+    /// Remove the specified ACL entry instead of adding it
+    #[arg(long)]
+    pub delete: bool,
+
+    /// Extra ACL parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+// --- Tier 3: Cluster Metrics & Lifecycle (#66) ---
+
+/// Arguments for `pvectl cluster metrics`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterMetricsArgs {
+    #[command(subcommand)]
+    pub command: Option<ClusterMetricsCommands>,
+}
+
+/// Subcommands for `pvectl cluster metrics`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum ClusterMetricsCommands {
+    /// List external metric servers
+    Ls,
+    /// Show detailed configuration of a metric server
+    #[command(alias = "get")]
+    Show {
+        /// Metric server ID
+        id: String,
+    },
+    /// Create an external metric server
+    #[command(alias = "add")]
+    Create(ClusterMetricCreateArgs),
+    /// Update an external metric server
+    Update(ClusterMetricUpdateArgs),
+    /// Delete an external metric server
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// Metric server ID
+        id: String,
+    },
+}
+
+/// Arguments for `pvectl cluster metrics create`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterMetricCreateArgs {
+    /// Metric server ID
+    pub id: String,
+
+    /// Metric server type (`influxdb` or `graphite`)
+    #[arg(long = "type", value_name = "TYPE")]
+    pub server_type: String,
+
+    /// Metric server hostname or IP
+    #[arg(long)]
+    pub server: String,
+
+    /// Metric server port
+    #[arg(long)]
+    pub port: u16,
+
+    /// Transport protocol (`udp`, `tcp`)
+    #[arg(long)]
+    pub proto: Option<String>,
+
+    /// Disable (`true`) or enable (`false`) this metric server
+    #[arg(long)]
+    pub disable: Option<bool>,
+
+    /// Metric server HTTP/network timeout in seconds
+    #[arg(long = "server-timeout", value_name = "SECS")]
+    pub server_timeout: Option<u64>,
+
+    /// UDP MTU size
+    #[arg(long)]
+    pub mtu: Option<u64>,
+
+    /// InfluxDB bucket
+    #[arg(long)]
+    pub bucket: Option<String>,
+
+    /// InfluxDB organization
+    #[arg(long)]
+    pub organization: Option<String>,
+
+    /// Direct InfluxDB API token (prefer --token-env or --token-cmd)
+    #[arg(long)]
+    pub token: Option<String>,
+
+    /// Name of environment variable containing the InfluxDB token
+    #[arg(long = "token-env", value_name = "VAR")]
+    pub token_env: Option<String>,
+
+    /// Command whose first stdout line provides the InfluxDB token
+    #[arg(long = "token-cmd", value_name = "CMD")]
+    pub token_cmd: Option<String>,
+
+    /// InfluxDB protocol (`udp`, `http`, `https`)
+    #[arg(long)]
+    pub influxdbproto: Option<String>,
+
+    /// Graphite root path prefix
+    #[arg(long)]
+    pub path: Option<String>,
+
+    /// Extra metric server parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl cluster metrics update`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterMetricUpdateArgs {
+    /// Metric server ID
+    pub id: String,
+
+    /// Metric server hostname or IP
+    #[arg(long)]
+    pub server: Option<String>,
+
+    /// Metric server port
+    #[arg(long)]
+    pub port: Option<u16>,
+
+    /// Transport protocol (`udp`, `tcp`)
+    #[arg(long)]
+    pub proto: Option<String>,
+
+    /// Disable (`true`) or enable (`false`) this metric server
+    #[arg(long)]
+    pub disable: Option<bool>,
+
+    /// Metric server HTTP/network timeout in seconds
+    #[arg(long = "server-timeout", value_name = "SECS")]
+    pub server_timeout: Option<u64>,
+
+    /// UDP MTU size
+    #[arg(long)]
+    pub mtu: Option<u64>,
+
+    /// InfluxDB bucket
+    #[arg(long)]
+    pub bucket: Option<String>,
+
+    /// InfluxDB organization
+    #[arg(long)]
+    pub organization: Option<String>,
+
+    /// Direct InfluxDB API token (prefer --token-env or --token-cmd)
+    #[arg(long)]
+    pub token: Option<String>,
+
+    /// Name of environment variable containing the InfluxDB token
+    #[arg(long = "token-env", value_name = "VAR")]
+    pub token_env: Option<String>,
+
+    /// Command whose first stdout line provides the InfluxDB token
+    #[arg(long = "token-cmd", value_name = "CMD")]
+    pub token_cmd: Option<String>,
+
+    /// InfluxDB protocol (`udp`, `http`, `https`)
+    #[arg(long)]
+    pub influxdbproto: Option<String>,
+
+    /// Graphite root path prefix
+    #[arg(long)]
+    pub path: Option<String>,
+
+    /// Comma-separated option keys to delete
+    #[arg(long)]
+    pub delete: Option<String>,
+
+    /// Extra metric server parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl cluster create`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterCreateArgs {
+    /// New cluster name
+    pub clustername: String,
+
+    /// Primary corosync ring0 address/IP (`link0`)
+    #[arg(long)]
+    pub link0: Option<String>,
+
+    /// Secondary corosync ring1 address/IP (`link1`)
+    #[arg(long)]
+    pub link1: Option<String>,
+
+    /// Wait for the cluster creation task to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
+
+    /// Extra cluster creation parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl cluster join`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterJoinArgs {
+    /// Hostname or IP of an existing cluster peer
+    pub hostname: String,
+
+    /// Expected TLS certificate SHA-256 fingerprint of the peer
+    #[arg(long)]
+    pub fingerprint: String,
+
+    /// Direct root password for peer authentication (prefer --password-env or --password-cmd)
+    #[arg(long)]
+    pub password: Option<String>,
+
+    /// Name of environment variable containing the peer password
+    #[arg(long = "password-env", value_name = "VAR")]
+    pub password_env: Option<String>,
+
+    /// Command whose first stdout line provides the peer password
+    #[arg(long = "password-cmd", value_name = "CMD")]
+    pub password_cmd: Option<String>,
+
+    /// Local corosync link0 address/IP (`link0`)
+    #[arg(long)]
+    pub link0: Option<String>,
+
+    /// Force cluster join even if configuration warnings exist
+    #[arg(long)]
+    pub force: bool,
+
+    /// Wait for the cluster join task to complete (bounded by --timeout)
+    #[arg(long)]
+    pub wait: bool,
+
+    /// Extra cluster join parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
 }
 
 #[cfg(test)]
@@ -5355,6 +6437,290 @@ mod tests {
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Replication(ClusterReplicationArgs {
                     command: Some(ClusterReplicationCommands::Create(_))
+                })
+            })
+        ));
+    }
+
+    #[test]
+    fn test_cli_tier3_parses() {
+        // #62 ceph
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "ceph", "health", "pve04"])
+                .unwrap()
+                .command,
+            Commands::Ceph(CephArgs {
+                command: CephCommands::Health(CephNodeTargetArgs {
+                    node: Some(ref n)
+                })
+            }) if n == "pve04"
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl", "ceph", "pools", "create", "rbd-pool", "--size", "3", "--pg-num", "128",
+                "--wait"
+            ])
+            .unwrap()
+            .command,
+            Commands::Ceph(CephArgs {
+                command: CephCommands::Pools(CephPoolsArgs {
+                    command: Some(CephPoolsCommands::Create(_))
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "ceph", "osds"])
+                .unwrap()
+                .command,
+            Commands::Ceph(CephArgs {
+                command: CephCommands::Osds(_)
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "ceph", "mon"])
+                .unwrap()
+                .command,
+            Commands::Ceph(CephArgs {
+                command: CephCommands::Monitors(_)
+            })
+        ));
+
+        // #63 firewall
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "fw",
+                "rules",
+                "add",
+                "--scope",
+                "cluster",
+                "--direction",
+                "in",
+                "--action",
+                "ACCEPT",
+                "--proto",
+                "tcp",
+                "--dport",
+                "22"
+            ])
+            .unwrap()
+            .command,
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Rules(FirewallRulesArgs {
+                    command: Some(FirewallRulesCommands::Add(_))
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "firewall",
+                "aliases",
+                "create",
+                "lan",
+                "192.168.1.0/24"
+            ])
+            .unwrap()
+            .command,
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Aliases(FirewallAliasesArgs {
+                    command: Some(FirewallAliasesCommands::Create(_))
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "firewall",
+                "groups",
+                "rules",
+                "web-sg",
+                "add",
+                "--direction",
+                "in",
+                "--action",
+                "ACCEPT"
+            ])
+            .unwrap()
+            .command,
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Groups(FirewallGroupsArgs {
+                    command: Some(FirewallGroupsCommands::Rules(ref gr_args))
+                })
+            }) if matches!(gr_args.command, Some(FirewallGroupRulesCommands::Add(_)))
+        ));
+
+        // #64 sdn
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl", "sdn", "zones", "create", "z1", "--type", "vlan", "--bridge", "vmbr0"
+            ])
+            .unwrap()
+            .command,
+            Commands::Sdn(SdnArgs {
+                command: SdnCommands::Zones(SdnZonesArgs {
+                    command: Some(SdnZonesCommands::Create(_))
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "sdn", "apply", "--wait"])
+                .unwrap()
+                .command,
+            Commands::Sdn(SdnArgs {
+                command: SdnCommands::Apply { wait: true }
+            })
+        ));
+
+        // #65 access
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "access",
+                "users",
+                "create",
+                "alice@pve",
+                "--password-env",
+                "ALICE_PW"
+            ])
+            .unwrap()
+            .command,
+            Commands::Access(AccessArgs {
+                command: AccessCommands::Users(AccessUsersArgs {
+                    command: Some(AccessUsersCommands::Create(_))
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "access",
+                "roles",
+                "update",
+                "AuditorPlus",
+                "--privs",
+                "VM.Audit",
+                "--append"
+            ])
+            .unwrap()
+            .command,
+            Commands::Access(AccessArgs {
+                command: AccessCommands::Roles(AccessRolesArgs {
+                    command: Some(AccessRolesCommands::Update(_))
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "access",
+                "acls",
+                "set",
+                "/",
+                "--roles",
+                "PVEAuditor",
+                "--users",
+                "alice@pve"
+            ])
+            .unwrap()
+            .command,
+            Commands::Access(AccessArgs {
+                command: AccessCommands::Acls(AccessAclsArgs {
+                    command: Some(AccessAclsCommands::Set(_))
+                })
+            })
+        ));
+
+        // #66 metrics, storage def, cluster lifecycle, console
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "cluster",
+                "metrics",
+                "create",
+                "influx1",
+                "--type",
+                "influxdb",
+                "--server",
+                "10.0.0.5",
+                "--port",
+                "8086",
+                "--server-timeout",
+                "10"
+            ])
+            .unwrap()
+            .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Metrics(ClusterMetricsArgs {
+                    command: Some(ClusterMetricsCommands::Create(_))
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "join-info"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::JoinInfo
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "storage",
+                "add",
+                "nfs-bak",
+                "--type",
+                "nfs",
+                "--content",
+                "backup",
+                "--extra",
+                "server=10.0.0.10",
+                "--extra",
+                "export=/bak"
+            ])
+            .unwrap()
+            .command,
+            Commands::Storage(StorageArgs {
+                command: Some(StorageCommands::Add(_)),
+                ..
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "storage", "rm-def", "nfs-bak"])
+                .unwrap()
+                .command,
+            Commands::Storage(StorageArgs {
+                command: Some(StorageCommands::RmDef { .. }),
+                ..
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl",
+                "ct",
+                "console",
+                "101",
+                "--console-type",
+                "xtermjs"
+            ])
+            .unwrap()
+            .command,
+            Commands::Ct(CtArgs {
+                command: CtCommands::Console(GuestConsoleArgs {
+                    console_type: ConsoleType::Xtermjs,
+                    ..
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "vm", "console", "201"])
+                .unwrap()
+                .command,
+            Commands::Vm(VmArgs {
+                command: VmCommands::Console(GuestConsoleArgs {
+                    console_type: ConsoleType::Novnc,
+                    ..
                 })
             })
         ));

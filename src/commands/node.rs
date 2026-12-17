@@ -679,7 +679,7 @@ pub(crate) fn insert_extra_json_pairs(
     Ok(())
 }
 
-fn resolve_single_node<'a>(
+pub(crate) fn resolve_single_node<'a>(
     cfg: &'a ResolvedConfig,
     node_arg: Option<&str>,
 ) -> Result<(&'a NodeConfig, ProxmoxClient)> {
