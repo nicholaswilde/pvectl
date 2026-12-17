@@ -12350,9 +12350,16 @@ async fn test_tier2_node_system_and_network() {
     )
     .await
     .unwrap();
-    assert!(String::from_utf8(out)
-        .unwrap()
-        .contains("pve-enterprise.list"));
+    let repo_table = String::from_utf8(out).unwrap();
+    let path_col: String = repo_table
+        .lines()
+        .filter_map(|line| line.split('┆').nth(1))
+        .map(str::trim)
+        .collect();
+    assert!(
+        path_col.contains("pve-enterprise.list"),
+        "expected pve-enterprise.list in PATH column, got:\n{repo_table}"
+    );
 
     let mut out = Vec::new();
     pvectl::run(
