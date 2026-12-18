@@ -271,7 +271,12 @@ async fn test_wol_and_ssh_helpers() {
     let port = listener.local_addr().unwrap().port();
     assert!(check_tcp_port("127.0.0.1", port, Duration::from_millis(300)).await);
     drop(listener);
-    assert!(!check_tcp_port("127.0.0.1", port, Duration::from_millis(100)).await);
+
+    let closed_sock = tokio::net::TcpSocket::new_v4().unwrap();
+    closed_sock.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let closed_port = closed_sock.local_addr().unwrap().port();
+    assert!(!check_tcp_port("127.0.0.1", closed_port, Duration::from_millis(100)).await);
+    drop(closed_sock);
 
     let err_loop = wait_for_node_ready("127.0.0.1", 1).await.unwrap_err();
     assert!(matches!(err_loop, PvectlError::Timeout { .. }));

@@ -165,7 +165,14 @@ mod tests {
         assert!(check_tcp_port("127.0.0.1", open_port, Duration::from_millis(500)).await);
 
         drop(listener);
-        assert!(!check_tcp_port("127.0.0.1", open_port, Duration::from_millis(200)).await);
+
+        // Hold an ephemeral port via a bound, non-listening socket so parallel tests
+        // cannot rebind it and TCP simultaneous-open cannot self-connect.
+        let closed_sock = tokio::net::TcpSocket::new_v4().unwrap();
+        closed_sock.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let closed_port = closed_sock.local_addr().unwrap().port();
+        assert!(!check_tcp_port("127.0.0.1", closed_port, Duration::from_millis(200)).await);
+        drop(closed_sock);
 
         if let Ok(v6_listener) = tokio::net::TcpListener::bind("[::1]:0").await {
             let v6_port = v6_listener.local_addr().unwrap().port();
