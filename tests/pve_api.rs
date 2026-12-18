@@ -2422,3 +2422,706 @@ async fn test_tier3_ceph_firewall_sdn_access_and_infra_api() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn test_tier4_proxmox_client_apis() {
+    let server = MockServer::start().await;
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    // #67: storage defs, info, scan, upload, prunebackups, subscription update, tasks stop
+    Mock::given(method("GET"))
+        .and(path("/api2/json/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "storage": "local", "type": "dir", "content": "iso,vztmpl", "shared": 0 }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/storage/local/content/local:iso%2Fdebian.iso",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "volid": "local:iso/debian.iso", "size": 1024, "format": "iso" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/scan/nfs"))
+        .and(query_param("server", "10.0.0.10"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "path": "/exports/pve", "options": "10.0.0.0/24" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/storage/local/upload"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": "UPID:pve04:1:2:3:imgcopy:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage/local/prunebackups"))
+        .and(query_param("prune-backups", "keep-last=2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "volid": "local:backup/vzdump-101.tar.zst", "type": "lxc", "vmid": 101, "mark": "keep" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/storage/local/prunebackups"))
+        .and(query_param("prune-backups", "keep-last=2"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:1:2:3:prune:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/subscription"))
+        .and(body_json(json!({ "force": true })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(
+            "/api2/json/nodes/pve04/tasks/UPID:pve04:1:2:3:backup:101:root@pam:",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    assert_eq!(
+        client.get_storage_definitions().await.unwrap()[0].storage,
+        "local"
+    );
+    assert_eq!(
+        client
+            .get_storage_volume_info("pve04", "local", "local:iso/debian.iso")
+            .await
+            .unwrap()["format"],
+        "iso"
+    );
+    assert_eq!(
+        client
+            .scan_storage("pve04", "nfs", &[("server", "10.0.0.10".to_string())])
+            .await
+            .unwrap()[0]["path"],
+        "/exports/pve"
+    );
+    let tmp_iso = tempfile::NamedTempFile::new().unwrap();
+    fs::write(tmp_iso.path(), b"iso-bytes").unwrap();
+    assert_eq!(
+        client
+            .upload_storage_content("pve04", "local", "iso", tmp_iso.path(), "test.iso", 10)
+            .await
+            .unwrap(),
+        "UPID:pve04:1:2:3:imgcopy:"
+    );
+    assert_eq!(
+        client
+            .dry_run_prune_backups(
+                "pve04",
+                "local",
+                &[("prune-backups", "keep-last=2".to_string())],
+            )
+            .await
+            .unwrap()[0]
+            .mark
+            .as_deref(),
+        Some("keep")
+    );
+    assert_eq!(
+        client
+            .prune_backups(
+                "pve04",
+                "local",
+                &[("prune-backups", "keep-last=2".to_string())],
+            )
+            .await
+            .unwrap(),
+        "UPID:pve04:1:2:3:prune:"
+    );
+    client
+        .update_node_subscription("pve04", true)
+        .await
+        .unwrap();
+    client
+        .stop_task("pve04", "UPID:pve04:1:2:3:backup:101:root@pam:")
+        .await
+        .unwrap();
+
+    // #68: node disks, smart, zfs, lvm, lvmthin, dir, wipe
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/disks/list"))
+        .and(query_param("include-partitions", "1"))
+        .and(query_param("skipsmart", "1"))
+        .and(query_param("type", "unused"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "devpath": "/dev/sdb", "type": "ssd", "size": 500000000000u64, "health": "PASSED" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/disks/smart"))
+        .and(query_param("disk", "/dev/sdb"))
+        .and(query_param("healthonly", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "health": "PASSED", "type": "sat" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/disks/zfs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "name": "tank", "size": 1000, "alloc": 200, "free": 800, "health": "ONLINE" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/disks/zfs/tank"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "name": "tank", "state": "ONLINE" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/disks/zfs"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": "UPID:pve04:1:2:3:zfscreate:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/disks/lvm"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "children": [{ "name": "pve", "size": 1024, "free": 128, "lvcount": 3 }] }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/disks/lvmthin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "lv": "data", "vg": "pve", "lv_size": 1024, "used": 256 }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/disks/directory"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "path": "/mnt/pve/nvme", "device": "/dev/nvme0n1p1", "type": "ext4" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/disks/wipedisk"))
+        .and(body_json(json!({ "disk": "/dev/sdb" })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:1:2:3:wipe:" })),
+        )
+        .mount(&server)
+        .await;
+
+    assert_eq!(
+        client
+            .get_node_disks("pve04", true, true, Some("unused"))
+            .await
+            .unwrap()[0]
+            .devpath,
+        "/dev/sdb"
+    );
+    assert_eq!(
+        client
+            .get_node_disk_smart("pve04", "/dev/sdb", true)
+            .await
+            .unwrap()
+            .health
+            .as_deref(),
+        Some("PASSED")
+    );
+    assert_eq!(
+        client.get_node_zfs_pools("pve04").await.unwrap()[0].name,
+        "tank"
+    );
+    assert_eq!(
+        client.get_node_zfs_pool("pve04", "tank").await.unwrap()["state"],
+        "ONLINE"
+    );
+    client
+        .create_node_zfs_pool("pve04", &json!({ "name": "tank", "devices": "/dev/sdb" }))
+        .await
+        .unwrap();
+    assert_eq!(client.get_node_lvm("pve04").await.unwrap()[0].name, "pve");
+    assert_eq!(
+        client.get_node_lvmthin("pve04").await.unwrap()[0].lv,
+        "data"
+    );
+    assert_eq!(
+        client.get_node_directory_storages("pve04").await.unwrap()[0].path,
+        "/mnt/pve/nvme"
+    );
+    client.wipe_node_disk("pve04", "/dev/sdb").await.unwrap();
+
+    // #69: node power, dns, hosts, time, journal
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/status"))
+        .and(body_json(json!({ "command": "reboot" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/dns"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "search": "home.arpa", "dns1": "1.1.1.1" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/dns"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/hosts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "data": "127.0.0.1 localhost\n", "digest": "abc123" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/hosts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/time"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "timezone": "UTC", "time": 1700000000, "localtime": 1700000000 }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/time"))
+        .and(body_json(json!({ "timezone": "America/Los_Angeles" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/journal"))
+        .and(query_param("lastentries", "10"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": ["line one", "line two"]
+        })))
+        .mount(&server)
+        .await;
+
+    client.set_node_power("pve04", "reboot").await.unwrap();
+    assert_eq!(
+        client.get_node_dns("pve04").await.unwrap().dns1.as_deref(),
+        Some("1.1.1.1")
+    );
+    client
+        .set_node_dns("pve04", &json!({ "dns1": "9.9.9.9" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        client
+            .get_node_hosts("pve04")
+            .await
+            .unwrap()
+            .digest
+            .as_deref(),
+        Some("abc123")
+    );
+    client
+        .set_node_hosts("pve04", &json!({ "data": "127.0.0.1 localhost\n" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        client
+            .get_node_time("pve04")
+            .await
+            .unwrap()
+            .timezone
+            .as_deref(),
+        Some("UTC")
+    );
+    client
+        .set_node_time("pve04", "America/Los_Angeles")
+        .await
+        .unwrap();
+    assert_eq!(
+        client
+            .get_node_journal("pve04", &[("lastentries", "10".to_string())])
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // #70: move_disk, move_volume, pending, cloudinit dump/regen, agent
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/move_disk"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:1:2:3:qmmove:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/move_volume"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:1:2:3:vzmove:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/pending"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "key": "memory", "value": 2048, "pending": 4096 }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/cloudinit/dump"))
+        .and(query_param("type", "user"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": "#cloud-config\nhostname: vm" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/cloudinit"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/info"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "result": { "version": "8.2.0", "supported_commands": [] } }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/get-osinfo"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "result": { "id": "debian", "pretty-name": "Debian 13" } }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/get-fsinfo"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "result": [{ "mountpoint": "/", "name": "vda1", "type": "ext4" }] }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/shutdown"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/201/agent/set-user-password",
+        ))
+        .and(body_json(json!({ "username": "ops", "password": "pw1" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    client
+        .move_vm_disk("pve04", 201, &json!({ "disk": "scsi0", "storage": "ceph" }))
+        .await
+        .unwrap();
+    client
+        .move_ct_volume(
+            "pve04",
+            101,
+            &json!({ "volume": "rootfs", "storage": "ceph" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        client
+            .get_guest_pending("pve04", GuestKind::Qemu, 201)
+            .await
+            .unwrap()[0]
+            .key,
+        "memory"
+    );
+    assert!(client
+        .get_vm_cloudinit_dump("pve04", 201, "user")
+        .await
+        .unwrap()
+        .contains("#cloud-config"));
+    client.regenerate_vm_cloudinit("pve04", 201).await.unwrap();
+    assert_eq!(
+        client.agent_info("pve04", 201).await.unwrap()["result"]["version"],
+        "8.2.0"
+    );
+    assert_eq!(
+        client.agent_get_osinfo("pve04", 201).await.unwrap()["result"]["id"],
+        "debian"
+    );
+    assert_eq!(
+        client.agent_get_fsinfo("pve04", 201).await.unwrap()["result"][0]["mountpoint"],
+        "/"
+    );
+    client.agent_shutdown("pve04", 201).await.unwrap();
+    client
+        .agent_set_user_password("pve04", 201, "ops", "pw1", false)
+        .await
+        .unwrap();
+
+    // #71: firewall options & ipset (verifying CIDR %2F path encoding)
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/options"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "enable": 1, "policy_in": "DROP" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/firewall/options"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/ipset"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "name": "allowlist", "comment": "trusted" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/ipset"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/firewall/ipset/allowlist"))
+        .and(query_param("force", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/ipset/allowlist"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "cidr": "10.0.0.0/24", "nomatch": 0 }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/ipset/allowlist"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(
+            "/api2/json/cluster/firewall/ipset/allowlist/10.0.0.0%2F24",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    assert_eq!(
+        client
+            .get_firewall_options("cluster/firewall")
+            .await
+            .unwrap()["policy_in"],
+        "DROP"
+    );
+    client
+        .set_firewall_options("cluster/firewall", &json!({ "enable": 1 }))
+        .await
+        .unwrap();
+    assert_eq!(
+        client
+            .get_firewall_ipsets("cluster/firewall")
+            .await
+            .unwrap()[0]
+            .name,
+        "allowlist"
+    );
+    client
+        .create_firewall_ipset("cluster/firewall", &json!({ "name": "allowlist" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        client
+            .get_firewall_ipset_entries("cluster/firewall", "allowlist")
+            .await
+            .unwrap()[0]
+            .cidr,
+        "10.0.0.0/24"
+    );
+    client
+        .add_firewall_ipset_entry(
+            "cluster/firewall",
+            "allowlist",
+            &json!({ "cidr": "10.0.0.0/24" }),
+        )
+        .await
+        .unwrap();
+    client
+        .delete_firewall_ipset_entry("cluster/firewall", "allowlist", "10.0.0.0/24")
+        .await
+        .unwrap();
+    client
+        .delete_firewall_ipset("cluster/firewall", "allowlist", true)
+        .await
+        .unwrap();
+
+    // #72: access token/groups/domains & cluster resources/options/notifications
+    Mock::given(method("GET"))
+        .and(path("/api2/json/access/users/ops@pve/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "tokenid": "ci", "privsep": 0 }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/users/ops@pve/token/ci"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "full-tokenid": "ops@pve!ci", "value": "secret-uuid", "info": { "tokenid": "ci", "privsep": 0 } }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/access/users/ops@pve/token/ci"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/access/groups"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "groupid": "admins", "comment": "Administrators" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/groups"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/access/groups/admins"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/access/groups/admins"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/access/domains"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "realm": "pam", "type": "pam", "default": 1 }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/domains/ldap/sync"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "synced" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/resources"))
+        .and(query_param("type", "vm"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "id": "qemu/201", "type": "qemu", "node": "pve04", "vmid": 201, "status": "running" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/options"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "keyboard": "en-us" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/options"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/notifications/targets"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "name": "mail-default", "type": "sendmail", "origin": "builtin" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/notifications/matchers"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "name": "default-matcher", "mode": "all", "target": ["mail-default"] }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(
+            "/api2/json/cluster/notifications/targets/mail-default/test",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    assert_eq!(
+        client.get_user_tokens("ops@pve").await.unwrap()[0].tokenid,
+        "ci"
+    );
+    assert_eq!(
+        client
+            .create_user_token("ops@pve", "ci", &json!({ "privsep": 0 }))
+            .await
+            .unwrap()
+            .value,
+        "secret-uuid"
+    );
+    client.delete_user_token("ops@pve", "ci").await.unwrap();
+    assert_eq!(client.get_groups().await.unwrap()[0].groupid, "admins");
+    client
+        .create_group(&json!({ "groupid": "admins" }))
+        .await
+        .unwrap();
+    client
+        .update_group("admins", &json!({ "comment": "updated" }))
+        .await
+        .unwrap();
+    client.delete_group("admins").await.unwrap();
+    assert_eq!(client.get_domains().await.unwrap()[0].realm, "pam");
+    client
+        .sync_domain("ldap", &json!({ "dry-run": 1 }))
+        .await
+        .unwrap();
+    assert_eq!(
+        client.get_cluster_resources(Some("vm")).await.unwrap()[0].id,
+        "qemu/201"
+    );
+    assert_eq!(
+        client.get_cluster_options().await.unwrap()["keyboard"],
+        "en-us"
+    );
+    client
+        .set_cluster_options(&json!({ "keyboard": "en-us" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        client.get_notification_targets().await.unwrap()[0].name,
+        "mail-default"
+    );
+    assert_eq!(
+        client.get_notification_matchers().await.unwrap()[0].name,
+        "default-matcher"
+    );
+    client
+        .test_notification_target("mail-default")
+        .await
+        .unwrap();
+}

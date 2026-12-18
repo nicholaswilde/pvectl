@@ -10,10 +10,14 @@ use tokio::sync::Semaphore;
 
 use crate::cli::{
     NodeAptArgs, NodeAptCommands, NodeArgs, NodeCertArgs, NodeCertCommands, NodeCertUploadArgs,
-    NodeCommands, NodeExecArgs, NodeNetArgs, NodeNetBondArgs, NodeNetBridgeArgs, NodeNetCommands,
-    NodeNetUpdateArgs, NodePciArgs, NodePullArgs, NodePushArgs, NodeRepoArgs, NodeRepoCommands,
-    NodeServiceActionArgs, NodeServicesArgs, NodeServicesCommands, NodeStatsArgs,
-    NodeSubscriptionArgs, NodeSubscriptionCommands, NodeUsbArgs, RrdTimeframe,
+    NodeCommands, NodeDisksArgs, NodeDisksCommands, NodeDisksLsArgs, NodeDisksSmartArgs,
+    NodeDisksWipeArgs, NodeDisksZfsArgs, NodeDisksZfsCommands, NodeDisksZfsCreateArgs, NodeDnsArgs,
+    NodeDnsCommands, NodeDnsSetArgs, NodeExecArgs, NodeHostsArgs, NodeHostsCommands,
+    NodeHostsSetArgs, NodeJournalArgs, NodeNetArgs, NodeNetBondArgs, NodeNetBridgeArgs,
+    NodeNetCommands, NodeNetUpdateArgs, NodePciArgs, NodePowerArgs, NodePowerCommands,
+    NodePullArgs, NodePushArgs, NodeRepoArgs, NodeRepoCommands, NodeServiceActionArgs,
+    NodeServicesArgs, NodeServicesCommands, NodeStatsArgs, NodeSubscriptionArgs,
+    NodeSubscriptionCommands, NodeTimeArgs, NodeTimeCommands, NodeUsbArgs, RrdTimeframe,
 };
 use crate::commands::ct::{format_rrd_cells, parse_config_pairs};
 use crate::commands::exec::{
@@ -27,12 +31,13 @@ use crate::commands::transfer::{
 };
 use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
-use crate::output::{style_prefix, style_status, write_output};
+use crate::output::{format_bytes, format_uptime, style_prefix, style_status, write_output};
 use crate::pve::client::ProxmoxClient;
 use crate::pve::models::{
-    summarize_rrd, AptRepositoriesResponse, AptUpdate, AptVersion, NodeCertificate,
-    NodeNetworkInterface, NodeService, NodeSubscription, PciDevice, RrdDataPoint, RrdSummary,
-    UsbDevice,
+    summarize_rrd, AptRepositoriesResponse, AptUpdate, AptVersion, DirectoryStorage, DiskSmart,
+    LvmThinPool, LvmVolumeGroup, NodeCertificate, NodeDisk, NodeDns, NodeHosts,
+    NodeNetworkInterface, NodeService, NodeSubscription, NodeTime, PciDevice, RrdDataPoint,
+    RrdSummary, UsbDevice, ZfsPool,
 };
 use crate::pve::MultiNodeCoordinator;
 use crate::ssh::{
@@ -91,6 +96,13 @@ pub async fn run(
         NodeCommands::Subscription(sub_args) => run_subscription(sub_args, cfg, out).await,
         NodeCommands::Net(net_args) => run_net(net_args, cfg, out).await,
         NodeCommands::Stats(stats_args) => run_stats(stats_args, cfg, out).await,
+        NodeCommands::Disks(disks_args) => run_disks(disks_args, cfg, out).await,
+        NodeCommands::Status { node } => run_status(node.as_deref(), cfg, out).await,
+        NodeCommands::Power(power_args) => run_power(power_args, cfg, out).await,
+        NodeCommands::Dns(dns_args) => run_dns(dns_args, cfg, out).await,
+        NodeCommands::Hosts(hosts_args) => run_hosts(hosts_args, cfg, out).await,
+        NodeCommands::Time(time_args) => run_time(time_args, cfg, out).await,
+        NodeCommands::Journal(journal_args) => run_journal(journal_args, cfg, out).await,
     }
 }
 
@@ -1417,6 +1429,37 @@ async fn run_subscription(
                 &res,
             )
         }
+        NodeSubscriptionCommands::Update { node, force } => {
+            let (node_cfg, client) = resolve_single_node(cfg, node.as_deref())?;
+            let result = client
+                .update_node_subscription(&node_cfg.name, force)
+                .await?;
+
+            #[derive(Serialize)]
+            struct SubscriptionUpdateResult {
+                node: String,
+                action: String,
+                force: bool,
+                result: Value,
+            }
+            let res = SubscriptionUpdateResult {
+                node: node_cfg.name.clone(),
+                action: "refreshed".to_string(),
+                force,
+                result,
+            };
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "ACTION", "FORCE"],
+                vec![vec![
+                    res.node.clone(),
+                    res.action.clone(),
+                    res.force.to_string(),
+                ]],
+                &res,
+            )
+        }
     }
 }
 
@@ -1692,6 +1735,860 @@ fn render_net_mutation(
         rows,
         &res,
     )
+}
+
+async fn run_disks(args: NodeDisksArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args
+        .command
+        .unwrap_or_else(|| NodeDisksCommands::Ls(NodeDisksLsArgs::default()))
+    {
+        NodeDisksCommands::Ls(ls_args) => {
+            let disk_type = ls_args.disk_type.clone();
+            let include_partitions = ls_args.include_partitions;
+            let skip_smart = ls_args.skip_smart;
+            let per_node: Vec<Vec<NodeDisk>> =
+                fanout_node_api(cfg, ls_args.node.as_deref(), move |client, n| {
+                    let disk_type = disk_type.clone();
+                    async move {
+                        client
+                            .get_node_disks(
+                                &n,
+                                include_partitions,
+                                skip_smart,
+                                disk_type.as_deref(),
+                            )
+                            .await
+                    }
+                })
+                .await?;
+            let mut disks: Vec<NodeDisk> = per_node.into_iter().flatten().collect();
+            disks.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.devpath.cmp(&b.devpath)));
+            let rows: Vec<Vec<String>> = disks
+                .iter()
+                .map(|d| {
+                    vec![
+                        d.node.clone(),
+                        d.devpath.clone(),
+                        opt_text(d.disk_type.as_deref()),
+                        d.size.map(format_bytes).unwrap_or_else(|| "-".to_string()),
+                        opt_text(d.model.as_deref()),
+                        opt_text(d.serial.as_deref()),
+                        opt_text(d.health.as_deref()),
+                        opt_text(d.used.as_deref()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &[
+                    "NODE", "DEVPATH", "TYPE", "SIZE", "MODEL", "SERIAL", "HEALTH", "USED",
+                ],
+                rows,
+                &disks,
+            )
+        }
+        NodeDisksCommands::Smart(smart_args) => run_disks_smart(smart_args, cfg, out).await,
+        NodeDisksCommands::Zfs(zfs_args) => run_disks_zfs(zfs_args, cfg, out).await,
+        NodeDisksCommands::Lvm { node } => {
+            let per_node: Vec<Vec<LvmVolumeGroup>> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| async move {
+                    client.get_node_lvm(&n).await
+                })
+                .await?;
+            let mut groups: Vec<LvmVolumeGroup> = per_node.into_iter().flatten().collect();
+            groups.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.name.cmp(&b.name)));
+            let rows: Vec<Vec<String>> = groups
+                .iter()
+                .map(|g| {
+                    vec![
+                        g.node.clone(),
+                        g.name.clone(),
+                        g.size.map(format_bytes).unwrap_or_else(|| "-".to_string()),
+                        g.free.map(format_bytes).unwrap_or_else(|| "-".to_string()),
+                        g.lvcount
+                            .map(|c| c.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "VG", "SIZE", "FREE", "LVCOUNT"],
+                rows,
+                &groups,
+            )
+        }
+        NodeDisksCommands::Lvmthin { node } => {
+            let per_node: Vec<Vec<LvmThinPool>> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| async move {
+                    client.get_node_lvmthin(&n).await
+                })
+                .await?;
+            let mut pools: Vec<LvmThinPool> = per_node.into_iter().flatten().collect();
+            pools.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.lv.cmp(&b.lv)));
+            let rows: Vec<Vec<String>> = pools
+                .iter()
+                .map(|p| {
+                    vec![
+                        p.node.clone(),
+                        p.lv.clone(),
+                        opt_text(p.vg.as_deref()),
+                        p.lv_size
+                            .map(format_bytes)
+                            .unwrap_or_else(|| "-".to_string()),
+                        p.used.map(format_bytes).unwrap_or_else(|| "-".to_string()),
+                        p.metadata_size
+                            .map(format_bytes)
+                            .unwrap_or_else(|| "-".to_string()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "LV", "VG", "SIZE", "USED", "META SIZE"],
+                rows,
+                &pools,
+            )
+        }
+        NodeDisksCommands::Dir { node } => {
+            let per_node: Vec<Vec<DirectoryStorage>> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| async move {
+                    client.get_node_directory_storages(&n).await
+                })
+                .await?;
+            let mut dirs: Vec<DirectoryStorage> = per_node.into_iter().flatten().collect();
+            dirs.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.path.cmp(&b.path)));
+            let rows: Vec<Vec<String>> = dirs
+                .iter()
+                .map(|d| {
+                    vec![
+                        d.node.clone(),
+                        d.path.clone(),
+                        opt_text(d.device.as_deref()),
+                        opt_text(d.fs_type.as_deref()),
+                        opt_text(d.options.as_deref()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "PATH", "DEVICE", "FS TYPE", "OPTIONS"],
+                rows,
+                &dirs,
+            )
+        }
+        NodeDisksCommands::Wipe(wipe_args) => run_disks_wipe(wipe_args, cfg, out).await,
+    }
+}
+
+async fn run_disks_smart(
+    args: NodeDisksSmartArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let disk = args.disk.trim();
+    if disk.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "disk path must not be empty".to_string(),
+        ));
+    }
+    let (node_cfg, client) = resolve_single_node(cfg, args.node.as_deref())?;
+    let smart: DiskSmart = client
+        .get_node_disk_smart(&node_cfg.name, disk, args.health_only)
+        .await?;
+
+    #[derive(Serialize)]
+    struct DiskSmartView {
+        node: String,
+        disk: String,
+        #[serde(flatten)]
+        smart: DiskSmart,
+    }
+
+    let view = DiskSmartView {
+        node: node_cfg.name.clone(),
+        disk: disk.to_string(),
+        smart,
+    };
+    let health_raw = view.smart.health.as_deref().unwrap_or("-");
+    let health = if cfg.output == OutputFormat::Table && health_raw != "-" {
+        style_status(health_raw)
+    } else {
+        health_raw.to_string()
+    };
+    let attr_count = view
+        .smart
+        .attributes
+        .as_ref()
+        .map(|a| a.len().to_string())
+        .unwrap_or_else(|| "0".to_string());
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "DISK", "TYPE", "HEALTH", "ATTRIBUTES"],
+        vec![vec![
+            view.node.clone(),
+            view.disk.clone(),
+            opt_text(view.smart.smart_type.as_deref()),
+            health,
+            attr_count,
+        ]],
+        &view,
+    )
+}
+
+pub(crate) fn build_zfs_create_payload(args: &NodeDisksZfsCreateArgs) -> Result<Value> {
+    let name = args.name.trim();
+    if name.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "ZFS pool name must not be empty".to_string(),
+        ));
+    }
+    let devices: Vec<String> = args
+        .devices
+        .iter()
+        .map(|d| d.trim().to_string())
+        .filter(|d| !d.is_empty())
+        .collect();
+    if devices.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "node disks zfs create requires at least one --devices path".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    map.insert("name".to_string(), Value::String(name.to_string()));
+    map.insert("devices".to_string(), Value::String(devices.join(",")));
+    map.insert(
+        "raidlevel".to_string(),
+        Value::String(args.raidlevel.trim().to_string()),
+    );
+    if let Some(ashift) = args.ashift {
+        map.insert("ashift".to_string(), Value::from(ashift));
+    }
+    if let Some(comp) = args
+        .compression
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("compression".to_string(), Value::String(comp.to_string()));
+    }
+    if args.add_storage {
+        map.insert("add_storage".to_string(), Value::Bool(true));
+    }
+    Ok(Value::Object(map))
+}
+
+async fn run_disks_zfs(
+    args: NodeDisksZfsArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    match args
+        .command
+        .unwrap_or(NodeDisksZfsCommands::Ls { node: None })
+    {
+        NodeDisksZfsCommands::Ls { node } => {
+            let per_node: Vec<Vec<ZfsPool>> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| async move {
+                    client.get_node_zfs_pools(&n).await
+                })
+                .await?;
+            let mut pools: Vec<ZfsPool> = per_node.into_iter().flatten().collect();
+            pools.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.name.cmp(&b.name)));
+            let rows: Vec<Vec<String>> = pools
+                .iter()
+                .map(|p| {
+                    let health_raw = p.health.as_deref().unwrap_or("-");
+                    let health = if cfg.output == OutputFormat::Table && health_raw != "-" {
+                        style_status(health_raw)
+                    } else {
+                        health_raw.to_string()
+                    };
+                    vec![
+                        p.node.clone(),
+                        p.name.clone(),
+                        p.size.map(format_bytes).unwrap_or_else(|| "-".to_string()),
+                        p.alloc.map(format_bytes).unwrap_or_else(|| "-".to_string()),
+                        p.free.map(format_bytes).unwrap_or_else(|| "-".to_string()),
+                        opt_text(p.frag.as_deref()),
+                        opt_text(p.dedup.as_deref()),
+                        health,
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &[
+                    "NODE", "NAME", "SIZE", "ALLOC", "FREE", "FRAG", "DEDUP", "HEALTH",
+                ],
+                rows,
+                &pools,
+            )
+        }
+        NodeDisksZfsCommands::Show { name, node } => {
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "ZFS pool name must not be empty".to_string(),
+                ));
+            }
+            let (node_cfg, client) = resolve_single_node(cfg, node.as_deref())?;
+            let pool = client.get_node_zfs_pool(&node_cfg.name, trimmed).await?;
+            let rows = vec![vec![
+                node_cfg.name.clone(),
+                trimmed.to_string(),
+                opt_text(pool.get("state").and_then(|v| v.as_str())),
+                opt_text(pool.get("scan").and_then(|v| v.as_str())),
+                opt_text(pool.get("errors").and_then(|v| v.as_str())),
+            ]];
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "NAME", "STATE", "SCAN", "ERRORS"],
+                rows,
+                &pool,
+            )
+        }
+        NodeDisksZfsCommands::Create(create_args) => {
+            let payload = build_zfs_create_payload(&create_args)?;
+            let (node_cfg, client) = resolve_single_node(cfg, create_args.node.as_deref())?;
+            let upid = client
+                .create_node_zfs_pool(&node_cfg.name, &payload)
+                .await?;
+            let task_status = wait_optional_upid(
+                &client,
+                &node_cfg.name,
+                &upid,
+                create_args.wait,
+                cfg.timeout_secs,
+            )
+            .await?;
+
+            #[derive(Serialize)]
+            struct ZfsCreateResult {
+                node: String,
+                name: String,
+                action: String,
+                upid: Value,
+                #[serde(skip_serializing_if = "Option::is_none")]
+                task_status: Option<String>,
+            }
+            let res = ZfsCreateResult {
+                node: node_cfg.name.clone(),
+                name: create_args.name.trim().to_string(),
+                action: "created".to_string(),
+                upid,
+                task_status: task_status.clone(),
+            };
+            let detail =
+                task_status.unwrap_or_else(|| res.upid.as_str().unwrap_or("created").to_string());
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "NAME", "ACTION", "DETAIL"],
+                vec![vec![
+                    res.node.clone(),
+                    res.name.clone(),
+                    res.action.clone(),
+                    detail,
+                ]],
+                &res,
+            )
+        }
+    }
+}
+
+async fn run_disks_wipe(
+    args: NodeDisksWipeArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    if !args.force {
+        return Err(PvectlError::InvalidInput(
+            "node disks wipe requires --yes/--force to confirm destructive disk wipe".to_string(),
+        ));
+    }
+    let disk = args.disk.trim();
+    if disk.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "disk path must not be empty".to_string(),
+        ));
+    }
+    let (node_cfg, client) = resolve_single_node(cfg, args.node.as_deref())?;
+    let upid = client.wipe_node_disk(&node_cfg.name, disk).await?;
+    let task_status =
+        wait_optional_upid(&client, &node_cfg.name, &upid, args.wait, cfg.timeout_secs).await?;
+
+    #[derive(Serialize)]
+    struct DiskWipeResult {
+        node: String,
+        disk: String,
+        action: String,
+        upid: Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_status: Option<String>,
+    }
+    let res = DiskWipeResult {
+        node: node_cfg.name.clone(),
+        disk: disk.to_string(),
+        action: "wiped".to_string(),
+        upid,
+        task_status: task_status.clone(),
+    };
+    let detail = task_status.unwrap_or_else(|| res.upid.as_str().unwrap_or("wiped").to_string());
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "DISK", "ACTION", "DETAIL"],
+        vec![vec![
+            res.node.clone(),
+            res.disk.clone(),
+            res.action.clone(),
+            detail,
+        ]],
+        &res,
+    )
+}
+
+async fn run_status(
+    node_arg: Option<&str>,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let mut items: Vec<(String, Value)> = fanout_node_api(cfg, node_arg, |client, n| async move {
+        let val = client.get_node_status(&n).await?;
+        Ok((n, val))
+    })
+    .await?;
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+
+    #[derive(Serialize)]
+    struct NodeStatusEntry {
+        node: String,
+        #[serde(flatten)]
+        status: Value,
+    }
+
+    let mut rows = Vec::with_capacity(items.len());
+    let mut json_entries = Vec::with_capacity(items.len());
+    for (node, val) in items {
+        let cpu = val
+            .get("cpu")
+            .and_then(|v| v.as_f64())
+            .map(|c| format!("{:.1}%", c * 100.0))
+            .unwrap_or_else(|| "-".to_string());
+        let mem_used = val
+            .get("memory")
+            .and_then(|m| m.get("used"))
+            .and_then(|v| v.as_u64());
+        let mem_total = val
+            .get("memory")
+            .and_then(|m| m.get("total"))
+            .and_then(|v| v.as_u64());
+        let memory = match (mem_used, mem_total) {
+            (Some(u), Some(t)) => format!("{} / {}", format_bytes(u), format_bytes(t)),
+            _ => "-".to_string(),
+        };
+        let swap_used = val
+            .get("swap")
+            .and_then(|m| m.get("used"))
+            .and_then(|v| v.as_u64());
+        let swap_total = val
+            .get("swap")
+            .and_then(|m| m.get("total"))
+            .and_then(|v| v.as_u64());
+        let swap = match (swap_used, swap_total) {
+            (Some(u), Some(t)) => format!("{} / {}", format_bytes(u), format_bytes(t)),
+            _ => "-".to_string(),
+        };
+        let load = val
+            .get("loadavg")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| {
+                        x.as_str()
+                            .map(ToString::to_string)
+                            .or_else(|| x.as_f64().map(|f| format!("{f:.2}")))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "-".to_string());
+        let uptime = val
+            .get("uptime")
+            .and_then(|v| v.as_u64())
+            .map(format_uptime)
+            .unwrap_or_else(|| "-".to_string());
+        let kernel = val
+            .get("current-kernel")
+            .and_then(|k| k.get("release"))
+            .and_then(|v| v.as_str())
+            .or_else(|| val.get("kversion").and_then(|v| v.as_str()))
+            .unwrap_or("-")
+            .to_string();
+        rows.push(vec![node.clone(), cpu, memory, swap, load, uptime, kernel]);
+        json_entries.push(NodeStatusEntry { node, status: val });
+    }
+
+    write_output(
+        out,
+        cfg.output,
+        &[
+            "NODE", "CPU", "MEMORY", "SWAP", "LOADAVG", "UPTIME", "KERNEL",
+        ],
+        rows,
+        &json_entries,
+    )
+}
+
+async fn run_power(args: NodePowerArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let (node, command, force) = match args.command {
+        NodePowerCommands::Reboot { node, force } => (node, "reboot", force),
+        NodePowerCommands::Shutdown { node, force } => (node, "shutdown", force),
+    };
+    if !force {
+        return Err(PvectlError::InvalidInput(format!(
+            "node power {command} requires --yes/--force to confirm host {command}"
+        )));
+    }
+    let trimmed = node.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "node name must not be empty".to_string(),
+        ));
+    }
+    let (node_cfg, client) = resolve_single_node(cfg, Some(trimmed))?;
+    let result = client.set_node_power(&node_cfg.name, command).await?;
+
+    #[derive(Serialize)]
+    struct NodePowerResult {
+        node: String,
+        command: String,
+        result: Value,
+    }
+    let res = NodePowerResult {
+        node: node_cfg.name.clone(),
+        command: command.to_string(),
+        result,
+    };
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "COMMAND", "STATUS"],
+        vec![vec![
+            res.node.clone(),
+            res.command.clone(),
+            "dispatched".to_string(),
+        ]],
+        &res,
+    )
+}
+
+pub(crate) fn build_dns_set_payload(args: &NodeDnsSetArgs) -> Result<Value> {
+    let mut map = Map::new();
+    if let Some(search) = args
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("search".to_string(), Value::String(search.to_string()));
+    }
+    if let Some(dns1) = args
+        .dns1
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("dns1".to_string(), Value::String(dns1.to_string()));
+    }
+    if let Some(dns2) = args
+        .dns2
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("dns2".to_string(), Value::String(dns2.to_string()));
+    }
+    if let Some(dns3) = args
+        .dns3
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("dns3".to_string(), Value::String(dns3.to_string()));
+    }
+    if map.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "node dns set requires at least one of --search, --dns1, --dns2, or --dns3".to_string(),
+        ));
+    }
+    Ok(Value::Object(map))
+}
+
+async fn run_dns(args: NodeDnsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args.command.unwrap_or(NodeDnsCommands::Get { node: None }) {
+        NodeDnsCommands::Get { node } => {
+            let mut items: Vec<NodeDns> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| async move {
+                    client.get_node_dns(&n).await
+                })
+                .await?;
+            items.sort_by(|a, b| a.node.cmp(&b.node));
+            let rows: Vec<Vec<String>> = items
+                .iter()
+                .map(|d| {
+                    vec![
+                        d.node.clone(),
+                        opt_text(d.search.as_deref()),
+                        opt_text(d.dns1.as_deref()),
+                        opt_text(d.dns2.as_deref()),
+                        opt_text(d.dns3.as_deref()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "SEARCH", "DNS1", "DNS2", "DNS3"],
+                rows,
+                &items,
+            )
+        }
+        NodeDnsCommands::Set(set_args) => {
+            let payload = build_dns_set_payload(&set_args)?;
+            let (node_cfg, client) = resolve_single_node(cfg, set_args.node.as_deref())?;
+            client.set_node_dns(&node_cfg.name, &payload).await?;
+
+            #[derive(Serialize)]
+            struct DnsUpdateResult {
+                node: String,
+                action: String,
+            }
+            let res = DnsUpdateResult {
+                node: node_cfg.name.clone(),
+                action: "updated".to_string(),
+            };
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "ACTION"],
+                vec![vec![res.node.clone(), res.action.clone()]],
+                &res,
+            )
+        }
+    }
+}
+
+async fn run_hosts(args: NodeHostsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args
+        .command
+        .unwrap_or(NodeHostsCommands::Get { node: None })
+    {
+        NodeHostsCommands::Get { node } => {
+            let mut items: Vec<NodeHosts> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| async move {
+                    client.get_node_hosts(&n).await
+                })
+                .await?;
+            items.sort_by(|a, b| a.node.cmp(&b.node));
+            let rows: Vec<Vec<String>> = items
+                .iter()
+                .map(|h| {
+                    vec![
+                        h.node.clone(),
+                        opt_text(h.digest.as_deref()),
+                        h.data.clone(),
+                    ]
+                })
+                .collect();
+            write_output(out, cfg.output, &["NODE", "DIGEST", "DATA"], rows, &items)
+        }
+        NodeHostsCommands::Set(set_args) => {
+            let NodeHostsSetArgs {
+                node,
+                data,
+                file,
+                digest,
+            } = set_args;
+            if data.is_some() && file.is_some() {
+                return Err(PvectlError::InvalidInput(
+                    "specify only one of --data or --file".to_string(),
+                ));
+            }
+            let content = if let Some(d) = data {
+                d
+            } else if let Some(path) = file {
+                std::fs::read_to_string(&path).map_err(|e| {
+                    PvectlError::InvalidInput(format!(
+                        "failed reading hosts file '{}': {e}",
+                        path.display()
+                    ))
+                })?
+            } else {
+                return Err(PvectlError::InvalidInput(
+                    "node hosts set requires --data or --file".to_string(),
+                ));
+            };
+            let mut map = Map::new();
+            map.insert("data".to_string(), Value::String(content));
+            if let Some(dig) = digest.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                map.insert("digest".to_string(), Value::String(dig.to_string()));
+            }
+            let (node_cfg, client) = resolve_single_node(cfg, node.as_deref())?;
+            client
+                .set_node_hosts(&node_cfg.name, &Value::Object(map))
+                .await?;
+
+            #[derive(Serialize)]
+            struct HostsUpdateResult {
+                node: String,
+                action: String,
+            }
+            let res = HostsUpdateResult {
+                node: node_cfg.name.clone(),
+                action: "updated".to_string(),
+            };
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "ACTION"],
+                vec![vec![res.node.clone(), res.action.clone()]],
+                &res,
+            )
+        }
+    }
+}
+
+async fn run_time(args: NodeTimeArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    match args.command.unwrap_or(NodeTimeCommands::Get { node: None }) {
+        NodeTimeCommands::Get { node } => {
+            let mut items: Vec<NodeTime> =
+                fanout_node_api(cfg, node.as_deref(), |client, n| async move {
+                    client.get_node_time(&n).await
+                })
+                .await?;
+            items.sort_by(|a, b| a.node.cmp(&b.node));
+            let rows: Vec<Vec<String>> = items
+                .iter()
+                .map(|t| {
+                    let utc = t
+                        .time
+                        .and_then(|ts| DateTime::from_timestamp(ts, 0))
+                        .map(|dt| dt.format("%Y-%m-%d %H:%M:%S UTC").to_string())
+                        .unwrap_or_else(|| "-".to_string());
+                    vec![
+                        t.node.clone(),
+                        opt_text(t.timezone.as_deref()),
+                        utc,
+                        t.localtime
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "TIMEZONE", "UTC TIME", "LOCALTIME"],
+                rows,
+                &items,
+            )
+        }
+        NodeTimeCommands::Set { timezone, node } => {
+            let tz = timezone.trim();
+            if tz.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "timezone must not be empty".to_string(),
+                ));
+            }
+            let (node_cfg, client) = resolve_single_node(cfg, node.as_deref())?;
+            client.set_node_time(&node_cfg.name, tz).await?;
+
+            #[derive(Serialize)]
+            struct TimeUpdateResult {
+                node: String,
+                timezone: String,
+                action: String,
+            }
+            let res = TimeUpdateResult {
+                node: node_cfg.name.clone(),
+                timezone: tz.to_string(),
+                action: "updated".to_string(),
+            };
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "TIMEZONE", "ACTION"],
+                vec![vec![
+                    res.node.clone(),
+                    res.timezone.clone(),
+                    res.action.clone(),
+                ]],
+                &res,
+            )
+        }
+    }
+}
+
+async fn run_journal(
+    args: NodeJournalArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let mut params = Vec::new();
+    if let Some(n) = args.lastentries {
+        params.push(("lastentries", n.to_string()));
+    }
+    if let Some(since) = args.since {
+        params.push(("since", since.to_string()));
+    }
+    if let Some(until) = args.until {
+        params.push(("until", until.to_string()));
+    }
+    if let Some(c) = args
+        .startcursor
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        params.push(("startcursor", c.to_string()));
+    }
+    if let Some(c) = args
+        .endcursor
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        params.push(("endcursor", c.to_string()));
+    }
+
+    let (node_cfg, client) = resolve_single_node(cfg, args.node.as_deref())?;
+    let lines = client.get_node_journal(&node_cfg.name, &params).await?;
+
+    #[derive(Serialize)]
+    struct JournalResponse {
+        node: String,
+        entries: Vec<String>,
+    }
+    let payload = JournalResponse {
+        node: node_cfg.name.clone(),
+        entries: lines.clone(),
+    };
+    let rows: Vec<Vec<String>> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| vec![(i + 1).to_string(), line.clone()])
+        .collect();
+    write_output(out, cfg.output, &["LINE", "ENTRY"], rows, &payload)
 }
 
 fn node_transfer_row(result: &NodeTransferResult) -> Vec<String> {
@@ -2058,5 +2955,58 @@ mod tests {
         assert_eq!(bond["bond_mode"], "802.3ad");
         assert_eq!(bond["bond_xmit_hash_policy"], "layer3+4");
         assert_eq!(bond["autostart"], 0);
+    }
+
+    #[test]
+    fn test_tier4_node_builders() {
+        let zfs = build_zfs_create_payload(&NodeDisksZfsCreateArgs {
+            name: "tank".into(),
+            devices: vec!["/dev/sdb".into(), "/dev/sdc".into()],
+            raidlevel: "mirror".into(),
+            ashift: Some(12),
+            compression: Some("zstd".into()),
+            add_storage: true,
+            node: None,
+            wait: false,
+        })
+        .unwrap();
+        assert_eq!(zfs["name"], "tank");
+        assert_eq!(zfs["devices"], "/dev/sdb,/dev/sdc");
+        assert_eq!(zfs["raidlevel"], "mirror");
+        assert_eq!(zfs["ashift"], 12);
+        assert_eq!(zfs["compression"], "zstd");
+        assert_eq!(zfs["add_storage"], true);
+
+        assert!(build_zfs_create_payload(&NodeDisksZfsCreateArgs {
+            name: "tank".into(),
+            devices: vec![],
+            raidlevel: "single".into(),
+            ashift: None,
+            compression: None,
+            add_storage: false,
+            node: None,
+            wait: false,
+        })
+        .is_err());
+
+        let dns = build_dns_set_payload(&NodeDnsSetArgs {
+            node: None,
+            search: Some("home.arpa".into()),
+            dns1: Some("1.1.1.1".into()),
+            dns2: None,
+            dns3: None,
+        })
+        .unwrap();
+        assert_eq!(dns["search"], "home.arpa");
+        assert_eq!(dns["dns1"], "1.1.1.1");
+
+        assert!(build_dns_set_payload(&NodeDnsSetArgs {
+            node: None,
+            search: None,
+            dns1: None,
+            dns2: None,
+            dns3: None,
+        })
+        .is_err());
     }
 }

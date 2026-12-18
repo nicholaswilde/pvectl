@@ -9,20 +9,27 @@ use tokio::sync::Semaphore;
 
 use crate::cli::{
     StorageArgs, StorageCommands, StorageContentArgs, StorageDefAddArgs, StorageDefUpdateArgs,
-    StorageDownloadArgs, StorageRmArgs,
+    StorageDownloadArgs, StoragePruneBackupsArgs, StorageRmArgs, StorageScanArgs, StorageScanType,
+    StorageUploadArgs,
 };
-use crate::commands::node::insert_extra_json_pairs;
+use crate::commands::node::{insert_extra_json_pairs, opt_text};
+use crate::commands::resolve_secret_input;
 use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_bytes, style_status, write_output};
 use crate::pve::client::DownloadUrlOptions;
-use crate::pve::models::StorageEntry;
+use crate::pve::models::{PruneBackupEntry, StorageDefinition, StorageEntry};
 use crate::pve::MultiNodeCoordinator;
 
-/// Dispatch `pvectl storage` (pool overview by default, or `content` / `download` / `rm`).
+/// Dispatch `pvectl storage` (pool overview by default, or `defs`/`info`/`scan`/`upload`/`prune-backups`/`content`/`download`/`rm`/`add`/`update`/`rm-def`).
 pub async fn run(args: StorageArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     match args.command {
         None => run_list(args, cfg, out).await,
+        Some(StorageCommands::Defs) => run_defs(cfg, out).await,
+        Some(StorageCommands::Info { volid }) => run_info(&volid, cfg, out).await,
+        Some(StorageCommands::Scan(s)) => run_scan(*s, cfg, out).await,
+        Some(StorageCommands::Upload(u)) => run_upload(u, cfg, out).await,
+        Some(StorageCommands::PruneBackups(p)) => run_prune_backups(p, cfg, out).await,
         Some(StorageCommands::Content(c)) => run_content(c, cfg, out).await,
         Some(StorageCommands::Download(d)) => run_download(d, cfg, out).await,
         Some(StorageCommands::Rm(r)) => run_rm(r, cfg, out).await,
@@ -30,6 +37,21 @@ pub async fn run(args: StorageArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -
         Some(StorageCommands::Update(u)) => run_def_update(u, cfg, out).await,
         Some(StorageCommands::RmDef { storage }) => run_def_rm(&storage, cfg, out).await,
     }
+}
+
+pub(crate) fn parse_volid(volid: &str) -> Result<(&str, &str)> {
+    let trimmed = volid.trim();
+    let (storage, rest) = trimmed.split_once(':').ok_or_else(|| {
+        PvectlError::InvalidInput(format!(
+            "invalid volume ID '{trimmed}': expected '<storage>:<volume>' (e.g. 'local:iso/debian.iso')"
+        ))
+    })?;
+    if storage.trim().is_empty() || rest.trim().is_empty() {
+        return Err(PvectlError::InvalidInput(format!(
+            "invalid volume ID '{trimmed}': expected '<storage>:<volume>'"
+        )));
+    }
+    Ok((storage.trim(), rest.trim()))
 }
 
 fn resolve_single_node<'a>(cfg: &'a ResolvedConfig, cmd: &str) -> Result<&'a NodeConfig> {
@@ -303,23 +325,14 @@ async fn run_rm(args: StorageRmArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
         ));
     }
     let volid = args.volid.trim();
-    let (storage, rest) = volid.split_once(':').ok_or_else(|| {
-        PvectlError::InvalidInput(format!(
-            "invalid volume ID '{volid}': expected '<storage>:<volume>' (e.g. 'local:iso/debian.iso')"
-        ))
-    })?;
-    if storage.trim().is_empty() || rest.trim().is_empty() {
-        return Err(PvectlError::InvalidInput(format!(
-            "invalid volume ID '{volid}': expected '<storage>:<volume>'"
-        )));
-    }
+    let (storage, _) = parse_volid(volid)?;
 
     let node_cfg = resolve_single_node(cfg, "storage rm")?;
     let coord = MultiNodeCoordinator::from_config(cfg);
     let client = coord.client_for_node(node_cfg)?;
 
     let result = client
-        .delete_storage_content(&node_cfg.name, storage.trim(), volid)
+        .delete_storage_content(&node_cfg.name, storage, volid)
         .await?;
 
     let task_status = if args.wait {
@@ -492,6 +505,455 @@ async fn run_def_rm(storage: &str, cfg: &ResolvedConfig, out: &mut dyn Write) ->
     let client = coord.client_for_node(nodes[0])?;
     client.delete_storage_definition(trimmed).await?;
     render_storage_def_action(trimmed, "deleted", None, cfg.output, out)
+}
+
+async fn run_defs(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(nodes[0])?;
+    let mut defs: Vec<StorageDefinition> = client.get_storage_definitions().await?;
+    defs.sort_by(|a, b| a.storage.cmp(&b.storage));
+    let rows: Vec<Vec<String>> = defs
+        .iter()
+        .map(|d| {
+            vec![
+                d.storage.clone(),
+                opt_text(d.storage_type.as_deref()),
+                opt_text(d.content.as_deref()),
+                opt_text(d.nodes.as_deref()),
+                d.shared
+                    .map(|b| if b { "yes" } else { "no" }.to_string())
+                    .unwrap_or_else(|| "-".to_string()),
+                match d.disable {
+                    Some(true) => "no".to_string(),
+                    _ => "yes".to_string(),
+                },
+            ]
+        })
+        .collect();
+    write_output(
+        out,
+        cfg.output,
+        &["STORAGE", "TYPE", "CONTENT", "NODES", "SHARED", "ENABLED"],
+        rows,
+        &defs,
+    )
+}
+
+async fn run_info(volid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let trimmed = volid.trim();
+    let (storage, _) = parse_volid(trimmed)?;
+    let node_cfg = resolve_single_node(cfg, "storage info")?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(node_cfg)?;
+    let info = client
+        .get_storage_volume_info(&node_cfg.name, storage, trimmed)
+        .await?;
+
+    let mut rows = Vec::new();
+    if let Some(obj) = info.as_object() {
+        let mut keys: Vec<&String> = obj.keys().collect();
+        keys.sort();
+        for k in keys {
+            let v = match &obj[k] {
+                Value::Null => "-".to_string(),
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            rows.push(vec![k.clone(), v]);
+        }
+    } else {
+        rows.push(vec!["value".to_string(), info.to_string()]);
+    }
+    write_output(out, cfg.output, &["KEY", "VALUE"], rows, &info)
+}
+
+pub(crate) fn build_scan_query_params(
+    args: &StorageScanArgs,
+    resolved_password: Option<String>,
+) -> Result<Vec<(&'static str, String)>> {
+    let mut params = Vec::new();
+    let needs_server = matches!(
+        args.scan_type,
+        StorageScanType::Nfs
+            | StorageScanType::Cifs
+            | StorageScanType::Iscsi
+            | StorageScanType::Pbs
+    );
+    if let Some(server) = args.server.as_deref().map(str::trim) {
+        if server.is_empty() {
+            return Err(PvectlError::InvalidInput(
+                "--server must not be empty".to_string(),
+            ));
+        }
+        params.push(("server", server.to_string()));
+    } else if needs_server {
+        return Err(PvectlError::InvalidInput(format!(
+            "storage scan {} requires --server <HOST>",
+            args.scan_type.as_str()
+        )));
+    }
+    if args.scan_type == StorageScanType::Lvmthin {
+        let vg = args
+            .vg
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                PvectlError::InvalidInput("storage scan lvmthin requires --vg <VG>".to_string())
+            })?;
+        params.push(("vg", vg.to_string()));
+    } else if let Some(vg) = args.vg.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        params.push(("vg", vg.to_string()));
+    }
+    if let Some(user) = args
+        .username
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        params.push(("username", user.to_string()));
+    }
+    if let Some(pw) = resolved_password {
+        params.push(("password", pw));
+    }
+    if let Some(dom) = args
+        .domain
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        params.push(("domain", dom.to_string()));
+    }
+    if let Some(fp) = args
+        .fingerprint
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        params.push(("fingerprint", fp.to_string()));
+    }
+    if let Some(port) = args.port {
+        params.push(("port", port.to_string()));
+    }
+    Ok(params)
+}
+
+async fn run_scan(args: StorageScanArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let password = resolve_secret_input(
+        args.password.as_deref(),
+        args.password_env.as_deref(),
+        args.password_cmd.as_deref(),
+        "password",
+    )?;
+    let params = build_scan_query_params(&args, password)?;
+    let node_cfg = resolve_single_node(cfg, "storage scan")?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(node_cfg)?;
+    let items = client
+        .scan_storage(&node_cfg.name, args.scan_type.as_str(), &params)
+        .await?;
+
+    let rows: Vec<Vec<String>> = items
+        .iter()
+        .map(|item| {
+            let target = item
+                .get("path")
+                .or_else(|| item.get("share"))
+                .or_else(|| item.get("target"))
+                .or_else(|| item.get("vg"))
+                .or_else(|| item.get("lv"))
+                .or_else(|| item.get("pool"))
+                .or_else(|| item.get("store"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("-")
+                .to_string();
+            let detail = item
+                .get("options")
+                .or_else(|| item.get("description"))
+                .or_else(|| item.get("comment"))
+                .or_else(|| item.get("portal"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .unwrap_or_else(|| item.to_string());
+            vec![
+                node_cfg.name.clone(),
+                args.scan_type.as_str().to_string(),
+                target,
+                detail,
+            ]
+        })
+        .collect();
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "TYPE", "TARGET", "DETAILS"],
+        rows,
+        &items,
+    )
+}
+
+async fn run_upload(
+    args: StorageUploadArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let storage = args.storage.trim();
+    if storage.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "storage name must not be empty".to_string(),
+        ));
+    }
+    let meta = std::fs::metadata(&args.file).map_err(|e| {
+        PvectlError::InvalidInput(format!(
+            "cannot access upload file '{}': {e}",
+            args.file.display()
+        ))
+    })?;
+    if !meta.is_file() {
+        return Err(PvectlError::InvalidInput(format!(
+            "upload path '{}' is not a regular file",
+            args.file.display()
+        )));
+    }
+    let filename = match args.filename.as_deref().map(str::trim) {
+        Some(name) if !name.is_empty() => name.to_string(),
+        Some(_) => {
+            return Err(PvectlError::InvalidInput(
+                "--filename must not be empty".to_string(),
+            ));
+        }
+        None => args
+            .file
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty())
+            .map(ToString::to_string)
+            .ok_or_else(|| {
+                PvectlError::InvalidInput("cannot determine filename from upload path".to_string())
+            })?,
+    };
+
+    let node_cfg = resolve_single_node(cfg, "storage upload")?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(node_cfg)?;
+    let upid = client
+        .upload_storage_content(
+            &node_cfg.name,
+            storage,
+            args.content.as_str(),
+            &args.file,
+            &filename,
+            cfg.timeout_secs,
+        )
+        .await?;
+
+    let task_status = if args.wait {
+        if let Some(s) = upid.as_str().filter(|s| s.trim().starts_with("UPID:")) {
+            let st = client
+                .wait_for_task(&node_cfg.name, s.trim(), cfg.timeout_secs)
+                .await?;
+            Some(st.exitstatus.unwrap_or_else(|| "OK".to_string()))
+        } else {
+            Some("OK".to_string())
+        }
+    } else {
+        None
+    };
+
+    #[derive(Serialize)]
+    struct StorageUploadResult {
+        node: String,
+        storage: String,
+        filename: String,
+        content: String,
+        size: u64,
+        upid: Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_status: Option<String>,
+    }
+
+    let res = StorageUploadResult {
+        node: node_cfg.name.clone(),
+        storage: storage.to_string(),
+        filename,
+        content: args.content.as_str().to_string(),
+        size: meta.len(),
+        upid,
+        task_status: task_status.clone(),
+    };
+    let status_col =
+        task_status.unwrap_or_else(|| res.upid.as_str().unwrap_or("uploaded").to_string());
+    let rows = vec![vec![
+        res.node.clone(),
+        res.storage.clone(),
+        res.filename.clone(),
+        res.content.clone(),
+        format_bytes(res.size),
+        status_col,
+    ]];
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "STORAGE", "FILENAME", "CONTENT", "SIZE", "STATUS"],
+        rows,
+        &res,
+    )
+}
+
+pub(crate) fn build_prune_backups_params(
+    args: &StoragePruneBackupsArgs,
+) -> Result<Vec<(&'static str, String)>> {
+    let mut parts = Vec::new();
+    if args.keep_all {
+        parts.push("keep-all=1".to_string());
+    }
+    if let Some(n) = args.keep_last {
+        parts.push(format!("keep-last={n}"));
+    }
+    if let Some(n) = args.keep_hourly {
+        parts.push(format!("keep-hourly={n}"));
+    }
+    if let Some(n) = args.keep_daily {
+        parts.push(format!("keep-daily={n}"));
+    }
+    if let Some(n) = args.keep_weekly {
+        parts.push(format!("keep-weekly={n}"));
+    }
+    if let Some(n) = args.keep_monthly {
+        parts.push(format!("keep-monthly={n}"));
+    }
+    if let Some(n) = args.keep_yearly {
+        parts.push(format!("keep-yearly={n}"));
+    }
+
+    if args.prune_backups.is_some() && !parts.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "cannot combine --prune-backups with --keep-* flags".to_string(),
+        ));
+    }
+
+    let mut params = Vec::new();
+    if let Some(spec) = args.prune_backups.as_deref().map(str::trim) {
+        if spec.is_empty() {
+            return Err(PvectlError::InvalidInput(
+                "--prune-backups must not be empty".to_string(),
+            ));
+        }
+        params.push(("prune-backups", spec.to_string()));
+    } else if !parts.is_empty() {
+        params.push(("prune-backups", parts.join(",")));
+    }
+    if let Some(vmid) = args.vmid {
+        params.push(("vmid", vmid.to_string()));
+    }
+    if let Some(t) = args
+        .backup_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        params.push(("type", t.to_string()));
+    }
+    Ok(params)
+}
+
+async fn run_prune_backups(
+    args: StoragePruneBackupsArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let storage = args.storage.trim();
+    if storage.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "storage name must not be empty".to_string(),
+        ));
+    }
+    let params = build_prune_backups_params(&args)?;
+    let node_cfg = resolve_single_node(cfg, "storage prune-backups")?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(node_cfg)?;
+
+    if args.dry_run {
+        let mut entries: Vec<PruneBackupEntry> = client
+            .dry_run_prune_backups(&node_cfg.name, storage, &params)
+            .await?;
+        entries.sort_by(|a, b| a.volid.cmp(&b.volid));
+        let rows: Vec<Vec<String>> = entries
+            .iter()
+            .map(|e| {
+                let created = e
+                    .ctime
+                    .and_then(|ts| DateTime::<Utc>::from_timestamp(ts, 0))
+                    .map(|dt| dt.format("%Y-%m-%d %H:%M:%S UTC").to_string())
+                    .unwrap_or_else(|| "-".to_string());
+                vec![
+                    e.volid.clone(),
+                    opt_text(e.backup_type.as_deref()),
+                    e.vmid
+                        .map(|v| v.to_string())
+                        .unwrap_or_else(|| "-".to_string()),
+                    created,
+                    opt_text(e.mark.as_deref()),
+                ]
+            })
+            .collect();
+        return write_output(
+            out,
+            cfg.output,
+            &["VOLID", "TYPE", "VMID", "CREATED", "MARK"],
+            rows,
+            &entries,
+        );
+    }
+
+    let result = client
+        .prune_backups(&node_cfg.name, storage, &params)
+        .await?;
+    let task_status = if args.wait {
+        if let Some(s) = result.as_str().filter(|s| s.trim().starts_with("UPID:")) {
+            let st = client
+                .wait_for_task(&node_cfg.name, s.trim(), cfg.timeout_secs)
+                .await?;
+            Some(st.exitstatus.unwrap_or_else(|| "OK".to_string()))
+        } else {
+            Some("OK".to_string())
+        }
+    } else {
+        None
+    };
+
+    #[derive(Serialize)]
+    struct PruneResult {
+        node: String,
+        storage: String,
+        action: String,
+        result: Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_status: Option<String>,
+    }
+    let res = PruneResult {
+        node: node_cfg.name.clone(),
+        storage: storage.to_string(),
+        action: "pruned".to_string(),
+        result,
+        task_status: task_status.clone(),
+    };
+    let status_col =
+        task_status.unwrap_or_else(|| res.result.as_str().unwrap_or("pruned").to_string());
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "STORAGE", "ACTION", "STATUS"],
+        vec![vec![
+            res.node.clone(),
+            res.storage.clone(),
+            res.action.clone(),
+            status_col,
+        ]],
+        &res,
+    )
 }
 
 /// List and inspect storage pools across configured Proxmox nodes.
@@ -726,5 +1188,92 @@ mod tests {
             vec!["local"]
         );
         assert!(filter_storages(&all, Some("snippets"), false).is_empty());
+    }
+
+    #[test]
+    fn test_tier4_storage_helpers() {
+        assert_eq!(
+            parse_volid("local:iso/debian.iso").unwrap(),
+            ("local", "iso/debian.iso")
+        );
+        assert!(parse_volid("missing_colon").is_err());
+        assert!(parse_volid("local:").is_err());
+
+        let scan_missing_server = build_scan_query_params(
+            &StorageScanArgs {
+                scan_type: StorageScanType::Nfs,
+                server: None,
+                username: None,
+                password: None,
+                password_env: None,
+                password_cmd: None,
+                domain: None,
+                fingerprint: None,
+                port: None,
+                vg: None,
+            },
+            None,
+        );
+        assert!(scan_missing_server.is_err());
+
+        let scan_ok = build_scan_query_params(
+            &StorageScanArgs {
+                scan_type: StorageScanType::Lvmthin,
+                server: None,
+                username: None,
+                password: None,
+                password_env: None,
+                password_cmd: None,
+                domain: None,
+                fingerprint: None,
+                port: None,
+                vg: Some("pve".to_string()),
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!(scan_ok, vec![("vg", "pve".to_string())]);
+
+        let prune = build_prune_backups_params(&StoragePruneBackupsArgs {
+            storage: "local".to_string(),
+            dry_run: true,
+            prune_backups: None,
+            keep_all: false,
+            keep_last: Some(3),
+            keep_hourly: None,
+            keep_daily: Some(7),
+            keep_weekly: None,
+            keep_monthly: None,
+            keep_yearly: None,
+            vmid: Some(101),
+            backup_type: Some("lxc".to_string()),
+            wait: false,
+        })
+        .unwrap();
+        assert_eq!(
+            prune,
+            vec![
+                ("prune-backups", "keep-last=3,keep-daily=7".to_string()),
+                ("vmid", "101".to_string()),
+                ("type", "lxc".to_string()),
+            ]
+        );
+
+        let prune_conflict = build_prune_backups_params(&StoragePruneBackupsArgs {
+            storage: "local".to_string(),
+            dry_run: true,
+            prune_backups: Some("keep-last=1".to_string()),
+            keep_all: false,
+            keep_last: Some(2),
+            keep_hourly: None,
+            keep_daily: None,
+            keep_weekly: None,
+            keep_monthly: None,
+            keep_yearly: None,
+            vmid: None,
+            backup_type: None,
+            wait: false,
+        });
+        assert!(prune_conflict.is_err());
     }
 }

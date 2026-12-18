@@ -6,40 +6,54 @@ use std::time::Duration;
 use clap_complete::Shell;
 use pvectl::cli::{
     AccessAclSetArgs, AccessAclsArgs, AccessAclsCommands, AccessArgs, AccessCommands,
-    AccessRoleCreateArgs, AccessRoleUpdateArgs, AccessRolesArgs, AccessRolesCommands,
+    AccessDomainSyncArgs, AccessDomainsArgs, AccessDomainsCommands, AccessGroupsArgs,
+    AccessGroupsCommands, AccessRoleCreateArgs, AccessRoleUpdateArgs, AccessRolesArgs,
+    AccessRolesCommands, AccessTokenArgs, AccessTokenCommands, AccessTokenCreateArgs,
     AccessUserCreateArgs, AccessUsersArgs, AccessUsersCommands, AuthArgs, AuthCommands, BackupMode,
     CephArgs, CephCommands, CephNodeTargetArgs, CephPoolCreateArgs, CephPoolRmArgs, CephPoolsArgs,
-    CephPoolsCommands, Cli, ClusterArgs, ClusterBackupCreateArgs, ClusterBackupScheduleArgs,
-    ClusterBackupScheduleCommands, ClusterBackupUpdateArgs, ClusterCommands, ClusterCreateArgs,
-    ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands, ClusterHaUpdateArgs, ClusterJoinArgs,
-    ClusterLogArgs, ClusterMappingArgs, ClusterMappingCommands, ClusterMappingKind,
-    ClusterMappingKindArgs, ClusterMappingSetArgs, ClusterMetricCreateArgs,
-    ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands, ClusterPoolArgs,
-    ClusterPoolCommands, ClusterPoolUpdateArgs, ClusterReplicationArgs, ClusterReplicationCommands,
-    ClusterReplicationCreateArgs, ClusterReplicationUpdateArgs, Commands, ConsoleType, CtArgs,
-    CtBackupArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtExportArgs, CtMountAddArgs,
-    CtMountArgs, CtMountCommands, CtRestoreArgs, ExecArgs, ExportCompress, FirewallAliasCreateArgs,
-    FirewallAliasRmArgs, FirewallAliasUpdateArgs, FirewallAliasesArgs, FirewallAliasesCommands,
-    FirewallArgs, FirewallCommands, FirewallGroupRulesArgs, FirewallGroupRulesCommands,
-    FirewallGroupsArgs, FirewallGroupsCommands, FirewallRuleAddArgs, FirewallRulePayloadArgs,
-    FirewallRuleRmArgs, FirewallRulesArgs, FirewallRulesCommands, FirewallScope,
-    FirewallTargetArgs, GuestBackupArgs, GuestCloneArgs, GuestConsoleArgs, GuestMigrateArgs,
-    GuestNetAddArgs, GuestNetArgs, GuestNetCommands, GuestPowerArgs, GuestResizeArgs, GuestRmArgs,
-    GuestSetArgs, GuestStatsArgs, GuestTagArgs, GuestTagCommands, GuestTypeFilter, GuestWaitArgs,
-    IpArgs, LogLevel, LogsArgs, LsArgs, NodeAptArgs, NodeAptCommands, NodeArgs, NodeCertArgs,
-    NodeCertCommands, NodeCertUploadArgs, NodeCommands, NodeExecArgs, NodeNetArgs, NodeNetBondArgs,
-    NodeNetBridgeArgs, NodeNetCommands, NodeNetUpdateArgs, NodePciArgs, NodePullArgs, NodePushArgs,
-    NodeRepoArgs, NodeRepoCommands, NodeServiceActionArgs, NodeServicesArgs, NodeServicesCommands,
-    NodeStatsArgs, NodeSubscriptionArgs, NodeSubscriptionCommands, NodeUsbArgs, PullArgs, PushArgs,
-    ResolveArgs, ResourceTypeFilter, RrdTimeframe, SdnArgs, SdnCommands, SdnVnetCreateArgs,
-    SdnVnetsArgs, SdnVnetsCommands, SdnZoneCreateArgs, SdnZonesArgs, SdnZonesCommands, SnapArgs,
-    SnapCommands, StatusFilter, StorageArgs, StorageCommands, StorageContentArgs,
-    StorageDefAddArgs, StorageDefUpdateArgs, StorageDownloadArgs, StorageRmArgs, TaskStatusFilter,
-    TasksArgs, TasksCommands, TemplatesArgs, TemplatesCommands, TemplatesPruneArgs,
-    TemplatesRefreshArgs, TemplatesUploadArgs, VmArgs, VmCloudinitArgs, VmCloudinitCommands,
+    CephPoolsCommands, Cli, CloudinitDumpType, ClusterArgs, ClusterBackupCreateArgs,
+    ClusterBackupScheduleArgs, ClusterBackupScheduleCommands, ClusterBackupUpdateArgs,
+    ClusterCommands, ClusterCreateArgs, ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands,
+    ClusterHaUpdateArgs, ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs,
+    ClusterMappingCommands, ClusterMappingKind, ClusterMappingKindArgs, ClusterMappingSetArgs,
+    ClusterMetricCreateArgs, ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands,
+    ClusterNotificationsArgs, ClusterNotificationsCommands, ClusterOptionsArgs,
+    ClusterOptionsCommands, ClusterOptionsSetArgs, ClusterPoolArgs, ClusterPoolCommands,
+    ClusterPoolUpdateArgs, ClusterReplicationArgs, ClusterReplicationCommands,
+    ClusterReplicationCreateArgs, ClusterReplicationUpdateArgs, ClusterResourceType,
+    ClusterResourcesArgs, Commands, ConsoleType, CtArgs, CtBackupArgs, CtCommands, CtConvertArgs,
+    CtCreateArgs, CtExportArgs, CtMountAddArgs, CtMountArgs, CtMountCommands, CtMoveVolumeArgs,
+    CtRestoreArgs, ExecArgs, ExportCompress, FirewallAliasCreateArgs, FirewallAliasRmArgs,
+    FirewallAliasUpdateArgs, FirewallAliasesArgs, FirewallAliasesCommands, FirewallArgs,
+    FirewallCommands, FirewallGroupRulesArgs, FirewallGroupRulesCommands, FirewallGroupsArgs,
+    FirewallGroupsCommands, FirewallIpsetAddEntryArgs, FirewallIpsetArgs, FirewallIpsetCommands,
+    FirewallIpsetCreateArgs, FirewallIpsetEntriesArgs, FirewallIpsetRmArgs,
+    FirewallIpsetRmEntryArgs, FirewallOptionsArgs, FirewallOptionsCommands, FirewallOptionsSetArgs,
+    FirewallRuleAddArgs, FirewallRulePayloadArgs, FirewallRuleRmArgs, FirewallRulesArgs,
+    FirewallRulesCommands, FirewallScope, FirewallTargetArgs, GuestBackupArgs, GuestCloneArgs,
+    GuestConsoleArgs, GuestMigrateArgs, GuestNetAddArgs, GuestNetArgs, GuestNetCommands,
+    GuestPendingArgs, GuestPowerArgs, GuestResizeArgs, GuestRmArgs, GuestSetArgs, GuestStatsArgs,
+    GuestTagArgs, GuestTagCommands, GuestTypeFilter, GuestWaitArgs, IpArgs, LogLevel, LogsArgs,
+    LsArgs, NodeAptArgs, NodeAptCommands, NodeArgs, NodeCertArgs, NodeCertCommands,
+    NodeCertUploadArgs, NodeCommands, NodeDisksArgs, NodeDisksCommands, NodeDisksLsArgs,
+    NodeDisksSmartArgs, NodeDisksWipeArgs, NodeDisksZfsArgs, NodeDisksZfsCommands,
+    NodeDisksZfsCreateArgs, NodeDnsArgs, NodeDnsCommands, NodeDnsSetArgs, NodeExecArgs,
+    NodeHostsArgs, NodeHostsCommands, NodeHostsSetArgs, NodeJournalArgs, NodeNetArgs,
+    NodeNetBondArgs, NodeNetBridgeArgs, NodeNetCommands, NodeNetUpdateArgs, NodePciArgs,
+    NodePowerArgs, NodePowerCommands, NodePullArgs, NodePushArgs, NodeRepoArgs, NodeRepoCommands,
+    NodeServiceActionArgs, NodeServicesArgs, NodeServicesCommands, NodeStatsArgs,
+    NodeSubscriptionArgs, NodeSubscriptionCommands, NodeTimeArgs, NodeTimeCommands, NodeUsbArgs,
+    PullArgs, PushArgs, ResolveArgs, ResourceTypeFilter, RrdTimeframe, SdnArgs, SdnCommands,
+    SdnVnetCreateArgs, SdnVnetsArgs, SdnVnetsCommands, SdnZoneCreateArgs, SdnZonesArgs,
+    SdnZonesCommands, SnapArgs, SnapCommands, StatusFilter, StorageArgs, StorageCommands,
+    StorageContentArgs, StorageDefAddArgs, StorageDefUpdateArgs, StorageDownloadArgs,
+    StoragePruneBackupsArgs, StorageRmArgs, StorageScanArgs, StorageScanType, StorageUploadArgs,
+    StorageUploadContent, TaskStatusFilter, TasksArgs, TasksCommands, TemplatesArgs,
+    TemplatesCommands, TemplatesPruneArgs, TemplatesRefreshArgs, TemplatesUploadArgs, VmAgentArgs,
+    VmAgentCommands, VmAgentSetPasswordArgs, VmArgs, VmCloudinitArgs, VmCloudinitCommands,
     VmCloudinitSetArgs, VmCommands, VmCreateArgs, VmDiskAddArgs, VmDiskArgs, VmDiskCommands,
-    VmPciAddArgs, VmPciArgs, VmPciCommands, VmRestoreArgs, VmUsbAddArgs, VmUsbArgs, VmUsbCommands,
-    WakeArgs,
+    VmMoveDiskArgs, VmPciAddArgs, VmPciArgs, VmPciCommands, VmRestoreArgs, VmUsbAddArgs, VmUsbArgs,
+    VmUsbCommands, WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, normalize_api_token_with_id,
@@ -12048,7 +12062,7 @@ async fn test_tier2_hardware_mappings_and_guest_helpers() {
         sample_cli(
             Commands::Vm(VmArgs {
                 command: VmCommands::Cloudinit(VmCloudinitArgs {
-                    command: VmCloudinitCommands::Set(VmCloudinitSetArgs {
+                    command: VmCloudinitCommands::Set(Box::new(VmCloudinitSetArgs {
                         target: "201".into(),
                         ciuser: Some("ubuntu".into()),
                         cipassword: Some("top-secret-password".into()),
@@ -12059,7 +12073,7 @@ async fn test_tier2_hardware_mappings_and_guest_helpers() {
                         searchdomain: None,
                         cicustom: None,
                         extra: vec![],
-                    }),
+                    })),
                 }),
             }),
             cfg_path.clone(),
@@ -14041,5 +14055,1275 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         std::env::remove_var(env_name);
         std::env::remove_var(pw_env);
         std::env::remove_var(metric_tok_env);
+    }
+}
+
+#[tokio::test]
+async fn test_tier4_commands_end_to_end() {
+    let server = MockServer::start().await;
+    let dir = tempdir().unwrap();
+    let env_name = "PVECTL_TEST_TOKEN_TIER4";
+    let scan_pw_env = "PVECTL_TEST_SCAN_PW_TIER4";
+    let agent_pw_env = "PVECTL_TEST_AGENT_PW_TIER4";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!pvectl=tok123");
+        std::env::set_var(scan_pw_env, "scan-secret-pw");
+        std::env::set_var(agent_pw_env, "agent-secret-pw");
+    }
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "json", false);
+
+    // #67: storage defs, info, scan, upload, prune-backups, node subscription update, tasks stop
+    Mock::given(method("GET"))
+        .and(path("/api2/json/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "storage": "local", "type": "dir", "content": "iso,vztmpl", "shared": 0 }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(
+            "/api2/json/nodes/pve04/storage/local/content/local:iso%2Fdebian.iso",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "volid": "local:iso/debian.iso", "size": 2048, "format": "iso" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/scan/cifs"))
+        .and(query_param("server", "10.0.0.10"))
+        .and(query_param("username", "smbuser"))
+        .and(query_param("password", "scan-secret-pw"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "share": "isos", "description": "ISO Share" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/storage/local/upload"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "data": "UPID:pve04:1:2:3:imgcopy:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/storage/local/prunebackups"))
+        .and(query_param("prune-backups", "keep-last=2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "volid": "local:backup/vzdump-101.tar.zst", "type": "lxc", "vmid": 101, "mark": "keep" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/nodes/pve04/storage/local/prunebackups"))
+        .and(query_param("prune-backups", "keep-last=2"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:1:2:3:prune:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/subscription"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(
+            "/api2/json/nodes/pve04/tasks/UPID:pve04:1:2:3:backup:101:root@pam:",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::Defs),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()[0]["storage"],
+        "local"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::Info {
+                    volid: "local:iso/debian.iso".into(),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["format"],
+        "iso"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::Scan(Box::new(StorageScanArgs {
+                    scan_type: StorageScanType::Cifs,
+                    server: Some("10.0.0.10".into()),
+                    username: Some("smbuser".into()),
+                    password: None,
+                    password_env: Some(scan_pw_env.into()),
+                    password_cmd: None,
+                    domain: None,
+                    fingerprint: None,
+                    port: None,
+                    vg: None,
+                }))),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let scan_text = String::from_utf8(out).unwrap();
+    assert!(scan_text.contains("isos"));
+    assert!(!scan_text.contains("scan-secret-pw"));
+
+    let iso_file = dir.path().join("debian.iso");
+    fs::write(&iso_file, b"iso-content").unwrap();
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::Upload(StorageUploadArgs {
+                    storage: "local".into(),
+                    file: iso_file,
+                    content: StorageUploadContent::Iso,
+                    filename: None,
+                    wait: false,
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["content"],
+        "iso"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::PruneBackups(StoragePruneBackupsArgs {
+                    storage: "local".into(),
+                    dry_run: true,
+                    prune_backups: None,
+                    keep_all: false,
+                    keep_last: Some(2),
+                    keep_hourly: None,
+                    keep_daily: None,
+                    keep_weekly: None,
+                    keep_monthly: None,
+                    keep_yearly: None,
+                    vmid: None,
+                    backup_type: None,
+                    wait: false,
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()[0]["mark"],
+        "keep"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::PruneBackups(StoragePruneBackupsArgs {
+                    storage: "local".into(),
+                    dry_run: false,
+                    prune_backups: None,
+                    keep_all: false,
+                    keep_last: Some(2),
+                    keep_hourly: None,
+                    keep_daily: None,
+                    keep_weekly: None,
+                    keep_monthly: None,
+                    keep_yearly: None,
+                    vmid: None,
+                    backup_type: None,
+                    wait: false,
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["action"],
+        "pruned"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Subscription(NodeSubscriptionArgs {
+                    command: Some(NodeSubscriptionCommands::Update {
+                        node: Some("pve04".into()),
+                        force: false,
+                    }),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["action"],
+        "refreshed"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Tasks(TasksArgs {
+                limit: 50,
+                status: None,
+                errors: false,
+                command: Some(TasksCommands::Stop {
+                    upid: "UPID:pve04:1:2:3:backup:101:root@pam:".into(),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["action"],
+        "stopped"
+    );
+
+    // #68: node disks + wipe guard
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/disks/list"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "devpath": "/dev/sdb", "type": "ssd", "size": 1000, "health": "PASSED" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/disks/smart"))
+        .and(query_param("disk", "/dev/sdb"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "health": "PASSED", "type": "sat", "attributes": [] }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/disks/zfs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "name": "tank", "size": 1000, "alloc": 100, "free": 900, "health": "ONLINE" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/disks/lvm"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "children": [{ "name": "pve", "size": 1024, "free": 128, "lvcount": 2 }] }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/disks/lvmthin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "lv": "data", "vg": "pve", "lv_size": 1024, "used": 256 }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/disks/directory"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "path": "/mnt/pve/nvme", "device": "/dev/nvme0n1p1", "type": "ext4" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/disks/wipedisk"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:1:2:3:wipe:" })),
+        )
+        .mount(&server)
+        .await;
+
+    let wipe_refused = pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Disks(NodeDisksArgs {
+                    command: Some(NodeDisksCommands::Wipe(NodeDisksWipeArgs {
+                        disk: "/dev/sdb".into(),
+                        node: Some("pve04".into()),
+                        force: false,
+                        wait: false,
+                    })),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await;
+    assert!(matches!(wipe_refused, Err(PvectlError::InvalidInput(_))));
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Disks(NodeDisksArgs {
+                    command: Some(NodeDisksCommands::Wipe(NodeDisksWipeArgs {
+                        disk: "/dev/sdb".into(),
+                        node: Some("pve04".into()),
+                        force: true,
+                        wait: false,
+                    })),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["action"],
+        "wiped"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Disks(NodeDisksArgs {
+                    command: Some(NodeDisksCommands::Ls(NodeDisksLsArgs::default())),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()[0]["devpath"],
+        "/dev/sdb"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Disks(NodeDisksArgs {
+                    command: Some(NodeDisksCommands::Smart(NodeDisksSmartArgs {
+                        disk: "/dev/sdb".into(),
+                        node: None,
+                        health_only: false,
+                    })),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["health"],
+        "PASSED"
+    );
+
+    // #69: node status, power guard, dns, hosts, time, journal
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "cpu": 0.12,
+                "memory": { "used": 1073741824u64, "total": 4294967296u64 },
+                "swap": { "used": 0, "total": 1073741824u64 },
+                "loadavg": ["0.10", "0.15", "0.20"],
+                "uptime": 3600,
+                "current-kernel": { "release": "6.8.12-pve" }
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/status"))
+        .and(body_json(json!({ "command": "shutdown" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/dns"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "search": "home.arpa", "dns1": "1.1.1.1" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/hosts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "data": "127.0.0.1 localhost\n", "digest": "d1" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/time"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "timezone": "UTC", "time": 1700000000, "localtime": 1700000000 }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/journal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": ["systemd started"]
+        })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Status { node: None },
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let status_table = String::from_utf8(out).unwrap();
+    assert!(status_table.contains("6.8.12-pve"));
+
+    let power_refused = pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Power(NodePowerArgs {
+                    command: NodePowerCommands::Shutdown {
+                        node: "pve04".into(),
+                        force: false,
+                    },
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await;
+    assert!(matches!(power_refused, Err(PvectlError::InvalidInput(_))));
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Power(NodePowerArgs {
+                    command: NodePowerCommands::Shutdown {
+                        node: "pve04".into(),
+                        force: true,
+                    },
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["command"],
+        "shutdown"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Journal(NodeJournalArgs::default()),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["entries"][0],
+        "systemd started"
+    );
+
+    // #70: fast-path guest move-disk/move-volume, pending, cloudinit dump/regen, agent
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/move_disk"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:1:2:3:qmmove:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/move_volume"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "data": "UPID:pve04:1:2:3:vzmove:" })),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/pending"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "key": "cores", "value": 2 },
+                { "key": "memory", "value": 2048, "pending": 4096 }
+            ]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/cloudinit/dump"))
+        .and(query_param("type", "user"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": "#cloud-config\nhostname: web01\n"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/cloudinit"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/qemu/201/agent/ping"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": {} })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/201/agent/set-user-password",
+        ))
+        .and(body_json(
+            json!({ "username": "ops", "password": "agent-secret-pw" }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::MoveDisk(VmMoveDiskArgs {
+                    target: "201".into(),
+                    disk: "scsi0".into(),
+                    storage: Some("ceph".into()),
+                    delete: true,
+                    format: None,
+                    target_vmid: None,
+                    target_disk: None,
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["disk"],
+        "scsi0"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ct(CtArgs {
+                command: CtCommands::MoveVolume(CtMoveVolumeArgs {
+                    target: "101".into(),
+                    volume: "rootfs".into(),
+                    storage: Some("local-zfs".into()),
+                    delete: false,
+                    target_vmid: None,
+                    target_volume: None,
+                    wait: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["volume"],
+        "rootfs"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Pending(GuestPendingArgs {
+                    target: "201".into(),
+                    all: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let pending_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(pending_json.as_array().unwrap().len(), 1);
+    assert_eq!(pending_json[0]["key"], "memory");
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Cloudinit(VmCloudinitArgs {
+                    command: VmCloudinitCommands::Dump {
+                        target: "201".into(),
+                        dump_type: CloudinitDumpType::User,
+                    },
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "#cloud-config\nhostname: web01\n"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Vm(VmArgs {
+                command: VmCommands::Agent(VmAgentArgs {
+                    command: VmAgentCommands::SetPassword(VmAgentSetPasswordArgs {
+                        target: "201".into(),
+                        username: "ops".into(),
+                        password: None,
+                        password_env: Some(agent_pw_env.into()),
+                        password_cmd: None,
+                        crypted: false,
+                    }),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let pw_out = String::from_utf8(out).unwrap();
+    assert!(pw_out.contains("password-updated"));
+    assert!(!pw_out.contains("agent-secret-pw"));
+
+    // #71: firewall options & ipset
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/options"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "enable": 1, "policy_in": "DROP" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/firewall/options"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/ipset/allowlist"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(
+            "/api2/json/cluster/firewall/ipset/allowlist/10.0.0.0%2F24",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Options(FirewallOptionsArgs {
+                    command: Some(FirewallOptionsCommands::Set(Box::new(
+                        FirewallOptionsSetArgs {
+                            target: FirewallTargetArgs {
+                                scope: Some(FirewallScope::Cluster),
+                                guest: None,
+                                guest_type: None,
+                            },
+                            enable: Some(true),
+                            policy_in: Some("DROP".into()),
+                            policy_out: None,
+                            policy_forward: None,
+                            log_ratelimit: None,
+                            log_level_in: None,
+                            log_level_out: None,
+                            dhcp: None,
+                            ndp: None,
+                            radv: None,
+                            macfilter: None,
+                            ipfilter: None,
+                            ebtables: None,
+                            delete: None,
+                            set: vec![],
+                        },
+                    ))),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["action"],
+        "updated"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                    command: Some(FirewallIpsetCommands::RmEntry(FirewallIpsetRmEntryArgs {
+                        target: FirewallTargetArgs {
+                            scope: Some(FirewallScope::Cluster),
+                            guest: None,
+                            guest_type: None,
+                        },
+                        name: "allowlist".into(),
+                        cidr: "10.0.0.0/24".into(),
+                    })),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["action"],
+        "deleted"
+    );
+
+    // #72: access token/groups/domains & cluster resources/options/notifications
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/users/ops@pve/token/ci"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "full-tokenid": "ops@pve!ci", "value": "once-only-secret", "info": { "tokenid": "ci", "privsep": 0 } }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/access/groups"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "groupid": "admins", "comment": "Admins" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/domains/ldap/sync"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "synced" })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/resources"))
+        .and(query_param("type", "vm"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "id": "qemu/201", "type": "qemu", "node": "pve04", "vmid": 201, "status": "running", "name": "app" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/options"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "keyboard": "en-us" }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/notifications/targets"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "name": "mail-default", "type": "sendmail", "origin": "builtin" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(
+            "/api2/json/cluster/notifications/targets/mail-default/test",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Access(AccessArgs {
+                command: AccessCommands::Token(AccessTokenArgs {
+                    command: AccessTokenCommands::Create(AccessTokenCreateArgs {
+                        userid: "ops@pve".into(),
+                        tokenid: "ci".into(),
+                        privsep: Some(false),
+                        expire: None,
+                        comment: None,
+                    }),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let tok_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(tok_json["value"], "once-only-secret");
+    assert_eq!(tok_json["full-tokenid"], "ops@pve!ci");
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Resources(ClusterResourcesArgs {
+                    resource_type: Some(ClusterResourceType::Vm),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()[0]["id"],
+        "qemu/201"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Notifications(ClusterNotificationsArgs {
+                    command: Some(ClusterNotificationsCommands::Test {
+                        target: "mail-default".into(),
+                    }),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()["action"],
+        "tested"
+    );
+
+    // Also verify node zfs/lvm/dns/hosts/time, firewall ipset create/ls/entries/add-entry/rm,
+    // access groups/domains, and cluster options end-to-end.
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Disks(NodeDisksArgs {
+                    command: Some(NodeDisksCommands::Zfs(NodeDisksZfsArgs {
+                        command: Some(NodeDisksZfsCommands::Ls { node: None }),
+                    })),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()[0]["name"],
+        "tank"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Dns(NodeDnsArgs {
+                    command: Some(NodeDnsCommands::Get { node: None }),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()[0]["dns1"],
+        "1.1.1.1"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Hosts(NodeHostsArgs {
+                    command: Some(NodeHostsCommands::Get { node: None }),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()[0]["digest"],
+        "d1"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Time(NodeTimeArgs {
+                    command: Some(NodeTimeCommands::Get { node: None }),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&out).unwrap()[0]["timezone"],
+        "UTC"
+    );
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/ipset"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "name": "allowlist", "comment": "trusted" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/ipset"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/ipset/allowlist"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "cidr": "10.0.0.0/24" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/firewall/ipset/allowlist"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
+
+    for cmd in [
+        Commands::Firewall(FirewallArgs {
+            command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                command: Some(FirewallIpsetCommands::Create(FirewallIpsetCreateArgs {
+                    target: FirewallTargetArgs {
+                        scope: Some(FirewallScope::Cluster),
+                        guest: None,
+                        guest_type: None,
+                    },
+                    name: "allowlist".into(),
+                    comment: None,
+                })),
+            }),
+        }),
+        Commands::Firewall(FirewallArgs {
+            command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                command: Some(FirewallIpsetCommands::Entries(FirewallIpsetEntriesArgs {
+                    target: FirewallTargetArgs {
+                        scope: Some(FirewallScope::Cluster),
+                        guest: None,
+                        guest_type: None,
+                    },
+                    name: "allowlist".into(),
+                })),
+            }),
+        }),
+        Commands::Firewall(FirewallArgs {
+            command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                command: Some(FirewallIpsetCommands::AddEntry(FirewallIpsetAddEntryArgs {
+                    target: FirewallTargetArgs {
+                        scope: Some(FirewallScope::Cluster),
+                        guest: None,
+                        guest_type: None,
+                    },
+                    name: "allowlist".into(),
+                    cidr: "10.0.0.0/24".into(),
+                    nomatch: false,
+                    comment: None,
+                })),
+            }),
+        }),
+        Commands::Firewall(FirewallArgs {
+            command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                command: Some(FirewallIpsetCommands::Rm(FirewallIpsetRmArgs {
+                    target: FirewallTargetArgs {
+                        scope: Some(FirewallScope::Cluster),
+                        guest: None,
+                        guest_type: None,
+                    },
+                    name: "allowlist".into(),
+                    force: false,
+                })),
+            }),
+        }),
+        Commands::Access(AccessArgs {
+            command: AccessCommands::Groups(AccessGroupsArgs {
+                command: Some(AccessGroupsCommands::Ls),
+            }),
+        }),
+        Commands::Access(AccessArgs {
+            command: AccessCommands::Domains(AccessDomainsArgs {
+                command: Some(AccessDomainsCommands::Sync(AccessDomainSyncArgs {
+                    realm: "ldap".into(),
+                    dry_run: true,
+                    scope: None,
+                    enable_new: None,
+                    remove_vanished: None,
+                    full: None,
+                    set: vec![],
+                })),
+            }),
+        }),
+        Commands::Cluster(ClusterArgs {
+            command: ClusterCommands::Options(ClusterOptionsArgs {
+                command: Some(ClusterOptionsCommands::Get),
+            }),
+        }),
+    ] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(cmd, cfg_path.clone(), Some(OutputFormat::Json), None),
+            &mut out,
+        )
+        .await
+        .unwrap();
+    }
+
+    // Exercise validation error paths for NodeDisksZfsCreateArgs, NodeDnsSetArgs, NodeHostsSetArgs, ClusterOptionsSetArgs
+    assert!(pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Disks(NodeDisksArgs {
+                    command: Some(NodeDisksCommands::Zfs(NodeDisksZfsArgs {
+                        command: Some(NodeDisksZfsCommands::Create(NodeDisksZfsCreateArgs {
+                            name: "tank".into(),
+                            devices: vec![],
+                            raidlevel: "single".into(),
+                            ashift: None,
+                            compression: None,
+                            add_storage: false,
+                            node: None,
+                            wait: false,
+                        })),
+                    })),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .is_err());
+
+    assert!(pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Dns(NodeDnsArgs {
+                    command: Some(NodeDnsCommands::Set(NodeDnsSetArgs {
+                        node: None,
+                        search: None,
+                        dns1: None,
+                        dns2: None,
+                        dns3: None,
+                    })),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .is_err());
+
+    assert!(pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Hosts(NodeHostsArgs {
+                    command: Some(NodeHostsCommands::Set(NodeHostsSetArgs {
+                        node: None,
+                        data: None,
+                        file: None,
+                        digest: None,
+                    })),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .is_err());
+
+    assert!(pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Options(ClusterOptionsArgs {
+                    command: Some(ClusterOptionsCommands::Set(
+                        Box::<ClusterOptionsSetArgs>::default(),
+                    )),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .is_err());
+
+    unsafe {
+        std::env::remove_var(env_name);
+        std::env::remove_var(scan_pw_env);
+        std::env::remove_var(agent_pw_env);
     }
 }

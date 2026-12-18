@@ -9,15 +9,17 @@ use crate::cli::{
     ClusterBackupUpdateArgs, ClusterCommands, ClusterCreateArgs, ClusterHaAddArgs, ClusterHaArgs,
     ClusterHaCommands, ClusterHaUpdateArgs, ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs,
     ClusterMappingCommands, ClusterMappingKind, ClusterMappingSetArgs, ClusterMetricCreateArgs,
-    ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands, ClusterPoolArgs,
-    ClusterPoolCommands, ClusterPoolUpdateArgs, ClusterReplicationArgs, ClusterReplicationCommands,
-    ClusterReplicationCreateArgs, ClusterReplicationUpdateArgs,
+    ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands, ClusterNotificationsArgs,
+    ClusterNotificationsCommands, ClusterOptionsArgs, ClusterOptionsCommands,
+    ClusterOptionsSetArgs, ClusterPoolArgs, ClusterPoolCommands, ClusterPoolUpdateArgs,
+    ClusterReplicationArgs, ClusterReplicationCommands, ClusterReplicationCreateArgs,
+    ClusterReplicationUpdateArgs, ClusterResourcesArgs,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text as opt_str, resolve_single_node};
 use crate::commands::resolve_secret_input;
 use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
-use crate::output::{style_status, write_output};
+use crate::output::{format_bytes, style_status, write_output};
 use crate::pve::client::ProxmoxClient;
 use crate::pve::models::ClusterStatus;
 use crate::pve::MultiNodeCoordinator;
@@ -36,6 +38,9 @@ pub async fn run(args: ClusterArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -
         ClusterCommands::Create(c_args) => run_cluster_create(c_args, cfg, out).await,
         ClusterCommands::JoinInfo => run_cluster_join_info(cfg, out).await,
         ClusterCommands::Join(j_args) => run_cluster_join(j_args, cfg, out).await,
+        ClusterCommands::Resources(r_args) => run_resources(r_args, cfg, out).await,
+        ClusterCommands::Options(o_args) => run_options(o_args, cfg, out).await,
+        ClusterCommands::Notifications(n_args) => run_notifications(n_args, cfg, out).await,
     }
 }
 
@@ -1227,6 +1232,276 @@ async fn run_cluster_join(
     )
 }
 
+async fn run_resources(
+    args: ClusterResourcesArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(nodes[0])?;
+    let mut resources = client
+        .get_cluster_resources(args.resource_type.map(|t| t.as_str()))
+        .await?;
+    resources.sort_by(|a, b| {
+        a.resource_type
+            .cmp(&b.resource_type)
+            .then_with(|| a.node.cmp(&b.node))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+
+    let rows: Vec<Vec<String>> = resources
+        .iter()
+        .map(|r| {
+            let status_raw = r.status.as_deref().unwrap_or("-");
+            let status = if cfg.output == OutputFormat::Table && status_raw != "-" {
+                style_status(status_raw)
+            } else {
+                status_raw.to_string()
+            };
+            let label = r
+                .name
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .or(r.storage.as_deref())
+                .or(r.pool.as_deref())
+                .unwrap_or("-");
+            let cpu = r
+                .cpu
+                .map(|c| format!("{:.1}%", c * 100.0))
+                .unwrap_or_else(|| "-".to_string());
+            let mem = match (r.mem, r.maxmem) {
+                (Some(u), Some(m)) if m > 0 => format!("{} / {}", format_bytes(u), format_bytes(m)),
+                (Some(u), _) => format_bytes(u),
+                _ => "-".to_string(),
+            };
+            let disk = match (r.disk, r.maxdisk) {
+                (Some(u), Some(m)) if m > 0 => format!("{} / {}", format_bytes(u), format_bytes(m)),
+                (Some(u), _) => format_bytes(u),
+                _ => "-".to_string(),
+            };
+            vec![
+                r.id.clone(),
+                r.resource_type.clone(),
+                opt_str(r.node.as_deref()),
+                status,
+                label.to_string(),
+                cpu,
+                mem,
+                disk,
+            ]
+        })
+        .collect();
+    write_output(
+        out,
+        cfg.output,
+        &["ID", "TYPE", "NODE", "STATUS", "NAME", "CPU", "MEM", "DISK"],
+        rows,
+        &resources,
+    )
+}
+
+pub(crate) fn build_cluster_options_payload(args: &ClusterOptionsSetArgs) -> Result<Value> {
+    let mut map = Map::new();
+    if let Some(v) = args
+        .keyboard
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("keyboard".to_string(), Value::String(v.to_string()));
+    }
+    if let Some(v) = args
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("language".to_string(), Value::String(v.to_string()));
+    }
+    if let Some(v) = args
+        .console
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("console".to_string(), Value::String(v.to_string()));
+    }
+    if let Some(v) = args
+        .email_from
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("email_from".to_string(), Value::String(v.to_string()));
+    }
+    if let Some(w) = args.max_workers {
+        map.insert("max_workers".to_string(), Value::from(w));
+    }
+    if let Some(v) = args
+        .migration
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("migration".to_string(), Value::String(v.to_string()));
+    }
+    if let Some(v) = args
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("description".to_string(), Value::String(v.to_string()));
+    }
+    if let Some(v) = args
+        .delete
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("delete".to_string(), Value::String(v.to_string()));
+    }
+    insert_extra_json_pairs(&args.set, &mut map)?;
+    if map.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "cluster options set requires at least one option flag or --set KEY=VAL".to_string(),
+        ));
+    }
+    Ok(Value::Object(map))
+}
+
+async fn run_options(
+    args: ClusterOptionsArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(nodes[0])?;
+    match args.command.unwrap_or(ClusterOptionsCommands::Get) {
+        ClusterOptionsCommands::Get => {
+            let opts = client.get_cluster_options().await?;
+            let mut rows = Vec::new();
+            if let Some(obj) = opts.as_object() {
+                let mut keys: Vec<&String> = obj.keys().collect();
+                keys.sort();
+                for k in keys {
+                    let v = match &obj[k] {
+                        Value::Null => "-".to_string(),
+                        Value::String(s) => s.clone(),
+                        other => other.to_string(),
+                    };
+                    rows.push(vec![k.clone(), v]);
+                }
+            }
+            write_output(out, cfg.output, &["KEY", "VALUE"], rows, &opts)
+        }
+        ClusterOptionsCommands::Set(set_args) => {
+            let payload = build_cluster_options_payload(&set_args)?;
+            client.set_cluster_options(&payload).await?;
+            render_cluster_action(
+                "cluster-options",
+                "cluster",
+                "updated",
+                None,
+                cfg.output,
+                out,
+            )
+        }
+    }
+}
+
+async fn run_notifications(
+    args: ClusterNotificationsArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(nodes[0])?;
+    match args
+        .command
+        .unwrap_or(ClusterNotificationsCommands::Targets)
+    {
+        ClusterNotificationsCommands::Targets => {
+            let mut targets = client.get_notification_targets().await?;
+            targets.sort_by(|a, b| a.name.cmp(&b.name));
+            let rows: Vec<Vec<String>> = targets
+                .iter()
+                .map(|t| {
+                    vec![
+                        t.name.clone(),
+                        opt_str(t.target_type.as_deref()),
+                        opt_str(t.origin.as_deref()),
+                        match t.disable {
+                            Some(true) => "no".to_string(),
+                            _ => "yes".to_string(),
+                        },
+                        opt_str(t.comment.as_deref()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["NAME", "TYPE", "ORIGIN", "ENABLED", "COMMENT"],
+                rows,
+                &targets,
+            )
+        }
+        ClusterNotificationsCommands::Matchers => {
+            let mut matchers = client.get_notification_matchers().await?;
+            matchers.sort_by(|a, b| a.name.cmp(&b.name));
+            let rows: Vec<Vec<String>> = matchers
+                .iter()
+                .map(|m| {
+                    let targets = m
+                        .target
+                        .as_ref()
+                        .filter(|v| !v.is_empty())
+                        .map(|v| v.join(","))
+                        .unwrap_or_else(|| "-".to_string());
+                    vec![
+                        m.name.clone(),
+                        opt_str(m.mode.as_deref()),
+                        targets,
+                        match m.disable {
+                            Some(true) => "no".to_string(),
+                            _ => "yes".to_string(),
+                        },
+                        opt_str(m.comment.as_deref()),
+                    ]
+                })
+                .collect();
+            write_output(
+                out,
+                cfg.output,
+                &["NAME", "MODE", "TARGETS", "ENABLED", "COMMENT"],
+                rows,
+                &matchers,
+            )
+        }
+        ClusterNotificationsCommands::Test { target } => {
+            let trimmed = target.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "notification target must not be empty".to_string(),
+                ));
+            }
+            client.test_notification_target(trimmed).await?;
+            render_cluster_action(
+                "notification-target",
+                trimmed,
+                "tested",
+                None,
+                cfg.output,
+                out,
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1412,5 +1687,24 @@ mod tests {
         .unwrap();
         assert_eq!(rep_c["rate"], 25.5);
         assert_eq!(rep_c["type"], "local");
+    }
+
+    #[test]
+    fn test_build_cluster_options_payload() {
+        let opts = build_cluster_options_payload(&ClusterOptionsSetArgs {
+            keyboard: Some("en-us".into()),
+            language: Some("en".into()),
+            console: Some("xtermjs".into()),
+            email_from: Some("pve@example.com".into()),
+            max_workers: Some(4),
+            migration: None,
+            description: None,
+            delete: None,
+            set: vec![],
+        })
+        .unwrap();
+        assert_eq!(opts["keyboard"], "en-us");
+        assert_eq!(opts["max_workers"], 4);
+        assert!(build_cluster_options_payload(&ClusterOptionsSetArgs::default()).is_err());
     }
 }

@@ -235,6 +235,8 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('stats', 'stats', [CompletionResultType]::ParameterValue, 'Show RRD resource usage stats for an LXC container')
             [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections')
             [CompletionResult]::new('console', 'console', [CompletionResultType]::ParameterValue, 'Print the Proxmox web UI console URL for an LXC container')
+            [CompletionResult]::new('move-volume', 'move-volume', [CompletionResultType]::ParameterValue, 'Move an LXC container volume to another storage or container')
+            [CompletionResult]::new('pending', 'pending', [CompletionResultType]::ParameterValue, 'Show pending configuration changes awaiting reboot')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) an LXC container (requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -845,6 +847,44 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'pvectl;ct;move-volume' {
+            [CompletionResult]::new('--storage', '--storage', [CompletionResultType]::ParameterName, 'Target storage pool name')
+            [CompletionResult]::new('--target-vmid', '--target-vmid', [CompletionResultType]::ParameterName, 'Optional target container VMID to reassign the volume to')
+            [CompletionResult]::new('--target-volume', '--target-volume', [CompletionResultType]::ParameterName, 'Optional target volume slot on `--target-vmid`')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--delete', '--delete', [CompletionResultType]::ParameterName, 'Delete the original volume after moving')
+            [CompletionResult]::new('--wait', '--wait', [CompletionResultType]::ParameterName, 'Wait for the move task to complete')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;ct;pending' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Show all config keys, not just entries with pending or deleted changes')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'pvectl;ct;rm' {
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -890,6 +930,8 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('stats', 'stats', [CompletionResultType]::ParameterValue, 'Show RRD resource usage stats for an LXC container')
             [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections')
             [CompletionResult]::new('console', 'console', [CompletionResultType]::ParameterValue, 'Print the Proxmox web UI console URL for an LXC container')
+            [CompletionResult]::new('move-volume', 'move-volume', [CompletionResultType]::ParameterValue, 'Move an LXC container volume to another storage or container')
+            [CompletionResult]::new('pending', 'pending', [CompletionResultType]::ParameterValue, 'Show pending configuration changes awaiting reboot')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) an LXC container (requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -988,6 +1030,12 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;ct;help;console' {
             break
         }
+        'pvectl;ct;help;move-volume' {
+            break
+        }
+        'pvectl;ct;help;pending' {
+            break
+        }
         'pvectl;ct;help;rm' {
             break
         }
@@ -1034,6 +1082,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('stats', 'stats', [CompletionResultType]::ParameterValue, 'Show RRD resource usage stats for a QEMU VM')
             [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections')
             [CompletionResult]::new('console', 'console', [CompletionResultType]::ParameterValue, 'Print the Proxmox web UI console URL for a QEMU VM')
+            [CompletionResult]::new('move-disk', 'move-disk', [CompletionResultType]::ParameterValue, 'Move a QEMU VM disk to another storage or VM')
+            [CompletionResult]::new('pending', 'pending', [CompletionResultType]::ParameterValue, 'Show pending configuration changes awaiting reboot')
+            [CompletionResult]::new('agent', 'agent', [CompletionResultType]::ParameterValue, 'Query or control the QEMU guest agent')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) a QEMU VM (requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -1607,6 +1658,8 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Configure Cloud-Init parameters on a QEMU VM')
+            [CompletionResult]::new('dump', 'dump', [CompletionResultType]::ParameterValue, 'Dump generated Cloud-Init user/network/meta data (`GET .../cloudinit/dump`)')
+            [CompletionResult]::new('regenerate', 'regenerate', [CompletionResultType]::ParameterValue, 'Regenerate the Cloud-Init ISO image (`PUT .../cloudinit`)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -1635,12 +1688,53 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'pvectl;vm;cloudinit;dump' {
+            [CompletionResult]::new('--type', '--type', [CompletionResultType]::ParameterName, 'Cloud-Init config type to dump')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;vm;cloudinit;regenerate' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'pvectl;vm;cloudinit;help' {
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Configure Cloud-Init parameters on a QEMU VM')
+            [CompletionResult]::new('dump', 'dump', [CompletionResultType]::ParameterValue, 'Dump generated Cloud-Init user/network/meta data (`GET .../cloudinit/dump`)')
+            [CompletionResult]::new('regenerate', 'regenerate', [CompletionResultType]::ParameterValue, 'Regenerate the Cloud-Init ISO image (`PUT .../cloudinit`)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
         'pvectl;vm;cloudinit;help;set' {
+            break
+        }
+        'pvectl;vm;cloudinit;help;dump' {
+            break
+        }
+        'pvectl;vm;cloudinit;help;regenerate' {
             break
         }
         'pvectl;vm;cloudinit;help;help' {
@@ -1845,6 +1939,221 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'pvectl;vm;move-disk' {
+            [CompletionResult]::new('--storage', '--storage', [CompletionResultType]::ParameterName, 'Target storage pool name')
+            [CompletionResult]::new('--format', '--format', [CompletionResultType]::ParameterName, 'Target disk image format (`raw`, `qcow2`, `vmdk`)')
+            [CompletionResult]::new('--target-vmid', '--target-vmid', [CompletionResultType]::ParameterName, 'Optional target VMID to reassign the disk to')
+            [CompletionResult]::new('--target-disk', '--target-disk', [CompletionResultType]::ParameterName, 'Optional target disk slot on `--target-vmid`')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--delete', '--delete', [CompletionResultType]::ParameterName, 'Delete the original disk after moving')
+            [CompletionResult]::new('--wait', '--wait', [CompletionResultType]::ParameterName, 'Wait for the move task to complete')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;vm;pending' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Show all config keys, not just entries with pending or deleted changes')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;vm;agent' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('ping', 'ping', [CompletionResultType]::ParameterValue, 'Ping the QEMU guest agent')
+            [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Query supported QEMU guest agent commands and version')
+            [CompletionResult]::new('osinfo', 'osinfo', [CompletionResultType]::ParameterValue, 'Query guest OS info via QEMU guest agent')
+            [CompletionResult]::new('fsinfo', 'fsinfo', [CompletionResultType]::ParameterValue, 'Query guest filesystem mounts via QEMU guest agent')
+            [CompletionResult]::new('network', 'network', [CompletionResultType]::ParameterValue, 'Query guest network interfaces via QEMU guest agent')
+            [CompletionResult]::new('shutdown', 'shutdown', [CompletionResultType]::ParameterValue, 'Trigger graceful guest shutdown via QEMU guest agent')
+            [CompletionResult]::new('set-password', 'set-password', [CompletionResultType]::ParameterValue, 'Set a guest user''s password via QEMU guest agent')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;vm;agent;ping' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;vm;agent;info' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;vm;agent;osinfo' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;vm;agent;fsinfo' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;vm;agent;network' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;vm;agent;shutdown' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;vm;agent;set-password' {
+            [CompletionResult]::new('--username', '--username', [CompletionResultType]::ParameterName, 'Guest username')
+            [CompletionResult]::new('--password', '--password', [CompletionResultType]::ParameterName, 'New password (avoid shell history; prefer --password-env or --password-cmd)')
+            [CompletionResult]::new('--password-env', '--password-env', [CompletionResultType]::ParameterName, 'Name of environment variable containing the new password')
+            [CompletionResult]::new('--password-cmd', '--password-cmd', [CompletionResultType]::ParameterName, 'Command whose first stdout line provides the new password')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--crypted', '--crypted', [CompletionResultType]::ParameterName, 'Pass password already crypted (base64 crypt hash)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;vm;agent;help' {
+            [CompletionResult]::new('ping', 'ping', [CompletionResultType]::ParameterValue, 'Ping the QEMU guest agent')
+            [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Query supported QEMU guest agent commands and version')
+            [CompletionResult]::new('osinfo', 'osinfo', [CompletionResultType]::ParameterValue, 'Query guest OS info via QEMU guest agent')
+            [CompletionResult]::new('fsinfo', 'fsinfo', [CompletionResultType]::ParameterValue, 'Query guest filesystem mounts via QEMU guest agent')
+            [CompletionResult]::new('network', 'network', [CompletionResultType]::ParameterValue, 'Query guest network interfaces via QEMU guest agent')
+            [CompletionResult]::new('shutdown', 'shutdown', [CompletionResultType]::ParameterValue, 'Trigger graceful guest shutdown via QEMU guest agent')
+            [CompletionResult]::new('set-password', 'set-password', [CompletionResultType]::ParameterValue, 'Set a guest user''s password via QEMU guest agent')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;vm;agent;help;ping' {
+            break
+        }
+        'pvectl;vm;agent;help;info' {
+            break
+        }
+        'pvectl;vm;agent;help;osinfo' {
+            break
+        }
+        'pvectl;vm;agent;help;fsinfo' {
+            break
+        }
+        'pvectl;vm;agent;help;network' {
+            break
+        }
+        'pvectl;vm;agent;help;shutdown' {
+            break
+        }
+        'pvectl;vm;agent;help;set-password' {
+            break
+        }
+        'pvectl;vm;agent;help;help' {
+            break
+        }
         'pvectl;vm;rm' {
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -1894,6 +2203,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('stats', 'stats', [CompletionResultType]::ParameterValue, 'Show RRD resource usage stats for a QEMU VM')
             [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections')
             [CompletionResult]::new('console', 'console', [CompletionResultType]::ParameterValue, 'Print the Proxmox web UI console URL for a QEMU VM')
+            [CompletionResult]::new('move-disk', 'move-disk', [CompletionResultType]::ParameterValue, 'Move a QEMU VM disk to another storage or VM')
+            [CompletionResult]::new('pending', 'pending', [CompletionResultType]::ParameterValue, 'Show pending configuration changes awaiting reboot')
+            [CompletionResult]::new('agent', 'agent', [CompletionResultType]::ParameterValue, 'Query or control the QEMU guest agent')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) a QEMU VM (requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -1988,9 +2300,17 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         }
         'pvectl;vm;help;cloudinit' {
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Configure Cloud-Init parameters on a QEMU VM')
+            [CompletionResult]::new('dump', 'dump', [CompletionResultType]::ParameterValue, 'Dump generated Cloud-Init user/network/meta data (`GET .../cloudinit/dump`)')
+            [CompletionResult]::new('regenerate', 'regenerate', [CompletionResultType]::ParameterValue, 'Regenerate the Cloud-Init ISO image (`PUT .../cloudinit`)')
             break
         }
         'pvectl;vm;help;cloudinit;set' {
+            break
+        }
+        'pvectl;vm;help;cloudinit;dump' {
+            break
+        }
+        'pvectl;vm;help;cloudinit;regenerate' {
             break
         }
         'pvectl;vm;help;pci' {
@@ -2022,6 +2342,43 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;vm;help;console' {
+            break
+        }
+        'pvectl;vm;help;move-disk' {
+            break
+        }
+        'pvectl;vm;help;pending' {
+            break
+        }
+        'pvectl;vm;help;agent' {
+            [CompletionResult]::new('ping', 'ping', [CompletionResultType]::ParameterValue, 'Ping the QEMU guest agent')
+            [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Query supported QEMU guest agent commands and version')
+            [CompletionResult]::new('osinfo', 'osinfo', [CompletionResultType]::ParameterValue, 'Query guest OS info via QEMU guest agent')
+            [CompletionResult]::new('fsinfo', 'fsinfo', [CompletionResultType]::ParameterValue, 'Query guest filesystem mounts via QEMU guest agent')
+            [CompletionResult]::new('network', 'network', [CompletionResultType]::ParameterValue, 'Query guest network interfaces via QEMU guest agent')
+            [CompletionResult]::new('shutdown', 'shutdown', [CompletionResultType]::ParameterValue, 'Trigger graceful guest shutdown via QEMU guest agent')
+            [CompletionResult]::new('set-password', 'set-password', [CompletionResultType]::ParameterValue, 'Set a guest user''s password via QEMU guest agent')
+            break
+        }
+        'pvectl;vm;help;agent;ping' {
+            break
+        }
+        'pvectl;vm;help;agent;info' {
+            break
+        }
+        'pvectl;vm;help;agent;osinfo' {
+            break
+        }
+        'pvectl;vm;help;agent;fsinfo' {
+            break
+        }
+        'pvectl;vm;help;agent;network' {
+            break
+        }
+        'pvectl;vm;help;agent;shutdown' {
+            break
+        }
+        'pvectl;vm;help;agent;set-password' {
             break
         }
         'pvectl;vm;help;rm' {
@@ -2056,6 +2413,13 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('subscription', 'subscription', [CompletionResultType]::ParameterValue, 'Inspect or set host Proxmox subscription status via the Proxmox VE API')
             [CompletionResult]::new('net', 'net', [CompletionResultType]::ParameterValue, 'Inspect and manage host network interfaces via the Proxmox VE API')
             [CompletionResult]::new('stats', 'stats', [CompletionResultType]::ParameterValue, 'Show RRD resource usage stats for Proxmox host node(s)')
+            [CompletionResult]::new('disks', 'disks', [CompletionResultType]::ParameterValue, 'Inspect physical disks, SMART health, ZFS, LVM, and directory storage via the Proxmox VE API')
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show node CPU, memory, kernel, and uptime status via the Proxmox VE API')
+            [CompletionResult]::new('power', 'power', [CompletionResultType]::ParameterValue, 'Reboot or shut down a Proxmox node via the Proxmox VE API (requires --yes/--force)')
+            [CompletionResult]::new('dns', 'dns', [CompletionResultType]::ParameterValue, 'Inspect or update node DNS settings via the Proxmox VE API')
+            [CompletionResult]::new('hosts', 'hosts', [CompletionResultType]::ParameterValue, 'Inspect or update node `/etc/hosts` via the Proxmox VE API')
+            [CompletionResult]::new('time', 'time', [CompletionResultType]::ParameterValue, 'Inspect or update node timezone via the Proxmox VE API')
+            [CompletionResult]::new('journal', 'journal', [CompletionResultType]::ParameterValue, 'Read structured systemd journal lines from a Proxmox node via the Proxmox VE API')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -2594,6 +2958,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Inspect node subscription status')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Set node subscription key')
+            [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Refresh node subscription status (`POST /nodes/{node}/subscription`)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -2629,9 +2994,27 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'pvectl;node;subscription;update' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Force subscription refresh even if recently checked')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'pvectl;node;subscription;help' {
             [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Inspect node subscription status')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Set node subscription key')
+            [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Refresh node subscription status (`POST /nodes/{node}/subscription`)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -2639,6 +3022,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;node;subscription;help;set' {
+            break
+        }
+        'pvectl;node;subscription;help;update' {
             break
         }
         'pvectl;node;subscription;help;help' {
@@ -2858,6 +3244,587 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'pvectl;node;disks' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List physical disks on Proxmox node(s)')
+            [CompletionResult]::new('smart', 'smart', [CompletionResultType]::ParameterValue, 'Inspect SMART health and attributes for a physical disk')
+            [CompletionResult]::new('zfs', 'zfs', [CompletionResultType]::ParameterValue, 'List, inspect, or create ZFS pools')
+            [CompletionResult]::new('lvm', 'lvm', [CompletionResultType]::ParameterValue, 'List LVM volume groups')
+            [CompletionResult]::new('lvmthin', 'lvmthin', [CompletionResultType]::ParameterValue, 'List LVM-thin pools')
+            [CompletionResult]::new('dir', 'dir', [CompletionResultType]::ParameterValue, 'List directory storage mounts')
+            [CompletionResult]::new('wipe', 'wipe', [CompletionResultType]::ParameterValue, 'Wipe a disk partition table/data (`PUT .../disks/wipedisk`, requires --yes/--force)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;node;disks;ls' {
+            [CompletionResult]::new('--type', '--type', [CompletionResultType]::ParameterName, 'Filter by disk usage type (`unused` or `journal_disks`)')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--include-partitions', '--include-partitions', [CompletionResultType]::ParameterName, 'Include disk partitions in output')
+            [CompletionResult]::new('--skip-smart', '--skip-smart', [CompletionResultType]::ParameterName, 'Skip querying SMART health during disk listing')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;disks;smart' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--health-only', '--health-only', [CompletionResultType]::ParameterName, 'Only return SMART health status without full attribute table')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;disks;zfs' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List ZFS pools')
+            [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'Inspect details of a single ZFS pool')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a new ZFS pool (`POST /nodes/{node}/disks/zfs`)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;node;disks;zfs;ls' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;disks;zfs;show' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;disks;zfs;create' {
+            [CompletionResult]::new('--devices', '--devices', [CompletionResultType]::ParameterName, 'Comma-separated device paths (e.g. `/dev/sdb,/dev/sdc`)')
+            [CompletionResult]::new('--raidlevel', '--raidlevel', [CompletionResultType]::ParameterName, 'RAID level (`single`, `mirror`, `raid10`, `raidz`, `raidz2`, `raidz3`)')
+            [CompletionResult]::new('--ashift', '--ashift', [CompletionResultType]::ParameterName, 'Pool ashift exponent (e.g. 12)')
+            [CompletionResult]::new('--compression', '--compression', [CompletionResultType]::ParameterName, 'Compression algorithm (`on`, `off`, `lz4`, `zstd`, `gzip`, `lzjb`)')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--add-storage', '--add-storage', [CompletionResultType]::ParameterName, 'Register the ZFS pool as Proxmox storage')
+            [CompletionResult]::new('--wait', '--wait', [CompletionResultType]::ParameterName, 'Wait for the ZFS create task to complete')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;disks;zfs;help' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List ZFS pools')
+            [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'Inspect details of a single ZFS pool')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a new ZFS pool (`POST /nodes/{node}/disks/zfs`)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;node;disks;zfs;help;ls' {
+            break
+        }
+        'pvectl;node;disks;zfs;help;show' {
+            break
+        }
+        'pvectl;node;disks;zfs;help;create' {
+            break
+        }
+        'pvectl;node;disks;zfs;help;help' {
+            break
+        }
+        'pvectl;node;disks;lvm' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;disks;lvmthin' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;disks;dir' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;disks;wipe' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-f', '-f', [CompletionResultType]::ParameterName, 'Confirm destructive disk wipe (required safety guard)')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Confirm destructive disk wipe (required safety guard)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Confirm destructive disk wipe (required safety guard)')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Confirm destructive disk wipe (required safety guard)')
+            [CompletionResult]::new('--wait', '--wait', [CompletionResultType]::ParameterName, 'Wait for the wipe task to complete')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;disks;help' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List physical disks on Proxmox node(s)')
+            [CompletionResult]::new('smart', 'smart', [CompletionResultType]::ParameterValue, 'Inspect SMART health and attributes for a physical disk')
+            [CompletionResult]::new('zfs', 'zfs', [CompletionResultType]::ParameterValue, 'List, inspect, or create ZFS pools')
+            [CompletionResult]::new('lvm', 'lvm', [CompletionResultType]::ParameterValue, 'List LVM volume groups')
+            [CompletionResult]::new('lvmthin', 'lvmthin', [CompletionResultType]::ParameterValue, 'List LVM-thin pools')
+            [CompletionResult]::new('dir', 'dir', [CompletionResultType]::ParameterValue, 'List directory storage mounts')
+            [CompletionResult]::new('wipe', 'wipe', [CompletionResultType]::ParameterValue, 'Wipe a disk partition table/data (`PUT .../disks/wipedisk`, requires --yes/--force)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;node;disks;help;ls' {
+            break
+        }
+        'pvectl;node;disks;help;smart' {
+            break
+        }
+        'pvectl;node;disks;help;zfs' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List ZFS pools')
+            [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'Inspect details of a single ZFS pool')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a new ZFS pool (`POST /nodes/{node}/disks/zfs`)')
+            break
+        }
+        'pvectl;node;disks;help;zfs;ls' {
+            break
+        }
+        'pvectl;node;disks;help;zfs;show' {
+            break
+        }
+        'pvectl;node;disks;help;zfs;create' {
+            break
+        }
+        'pvectl;node;disks;help;lvm' {
+            break
+        }
+        'pvectl;node;disks;help;lvmthin' {
+            break
+        }
+        'pvectl;node;disks;help;dir' {
+            break
+        }
+        'pvectl;node;disks;help;wipe' {
+            break
+        }
+        'pvectl;node;disks;help;help' {
+            break
+        }
+        'pvectl;node;status' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;power' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('reboot', 'reboot', [CompletionResultType]::ParameterValue, 'Reboot a Proxmox node (`POST /nodes/{node}/status` with `command=reboot`)')
+            [CompletionResult]::new('shutdown', 'shutdown', [CompletionResultType]::ParameterValue, 'Shut down a Proxmox node (`POST /nodes/{node}/status` with `command=shutdown`)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;node;power;reboot' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-f', '-f', [CompletionResultType]::ParameterName, 'Confirm node reboot (required safety guard)')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Confirm node reboot (required safety guard)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Confirm node reboot (required safety guard)')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Confirm node reboot (required safety guard)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;power;shutdown' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-f', '-f', [CompletionResultType]::ParameterName, 'Confirm node shutdown (required safety guard)')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Confirm node shutdown (required safety guard)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Confirm node shutdown (required safety guard)')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Confirm node shutdown (required safety guard)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;power;help' {
+            [CompletionResult]::new('reboot', 'reboot', [CompletionResultType]::ParameterValue, 'Reboot a Proxmox node (`POST /nodes/{node}/status` with `command=reboot`)')
+            [CompletionResult]::new('shutdown', 'shutdown', [CompletionResultType]::ParameterValue, 'Shut down a Proxmox node (`POST /nodes/{node}/status` with `command=shutdown`)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;node;power;help;reboot' {
+            break
+        }
+        'pvectl;node;power;help;shutdown' {
+            break
+        }
+        'pvectl;node;power;help;help' {
+            break
+        }
+        'pvectl;node;dns' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Inspect node DNS configuration')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update node DNS configuration')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;node;dns;get' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;dns;set' {
+            [CompletionResult]::new('--search', '--search', [CompletionResultType]::ParameterName, 'Search domain')
+            [CompletionResult]::new('--dns1', '--dns1', [CompletionResultType]::ParameterName, 'Primary DNS server')
+            [CompletionResult]::new('--dns2', '--dns2', [CompletionResultType]::ParameterName, 'Secondary DNS server')
+            [CompletionResult]::new('--dns3', '--dns3', [CompletionResultType]::ParameterName, 'Tertiary DNS server')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;dns;help' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Inspect node DNS configuration')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update node DNS configuration')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;node;dns;help;get' {
+            break
+        }
+        'pvectl;node;dns;help;set' {
+            break
+        }
+        'pvectl;node;dns;help;help' {
+            break
+        }
+        'pvectl;node;hosts' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read node `/etc/hosts`')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Write node `/etc/hosts`')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;node;hosts;get' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;hosts;set' {
+            [CompletionResult]::new('--data', '--data', [CompletionResultType]::ParameterName, 'Literal `/etc/hosts` contents')
+            [CompletionResult]::new('--file', '--file', [CompletionResultType]::ParameterName, 'Path to file containing `/etc/hosts` contents')
+            [CompletionResult]::new('--digest', '--digest', [CompletionResultType]::ParameterName, 'Optional optimistic concurrency digest from `node hosts get`')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;hosts;help' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read node `/etc/hosts`')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Write node `/etc/hosts`')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;node;hosts;help;get' {
+            break
+        }
+        'pvectl;node;hosts;help;set' {
+            break
+        }
+        'pvectl;node;hosts;help;help' {
+            break
+        }
+        'pvectl;node;time' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read node timezone and system time')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Set node timezone')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;node;time;get' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;time;set' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;node;time;help' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read node timezone and system time')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Set node timezone')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;node;time;help;get' {
+            break
+        }
+        'pvectl;node;time;help;set' {
+            break
+        }
+        'pvectl;node;time;help;help' {
+            break
+        }
+        'pvectl;node;journal' {
+            [CompletionResult]::new('--lastentries', '--lastentries', [CompletionResultType]::ParameterName, 'Limit to last N journal entries')
+            [CompletionResult]::new('--since', '--since', [CompletionResultType]::ParameterName, 'Start UNIX epoch timestamp (seconds)')
+            [CompletionResult]::new('--until', '--until', [CompletionResultType]::ParameterName, 'End UNIX epoch timestamp (seconds)')
+            [CompletionResult]::new('--startcursor', '--startcursor', [CompletionResultType]::ParameterName, 'Journal start cursor')
+            [CompletionResult]::new('--endcursor', '--endcursor', [CompletionResultType]::ParameterName, 'Journal end cursor')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'pvectl;node;help' {
             [CompletionResult]::new('exec', 'exec', [CompletionResultType]::ParameterValue, 'Execute a command directly on one or all Proxmox host nodes over SSH')
             [CompletionResult]::new('push', 'push', [CompletionResultType]::ParameterValue, 'Copy local file(s) or directories to Proxmox host node(s) over SSH')
@@ -2871,6 +3838,13 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('subscription', 'subscription', [CompletionResultType]::ParameterValue, 'Inspect or set host Proxmox subscription status via the Proxmox VE API')
             [CompletionResult]::new('net', 'net', [CompletionResultType]::ParameterValue, 'Inspect and manage host network interfaces via the Proxmox VE API')
             [CompletionResult]::new('stats', 'stats', [CompletionResultType]::ParameterValue, 'Show RRD resource usage stats for Proxmox host node(s)')
+            [CompletionResult]::new('disks', 'disks', [CompletionResultType]::ParameterValue, 'Inspect physical disks, SMART health, ZFS, LVM, and directory storage via the Proxmox VE API')
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show node CPU, memory, kernel, and uptime status via the Proxmox VE API')
+            [CompletionResult]::new('power', 'power', [CompletionResultType]::ParameterValue, 'Reboot or shut down a Proxmox node via the Proxmox VE API (requires --yes/--force)')
+            [CompletionResult]::new('dns', 'dns', [CompletionResultType]::ParameterValue, 'Inspect or update node DNS settings via the Proxmox VE API')
+            [CompletionResult]::new('hosts', 'hosts', [CompletionResultType]::ParameterValue, 'Inspect or update node `/etc/hosts` via the Proxmox VE API')
+            [CompletionResult]::new('time', 'time', [CompletionResultType]::ParameterValue, 'Inspect or update node timezone via the Proxmox VE API')
+            [CompletionResult]::new('journal', 'journal', [CompletionResultType]::ParameterValue, 'Read structured systemd journal lines from a Proxmox node via the Proxmox VE API')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -2964,12 +3938,16 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;node;help;subscription' {
             [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Inspect node subscription status')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Set node subscription key')
+            [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Refresh node subscription status (`POST /nodes/{node}/subscription`)')
             break
         }
         'pvectl;node;help;subscription;get' {
             break
         }
         'pvectl;node;help;subscription;set' {
+            break
+        }
+        'pvectl;node;help;subscription;update' {
             break
         }
         'pvectl;node;help;net' {
@@ -3006,6 +3984,99 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;node;help;stats' {
             break
         }
+        'pvectl;node;help;disks' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List physical disks on Proxmox node(s)')
+            [CompletionResult]::new('smart', 'smart', [CompletionResultType]::ParameterValue, 'Inspect SMART health and attributes for a physical disk')
+            [CompletionResult]::new('zfs', 'zfs', [CompletionResultType]::ParameterValue, 'List, inspect, or create ZFS pools')
+            [CompletionResult]::new('lvm', 'lvm', [CompletionResultType]::ParameterValue, 'List LVM volume groups')
+            [CompletionResult]::new('lvmthin', 'lvmthin', [CompletionResultType]::ParameterValue, 'List LVM-thin pools')
+            [CompletionResult]::new('dir', 'dir', [CompletionResultType]::ParameterValue, 'List directory storage mounts')
+            [CompletionResult]::new('wipe', 'wipe', [CompletionResultType]::ParameterValue, 'Wipe a disk partition table/data (`PUT .../disks/wipedisk`, requires --yes/--force)')
+            break
+        }
+        'pvectl;node;help;disks;ls' {
+            break
+        }
+        'pvectl;node;help;disks;smart' {
+            break
+        }
+        'pvectl;node;help;disks;zfs' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List ZFS pools')
+            [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'Inspect details of a single ZFS pool')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a new ZFS pool (`POST /nodes/{node}/disks/zfs`)')
+            break
+        }
+        'pvectl;node;help;disks;zfs;ls' {
+            break
+        }
+        'pvectl;node;help;disks;zfs;show' {
+            break
+        }
+        'pvectl;node;help;disks;zfs;create' {
+            break
+        }
+        'pvectl;node;help;disks;lvm' {
+            break
+        }
+        'pvectl;node;help;disks;lvmthin' {
+            break
+        }
+        'pvectl;node;help;disks;dir' {
+            break
+        }
+        'pvectl;node;help;disks;wipe' {
+            break
+        }
+        'pvectl;node;help;status' {
+            break
+        }
+        'pvectl;node;help;power' {
+            [CompletionResult]::new('reboot', 'reboot', [CompletionResultType]::ParameterValue, 'Reboot a Proxmox node (`POST /nodes/{node}/status` with `command=reboot`)')
+            [CompletionResult]::new('shutdown', 'shutdown', [CompletionResultType]::ParameterValue, 'Shut down a Proxmox node (`POST /nodes/{node}/status` with `command=shutdown`)')
+            break
+        }
+        'pvectl;node;help;power;reboot' {
+            break
+        }
+        'pvectl;node;help;power;shutdown' {
+            break
+        }
+        'pvectl;node;help;dns' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Inspect node DNS configuration')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update node DNS configuration')
+            break
+        }
+        'pvectl;node;help;dns;get' {
+            break
+        }
+        'pvectl;node;help;dns;set' {
+            break
+        }
+        'pvectl;node;help;hosts' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read node `/etc/hosts`')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Write node `/etc/hosts`')
+            break
+        }
+        'pvectl;node;help;hosts;get' {
+            break
+        }
+        'pvectl;node;help;hosts;set' {
+            break
+        }
+        'pvectl;node;help;time' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read node timezone and system time')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Set node timezone')
+            break
+        }
+        'pvectl;node;help;time;get' {
+            break
+        }
+        'pvectl;node;help;time;set' {
+            break
+        }
+        'pvectl;node;help;journal' {
+            break
+        }
         'pvectl;node;help;help' {
             break
         }
@@ -3034,6 +4105,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a new Proxmox VE cluster (`POST /cluster/config`)')
             [CompletionResult]::new('join-info', 'join-info', [CompletionResultType]::ParameterValue, 'Fetch cluster join information and fingerprint (`GET /cluster/config/join`)')
             [CompletionResult]::new('join', 'join', [CompletionResultType]::ParameterValue, 'Join an existing Proxmox VE cluster (`POST /cluster/config/join`)')
+            [CompletionResult]::new('resources', 'resources', [CompletionResultType]::ParameterValue, 'Query single-call cluster resource inventory (`GET /cluster/resources`)')
+            [CompletionResult]::new('options', 'options', [CompletionResultType]::ParameterValue, 'Read or update cluster-wide options (`GET`/`PUT /cluster/options`)')
+            [CompletionResult]::new('notifications', 'notifications', [CompletionResultType]::ParameterValue, 'Inspect and test cluster notification targets and matchers (`/cluster/notifications/...`)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -4056,6 +5130,185 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'pvectl;cluster;resources' {
+            [CompletionResult]::new('--type', '--type', [CompletionResultType]::ParameterName, 'Filter by Proxmox resource type (`vm`, `storage`, `node`, `sdn`)')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;cluster;options' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read cluster-wide options')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update cluster-wide options')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;cluster;options;get' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;cluster;options;set' {
+            [CompletionResult]::new('--keyboard', '--keyboard', [CompletionResultType]::ParameterName, 'Default VNC keyboard layout')
+            [CompletionResult]::new('--language', '--language', [CompletionResultType]::ParameterName, 'Default GUI language')
+            [CompletionResult]::new('--console', '--console', [CompletionResultType]::ParameterName, 'Default console viewer (`applet`, `vv`, `html5`, `xtermjs`)')
+            [CompletionResult]::new('--email-from', '--email-from', [CompletionResultType]::ParameterName, 'Default sender email address')
+            [CompletionResult]::new('--max-workers', '--max-workers', [CompletionResultType]::ParameterName, 'Max parallel task workers')
+            [CompletionResult]::new('--migration', '--migration', [CompletionResultType]::ParameterName, 'Cluster migration settings string')
+            [CompletionResult]::new('--description', '--description', [CompletionResultType]::ParameterName, 'Cluster description / notes')
+            [CompletionResult]::new('--delete', '--delete', [CompletionResultType]::ParameterName, 'Comma-separated option keys to delete')
+            [CompletionResult]::new('--set', '--set', [CompletionResultType]::ParameterName, 'Extra `key=value` cluster options (repeatable)')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;cluster;options;help' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read cluster-wide options')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update cluster-wide options')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;cluster;options;help;get' {
+            break
+        }
+        'pvectl;cluster;options;help;set' {
+            break
+        }
+        'pvectl;cluster;options;help;help' {
+            break
+        }
+        'pvectl;cluster;notifications' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('targets', 'targets', [CompletionResultType]::ParameterValue, 'List configured notification targets')
+            [CompletionResult]::new('matchers', 'matchers', [CompletionResultType]::ParameterValue, 'List configured notification matchers')
+            [CompletionResult]::new('test', 'test', [CompletionResultType]::ParameterValue, 'Send a test notification to a target')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;cluster;notifications;targets' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;cluster;notifications;matchers' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;cluster;notifications;test' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;cluster;notifications;help' {
+            [CompletionResult]::new('targets', 'targets', [CompletionResultType]::ParameterValue, 'List configured notification targets')
+            [CompletionResult]::new('matchers', 'matchers', [CompletionResultType]::ParameterValue, 'List configured notification matchers')
+            [CompletionResult]::new('test', 'test', [CompletionResultType]::ParameterValue, 'Send a test notification to a target')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;cluster;notifications;help;targets' {
+            break
+        }
+        'pvectl;cluster;notifications;help;matchers' {
+            break
+        }
+        'pvectl;cluster;notifications;help;test' {
+            break
+        }
+        'pvectl;cluster;notifications;help;help' {
+            break
+        }
         'pvectl;cluster;help' {
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show cluster quorum state and member votes')
             [CompletionResult]::new('mapping', 'mapping', [CompletionResultType]::ParameterValue, 'Manage cluster PCI/USB hardware mappings')
@@ -4068,6 +5321,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a new Proxmox VE cluster (`POST /cluster/config`)')
             [CompletionResult]::new('join-info', 'join-info', [CompletionResultType]::ParameterValue, 'Fetch cluster join information and fingerprint (`GET /cluster/config/join`)')
             [CompletionResult]::new('join', 'join', [CompletionResultType]::ParameterValue, 'Join an existing Proxmox VE cluster (`POST /cluster/config/join`)')
+            [CompletionResult]::new('resources', 'resources', [CompletionResultType]::ParameterValue, 'Query single-call cluster resource inventory (`GET /cluster/resources`)')
+            [CompletionResult]::new('options', 'options', [CompletionResultType]::ParameterValue, 'Read or update cluster-wide options (`GET`/`PUT /cluster/options`)')
+            [CompletionResult]::new('notifications', 'notifications', [CompletionResultType]::ParameterValue, 'Inspect and test cluster notification targets and matchers (`/cluster/notifications/...`)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -4226,6 +5482,35 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;cluster;help;join' {
+            break
+        }
+        'pvectl;cluster;help;resources' {
+            break
+        }
+        'pvectl;cluster;help;options' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read cluster-wide options')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update cluster-wide options')
+            break
+        }
+        'pvectl;cluster;help;options;get' {
+            break
+        }
+        'pvectl;cluster;help;options;set' {
+            break
+        }
+        'pvectl;cluster;help;notifications' {
+            [CompletionResult]::new('targets', 'targets', [CompletionResultType]::ParameterValue, 'List configured notification targets')
+            [CompletionResult]::new('matchers', 'matchers', [CompletionResultType]::ParameterValue, 'List configured notification matchers')
+            [CompletionResult]::new('test', 'test', [CompletionResultType]::ParameterValue, 'Send a test notification to a target')
+            break
+        }
+        'pvectl;cluster;help;notifications;targets' {
+            break
+        }
+        'pvectl;cluster;help;notifications;matchers' {
+            break
+        }
+        'pvectl;cluster;help;notifications;test' {
             break
         }
         'pvectl;cluster;help;help' {
@@ -4474,6 +5759,8 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'List, add, or delete firewall rules')
             [CompletionResult]::new('aliases', 'aliases', [CompletionResultType]::ParameterValue, 'List, create, update, or delete firewall aliases')
             [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'Manage cluster firewall security groups and their rules')
+            [CompletionResult]::new('options', 'options', [CompletionResultType]::ParameterValue, 'Read or update firewall options at cluster, node, or guest scope')
+            [CompletionResult]::new('ipset', 'ipset', [CompletionResultType]::ParameterValue, 'Manage firewall IP sets and CIDR entries across cluster, node, or guest scope')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -4916,10 +6203,271 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;firewall;groups;help;help' {
             break
         }
+        'pvectl;firewall;options' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read firewall options')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update firewall options')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;firewall;options;get' {
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
+            [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;firewall;options;set' {
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
+            [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
+            [CompletionResult]::new('--enable', '--enable', [CompletionResultType]::ParameterName, 'Enable or disable firewall (`true`/`false`)')
+            [CompletionResult]::new('--policy-in', '--policy-in', [CompletionResultType]::ParameterName, 'Default inbound policy (`ACCEPT`, `DROP`, `REJECT`)')
+            [CompletionResult]::new('--policy-out', '--policy-out', [CompletionResultType]::ParameterName, 'Default outbound policy (`ACCEPT`, `DROP`, `REJECT`)')
+            [CompletionResult]::new('--policy-forward', '--policy-forward', [CompletionResultType]::ParameterName, 'Default forward policy (`ACCEPT`, `DROP`, `REJECT`)')
+            [CompletionResult]::new('--log-ratelimit', '--log-ratelimit', [CompletionResultType]::ParameterName, 'Log ratelimit string')
+            [CompletionResult]::new('--log-level-in', '--log-level-in', [CompletionResultType]::ParameterName, 'Inbound log level (`emerg`, `alert`, `crit`, `err`, `warning`, `notice`, `info`, `debug`, `nolog`)')
+            [CompletionResult]::new('--log-level-out', '--log-level-out', [CompletionResultType]::ParameterName, 'Outbound log level')
+            [CompletionResult]::new('--dhcp', '--dhcp', [CompletionResultType]::ParameterName, 'Enable DHCP filtering (guest scope)')
+            [CompletionResult]::new('--ndp', '--ndp', [CompletionResultType]::ParameterName, 'Enable Neighbor Discovery Protocol filtering (guest scope)')
+            [CompletionResult]::new('--radv', '--radv', [CompletionResultType]::ParameterName, 'Allow Router Advertisement (guest scope)')
+            [CompletionResult]::new('--macfilter', '--macfilter', [CompletionResultType]::ParameterName, 'Enable MAC address filtering (guest scope)')
+            [CompletionResult]::new('--ipfilter', '--ipfilter', [CompletionResultType]::ParameterName, 'Enable IP filtering (guest scope)')
+            [CompletionResult]::new('--ebtables', '--ebtables', [CompletionResultType]::ParameterName, 'Enable ebtables at cluster scope')
+            [CompletionResult]::new('--delete', '--delete', [CompletionResultType]::ParameterName, 'Comma-separated list of option keys to delete')
+            [CompletionResult]::new('--set', '--set', [CompletionResultType]::ParameterName, 'Extra `key=value` options (repeatable)')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;firewall;options;help' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read firewall options')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update firewall options')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;firewall;options;help;get' {
+            break
+        }
+        'pvectl;firewall;options;help;set' {
+            break
+        }
+        'pvectl;firewall;options;help;help' {
+            break
+        }
+        'pvectl;firewall;ipset' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List firewall IP sets')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a firewall IP set')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete a firewall IP set')
+            [CompletionResult]::new('entries', 'entries', [CompletionResultType]::ParameterValue, 'List CIDR entries inside a firewall IP set')
+            [CompletionResult]::new('add-entry', 'add-entry', [CompletionResultType]::ParameterValue, 'Add a CIDR entry to a firewall IP set')
+            [CompletionResult]::new('rm-entry', 'rm-entry', [CompletionResultType]::ParameterValue, 'Remove a CIDR entry from a firewall IP set')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;firewall;ipset;ls' {
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
+            [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;firewall;ipset;create' {
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
+            [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
+            [CompletionResult]::new('--comment', '--comment', [CompletionResultType]::ParameterName, 'Optional comment')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;firewall;ipset;rm' {
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
+            [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Force removal even if referenced by rules')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;firewall;ipset;entries' {
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
+            [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;firewall;ipset;add-entry' {
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
+            [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
+            [CompletionResult]::new('--comment', '--comment', [CompletionResultType]::ParameterName, 'Optional comment')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--nomatch', '--nomatch', [CompletionResultType]::ParameterName, 'Negate match (`nomatch=1`)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;firewall;ipset;rm-entry' {
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
+            [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;firewall;ipset;help' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List firewall IP sets')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a firewall IP set')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete a firewall IP set')
+            [CompletionResult]::new('entries', 'entries', [CompletionResultType]::ParameterValue, 'List CIDR entries inside a firewall IP set')
+            [CompletionResult]::new('add-entry', 'add-entry', [CompletionResultType]::ParameterValue, 'Add a CIDR entry to a firewall IP set')
+            [CompletionResult]::new('rm-entry', 'rm-entry', [CompletionResultType]::ParameterValue, 'Remove a CIDR entry from a firewall IP set')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;firewall;ipset;help;ls' {
+            break
+        }
+        'pvectl;firewall;ipset;help;create' {
+            break
+        }
+        'pvectl;firewall;ipset;help;rm' {
+            break
+        }
+        'pvectl;firewall;ipset;help;entries' {
+            break
+        }
+        'pvectl;firewall;ipset;help;add-entry' {
+            break
+        }
+        'pvectl;firewall;ipset;help;rm-entry' {
+            break
+        }
+        'pvectl;firewall;ipset;help;help' {
+            break
+        }
         'pvectl;firewall;help' {
             [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'List, add, or delete firewall rules')
             [CompletionResult]::new('aliases', 'aliases', [CompletionResultType]::ParameterValue, 'List, create, update, or delete firewall aliases')
             [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'Manage cluster firewall security groups and their rules')
+            [CompletionResult]::new('options', 'options', [CompletionResultType]::ParameterValue, 'Read or update firewall options at cluster, node, or guest scope')
+            [CompletionResult]::new('ipset', 'ipset', [CompletionResultType]::ParameterValue, 'Manage firewall IP sets and CIDR entries across cluster, node, or guest scope')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -4986,6 +6534,44 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;help;groups;rules;rm' {
+            break
+        }
+        'pvectl;firewall;help;options' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read firewall options')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update firewall options')
+            break
+        }
+        'pvectl;firewall;help;options;get' {
+            break
+        }
+        'pvectl;firewall;help;options;set' {
+            break
+        }
+        'pvectl;firewall;help;ipset' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List firewall IP sets')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a firewall IP set')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete a firewall IP set')
+            [CompletionResult]::new('entries', 'entries', [CompletionResultType]::ParameterValue, 'List CIDR entries inside a firewall IP set')
+            [CompletionResult]::new('add-entry', 'add-entry', [CompletionResultType]::ParameterValue, 'Add a CIDR entry to a firewall IP set')
+            [CompletionResult]::new('rm-entry', 'rm-entry', [CompletionResultType]::ParameterValue, 'Remove a CIDR entry from a firewall IP set')
+            break
+        }
+        'pvectl;firewall;help;ipset;ls' {
+            break
+        }
+        'pvectl;firewall;help;ipset;create' {
+            break
+        }
+        'pvectl;firewall;help;ipset;rm' {
+            break
+        }
+        'pvectl;firewall;help;ipset;entries' {
+            break
+        }
+        'pvectl;firewall;help;ipset;add-entry' {
+            break
+        }
+        'pvectl;firewall;help;ipset;rm-entry' {
             break
         }
         'pvectl;firewall;help;help' {
@@ -5276,6 +6862,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('users', 'users', [CompletionResultType]::ParameterValue, 'List, create, or delete RBAC users')
             [CompletionResult]::new('roles', 'roles', [CompletionResultType]::ParameterValue, 'List, create, update, or delete RBAC roles')
             [CompletionResult]::new('acls', 'acls', [CompletionResultType]::ParameterValue, 'List or update RBAC ACLs')
+            [CompletionResult]::new('token', 'token', [CompletionResultType]::ParameterValue, 'List, create, or delete user API tokens')
+            [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List, create, update, or delete RBAC groups')
+            [CompletionResult]::new('domains', 'domains', [CompletionResultType]::ParameterValue, 'List or sync authentication realms/domains')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -5561,10 +7150,285 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;access;acls;help;help' {
             break
         }
+        'pvectl;access;token' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List API tokens for a user')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a user API token (prints secret once)')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete a user API token')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;access;token;ls' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;access;token;create' {
+            [CompletionResult]::new('--privsep', '--privsep', [CompletionResultType]::ParameterName, 'Privilege separation (`true`/`false`)')
+            [CompletionResult]::new('--expire', '--expire', [CompletionResultType]::ParameterName, 'Expiration UNIX timestamp (0 = never)')
+            [CompletionResult]::new('--comment', '--comment', [CompletionResultType]::ParameterName, 'Optional comment')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;access;token;rm' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;access;token;help' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List API tokens for a user')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a user API token (prints secret once)')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete a user API token')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;access;token;help;ls' {
+            break
+        }
+        'pvectl;access;token;help;create' {
+            break
+        }
+        'pvectl;access;token;help;rm' {
+            break
+        }
+        'pvectl;access;token;help;help' {
+            break
+        }
+        'pvectl;access;groups' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List RBAC groups')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create an RBAC group')
+            [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an RBAC group')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete an RBAC group')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;access;groups;ls' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;access;groups;create' {
+            [CompletionResult]::new('--comment', '--comment', [CompletionResultType]::ParameterName, 'Optional comment')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;access;groups;update' {
+            [CompletionResult]::new('--comment', '--comment', [CompletionResultType]::ParameterName, 'Optional comment')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;access;groups;rm' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;access;groups;help' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List RBAC groups')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create an RBAC group')
+            [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an RBAC group')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete an RBAC group')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;access;groups;help;ls' {
+            break
+        }
+        'pvectl;access;groups;help;create' {
+            break
+        }
+        'pvectl;access;groups;help;update' {
+            break
+        }
+        'pvectl;access;groups;help;rm' {
+            break
+        }
+        'pvectl;access;groups;help;help' {
+            break
+        }
+        'pvectl;access;domains' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List authentication realms/domains')
+            [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Sync users and groups from an authentication realm')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;access;domains;ls' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;access;domains;sync' {
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Sync scope (`users`, `groups`, or `both`)')
+            [CompletionResult]::new('--enable-new', '--enable-new', [CompletionResultType]::ParameterName, 'Enable newly synced users')
+            [CompletionResult]::new('--remove-vanished', '--remove-vanished', [CompletionResultType]::ParameterName, 'Vanished entries handling (e.g. `acl;entry;properties`)')
+            [CompletionResult]::new('--full', '--full', [CompletionResultType]::ParameterName, 'Full sync (deprecated Proxmox parameter; prefer --remove-vanished)')
+            [CompletionResult]::new('--set', '--set', [CompletionResultType]::ParameterName, 'Extra `key=value` parameters (repeatable)')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Perform dry-run sync without applying changes')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;access;domains;help' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List authentication realms/domains')
+            [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Sync users and groups from an authentication realm')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;access;domains;help;ls' {
+            break
+        }
+        'pvectl;access;domains;help;sync' {
+            break
+        }
+        'pvectl;access;domains;help;help' {
+            break
+        }
         'pvectl;access;help' {
             [CompletionResult]::new('users', 'users', [CompletionResultType]::ParameterValue, 'List, create, or delete RBAC users')
             [CompletionResult]::new('roles', 'roles', [CompletionResultType]::ParameterValue, 'List, create, update, or delete RBAC roles')
             [CompletionResult]::new('acls', 'acls', [CompletionResultType]::ParameterValue, 'List or update RBAC ACLs')
+            [CompletionResult]::new('token', 'token', [CompletionResultType]::ParameterValue, 'List, create, or delete user API tokens')
+            [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List, create, update, or delete RBAC groups')
+            [CompletionResult]::new('domains', 'domains', [CompletionResultType]::ParameterValue, 'List or sync authentication realms/domains')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -5611,6 +7475,51 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;access;help;acls;set' {
+            break
+        }
+        'pvectl;access;help;token' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List API tokens for a user')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a user API token (prints secret once)')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete a user API token')
+            break
+        }
+        'pvectl;access;help;token;ls' {
+            break
+        }
+        'pvectl;access;help;token;create' {
+            break
+        }
+        'pvectl;access;help;token;rm' {
+            break
+        }
+        'pvectl;access;help;groups' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List RBAC groups')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create an RBAC group')
+            [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an RBAC group')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete an RBAC group')
+            break
+        }
+        'pvectl;access;help;groups;ls' {
+            break
+        }
+        'pvectl;access;help;groups;create' {
+            break
+        }
+        'pvectl;access;help;groups;update' {
+            break
+        }
+        'pvectl;access;help;groups;rm' {
+            break
+        }
+        'pvectl;access;help;domains' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List authentication realms/domains')
+            [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Sync users and groups from an authentication realm')
+            break
+        }
+        'pvectl;access;help;domains;ls' {
+            break
+        }
+        'pvectl;access;help;domains;sync' {
             break
         }
         'pvectl;access;help;help' {
@@ -5769,6 +7678,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Inspect status of a specific task UPID')
             [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for a specific task UPID to complete')
             [CompletionResult]::new('log', 'log', [CompletionResultType]::ParameterValue, 'Read log lines for a specific task UPID')
+            [CompletionResult]::new('stop', 'stop', [CompletionResultType]::ParameterValue, 'Cancel/stop a running task UPID (`DELETE /nodes/{node}/tasks/{upid}`)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -5820,10 +7730,27 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'pvectl;tasks;stop' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'pvectl;tasks;help' {
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Inspect status of a specific task UPID')
             [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for a specific task UPID to complete')
             [CompletionResult]::new('log', 'log', [CompletionResultType]::ParameterValue, 'Read log lines for a specific task UPID')
+            [CompletionResult]::new('stop', 'stop', [CompletionResultType]::ParameterValue, 'Cancel/stop a running task UPID (`DELETE /nodes/{node}/tasks/{upid}`)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -5834,6 +7761,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;tasks;help;log' {
+            break
+        }
+        'pvectl;tasks;help;stop' {
             break
         }
         'pvectl;tasks;help;help' {
@@ -5855,6 +7785,11 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('defs', 'defs', [CompletionResultType]::ParameterValue, 'List cluster-wide storage definitions (`GET /storage`)')
+            [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Inspect metadata for a single volume (`GET /nodes/{node}/storage/{storage}/content/{volid}`)')
+            [CompletionResult]::new('scan', 'scan', [CompletionResultType]::ParameterValue, 'Scan remote or local storage targets (`GET /nodes/{node}/scan/{type}`)')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload a local ISO or template archive (`POST /nodes/{node}/storage/{storage}/upload`)')
+            [CompletionResult]::new('prune-backups', 'prune-backups', [CompletionResultType]::ParameterValue, 'Prune or dry-run backup retention (`GET`/`DELETE /nodes/{node}/storage/{storage}/prunebackups`)')
             [CompletionResult]::new('content', 'content', [CompletionResultType]::ParameterValue, 'List volumes inside a storage pool')
             [CompletionResult]::new('download', 'download', [CompletionResultType]::ParameterValue, 'Download a remote file URL directly to Proxmox storage')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete a volume from Proxmox storage (requires --force/--yes)')
@@ -5862,6 +7797,110 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update a cluster storage definition (`PUT /storage/{storage}`)')
             [CompletionResult]::new('rm-def', 'rm-def', [CompletionResultType]::ParameterValue, 'Remove a cluster storage definition (`DELETE /storage/{storage}`)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;storage;defs' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;storage;info' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;storage;scan' {
+            [CompletionResult]::new('--server', '--server', [CompletionResultType]::ParameterName, 'Remote server address (required for nfs, cifs, iscsi, pbs)')
+            [CompletionResult]::new('--username', '--username', [CompletionResultType]::ParameterName, 'Optional authentication username (cifs, pbs)')
+            [CompletionResult]::new('--password', '--password', [CompletionResultType]::ParameterName, 'Optional authentication password (cifs, pbs)')
+            [CompletionResult]::new('--password-env', '--password-env', [CompletionResultType]::ParameterName, 'Name of environment variable containing scan password')
+            [CompletionResult]::new('--password-cmd', '--password-cmd', [CompletionResultType]::ParameterName, 'Command whose first stdout line provides scan password')
+            [CompletionResult]::new('--domain', '--domain', [CompletionResultType]::ParameterName, 'Optional SMB domain (cifs)')
+            [CompletionResult]::new('--fingerprint', '--fingerprint', [CompletionResultType]::ParameterName, 'Optional PBS TLS certificate fingerprint')
+            [CompletionResult]::new('--port', '--port', [CompletionResultType]::ParameterName, 'Optional remote port (pbs)')
+            [CompletionResult]::new('--vg', '--vg', [CompletionResultType]::ParameterName, 'Volume group name (required for lvmthin)')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;storage;upload' {
+            [CompletionResult]::new('--content', '--content', [CompletionResultType]::ParameterName, 'Content type (`iso` or `vztmpl`)')
+            [CompletionResult]::new('--filename', '--filename', [CompletionResultType]::ParameterName, 'Override remote filename on storage')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--wait', '--wait', [CompletionResultType]::ParameterName, 'Wait for upload task completion if Proxmox returns a UPID')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;storage;prune-backups' {
+            [CompletionResult]::new('--prune-backups', '--prune-backups', [CompletionResultType]::ParameterName, 'Explicit Proxmox `prune-backups` retention spec (e.g. `keep-last=3,keep-daily=7`)')
+            [CompletionResult]::new('--keep-last', '--keep-last', [CompletionResultType]::ParameterName, 'Keep the last N backups')
+            [CompletionResult]::new('--keep-hourly', '--keep-hourly', [CompletionResultType]::ParameterName, 'Keep hourly backups for N hours')
+            [CompletionResult]::new('--keep-daily', '--keep-daily', [CompletionResultType]::ParameterName, 'Keep daily backups for N days')
+            [CompletionResult]::new('--keep-weekly', '--keep-weekly', [CompletionResultType]::ParameterName, 'Keep weekly backups for N weeks')
+            [CompletionResult]::new('--keep-monthly', '--keep-monthly', [CompletionResultType]::ParameterName, 'Keep monthly backups for N months')
+            [CompletionResult]::new('--keep-yearly', '--keep-yearly', [CompletionResultType]::ParameterName, 'Keep yearly backups for N years')
+            [CompletionResult]::new('--vmid', '--vmid', [CompletionResultType]::ParameterName, 'Restrict pruning to a specific VMID')
+            [CompletionResult]::new('--type', '--type', [CompletionResultType]::ParameterName, 'Restrict pruning to guest type (`qemu` or `lxc`)')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Preview backups to keep/prune without deleting (`GET .../prunebackups`)')
+            [CompletionResult]::new('--keep-all', '--keep-all', [CompletionResultType]::ParameterName, 'Keep all backups')
+            [CompletionResult]::new('--wait', '--wait', [CompletionResultType]::ParameterName, 'Wait for the prune task to complete if Proxmox returns a UPID')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
         'pvectl;storage;content' {
@@ -5982,6 +8021,11 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;storage;help' {
+            [CompletionResult]::new('defs', 'defs', [CompletionResultType]::ParameterValue, 'List cluster-wide storage definitions (`GET /storage`)')
+            [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Inspect metadata for a single volume (`GET /nodes/{node}/storage/{storage}/content/{volid}`)')
+            [CompletionResult]::new('scan', 'scan', [CompletionResultType]::ParameterValue, 'Scan remote or local storage targets (`GET /nodes/{node}/scan/{type}`)')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload a local ISO or template archive (`POST /nodes/{node}/storage/{storage}/upload`)')
+            [CompletionResult]::new('prune-backups', 'prune-backups', [CompletionResultType]::ParameterValue, 'Prune or dry-run backup retention (`GET`/`DELETE /nodes/{node}/storage/{storage}/prunebackups`)')
             [CompletionResult]::new('content', 'content', [CompletionResultType]::ParameterValue, 'List volumes inside a storage pool')
             [CompletionResult]::new('download', 'download', [CompletionResultType]::ParameterValue, 'Download a remote file URL directly to Proxmox storage')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete a volume from Proxmox storage (requires --force/--yes)')
@@ -5989,6 +8033,21 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update a cluster storage definition (`PUT /storage/{storage}`)')
             [CompletionResult]::new('rm-def', 'rm-def', [CompletionResultType]::ParameterValue, 'Remove a cluster storage definition (`DELETE /storage/{storage}`)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;storage;help;defs' {
+            break
+        }
+        'pvectl;storage;help;info' {
+            break
+        }
+        'pvectl;storage;help;scan' {
+            break
+        }
+        'pvectl;storage;help;upload' {
+            break
+        }
+        'pvectl;storage;help;prune-backups' {
             break
         }
         'pvectl;storage;help;content' {
@@ -6394,6 +8453,8 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('stats', 'stats', [CompletionResultType]::ParameterValue, 'Show RRD resource usage stats for an LXC container')
             [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for an LXC container to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections')
             [CompletionResult]::new('console', 'console', [CompletionResultType]::ParameterValue, 'Print the Proxmox web UI console URL for an LXC container')
+            [CompletionResult]::new('move-volume', 'move-volume', [CompletionResultType]::ParameterValue, 'Move an LXC container volume to another storage or container')
+            [CompletionResult]::new('pending', 'pending', [CompletionResultType]::ParameterValue, 'Show pending configuration changes awaiting reboot')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) an LXC container (requires --force/--yes)')
             break
         }
@@ -6491,6 +8552,12 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;help;ct;console' {
             break
         }
+        'pvectl;help;ct;move-volume' {
+            break
+        }
+        'pvectl;help;ct;pending' {
+            break
+        }
         'pvectl;help;ct;rm' {
             break
         }
@@ -6521,6 +8588,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('stats', 'stats', [CompletionResultType]::ParameterValue, 'Show RRD resource usage stats for a QEMU VM')
             [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for a QEMU VM to reach a target status, acquire an IP, respond to readiness probes, and/or accept TCP connections')
             [CompletionResult]::new('console', 'console', [CompletionResultType]::ParameterValue, 'Print the Proxmox web UI console URL for a QEMU VM')
+            [CompletionResult]::new('move-disk', 'move-disk', [CompletionResultType]::ParameterValue, 'Move a QEMU VM disk to another storage or VM')
+            [CompletionResult]::new('pending', 'pending', [CompletionResultType]::ParameterValue, 'Show pending configuration changes awaiting reboot')
+            [CompletionResult]::new('agent', 'agent', [CompletionResultType]::ParameterValue, 'Query or control the QEMU guest agent')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Destroy (remove) a QEMU VM (requires --force/--yes)')
             break
         }
@@ -6614,9 +8684,17 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         }
         'pvectl;help;vm;cloudinit' {
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Configure Cloud-Init parameters on a QEMU VM')
+            [CompletionResult]::new('dump', 'dump', [CompletionResultType]::ParameterValue, 'Dump generated Cloud-Init user/network/meta data (`GET .../cloudinit/dump`)')
+            [CompletionResult]::new('regenerate', 'regenerate', [CompletionResultType]::ParameterValue, 'Regenerate the Cloud-Init ISO image (`PUT .../cloudinit`)')
             break
         }
         'pvectl;help;vm;cloudinit;set' {
+            break
+        }
+        'pvectl;help;vm;cloudinit;dump' {
+            break
+        }
+        'pvectl;help;vm;cloudinit;regenerate' {
             break
         }
         'pvectl;help;vm;pci' {
@@ -6650,6 +8728,43 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;help;vm;console' {
             break
         }
+        'pvectl;help;vm;move-disk' {
+            break
+        }
+        'pvectl;help;vm;pending' {
+            break
+        }
+        'pvectl;help;vm;agent' {
+            [CompletionResult]::new('ping', 'ping', [CompletionResultType]::ParameterValue, 'Ping the QEMU guest agent')
+            [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Query supported QEMU guest agent commands and version')
+            [CompletionResult]::new('osinfo', 'osinfo', [CompletionResultType]::ParameterValue, 'Query guest OS info via QEMU guest agent')
+            [CompletionResult]::new('fsinfo', 'fsinfo', [CompletionResultType]::ParameterValue, 'Query guest filesystem mounts via QEMU guest agent')
+            [CompletionResult]::new('network', 'network', [CompletionResultType]::ParameterValue, 'Query guest network interfaces via QEMU guest agent')
+            [CompletionResult]::new('shutdown', 'shutdown', [CompletionResultType]::ParameterValue, 'Trigger graceful guest shutdown via QEMU guest agent')
+            [CompletionResult]::new('set-password', 'set-password', [CompletionResultType]::ParameterValue, 'Set a guest user''s password via QEMU guest agent')
+            break
+        }
+        'pvectl;help;vm;agent;ping' {
+            break
+        }
+        'pvectl;help;vm;agent;info' {
+            break
+        }
+        'pvectl;help;vm;agent;osinfo' {
+            break
+        }
+        'pvectl;help;vm;agent;fsinfo' {
+            break
+        }
+        'pvectl;help;vm;agent;network' {
+            break
+        }
+        'pvectl;help;vm;agent;shutdown' {
+            break
+        }
+        'pvectl;help;vm;agent;set-password' {
+            break
+        }
         'pvectl;help;vm;rm' {
             break
         }
@@ -6666,6 +8781,13 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('subscription', 'subscription', [CompletionResultType]::ParameterValue, 'Inspect or set host Proxmox subscription status via the Proxmox VE API')
             [CompletionResult]::new('net', 'net', [CompletionResultType]::ParameterValue, 'Inspect and manage host network interfaces via the Proxmox VE API')
             [CompletionResult]::new('stats', 'stats', [CompletionResultType]::ParameterValue, 'Show RRD resource usage stats for Proxmox host node(s)')
+            [CompletionResult]::new('disks', 'disks', [CompletionResultType]::ParameterValue, 'Inspect physical disks, SMART health, ZFS, LVM, and directory storage via the Proxmox VE API')
+            [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show node CPU, memory, kernel, and uptime status via the Proxmox VE API')
+            [CompletionResult]::new('power', 'power', [CompletionResultType]::ParameterValue, 'Reboot or shut down a Proxmox node via the Proxmox VE API (requires --yes/--force)')
+            [CompletionResult]::new('dns', 'dns', [CompletionResultType]::ParameterValue, 'Inspect or update node DNS settings via the Proxmox VE API')
+            [CompletionResult]::new('hosts', 'hosts', [CompletionResultType]::ParameterValue, 'Inspect or update node `/etc/hosts` via the Proxmox VE API')
+            [CompletionResult]::new('time', 'time', [CompletionResultType]::ParameterValue, 'Inspect or update node timezone via the Proxmox VE API')
+            [CompletionResult]::new('journal', 'journal', [CompletionResultType]::ParameterValue, 'Read structured systemd journal lines from a Proxmox node via the Proxmox VE API')
             break
         }
         'pvectl;help;node;exec' {
@@ -6758,12 +8880,16 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;help;node;subscription' {
             [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Inspect node subscription status')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Set node subscription key')
+            [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Refresh node subscription status (`POST /nodes/{node}/subscription`)')
             break
         }
         'pvectl;help;node;subscription;get' {
             break
         }
         'pvectl;help;node;subscription;set' {
+            break
+        }
+        'pvectl;help;node;subscription;update' {
             break
         }
         'pvectl;help;node;net' {
@@ -6800,6 +8926,99 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;help;node;stats' {
             break
         }
+        'pvectl;help;node;disks' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List physical disks on Proxmox node(s)')
+            [CompletionResult]::new('smart', 'smart', [CompletionResultType]::ParameterValue, 'Inspect SMART health and attributes for a physical disk')
+            [CompletionResult]::new('zfs', 'zfs', [CompletionResultType]::ParameterValue, 'List, inspect, or create ZFS pools')
+            [CompletionResult]::new('lvm', 'lvm', [CompletionResultType]::ParameterValue, 'List LVM volume groups')
+            [CompletionResult]::new('lvmthin', 'lvmthin', [CompletionResultType]::ParameterValue, 'List LVM-thin pools')
+            [CompletionResult]::new('dir', 'dir', [CompletionResultType]::ParameterValue, 'List directory storage mounts')
+            [CompletionResult]::new('wipe', 'wipe', [CompletionResultType]::ParameterValue, 'Wipe a disk partition table/data (`PUT .../disks/wipedisk`, requires --yes/--force)')
+            break
+        }
+        'pvectl;help;node;disks;ls' {
+            break
+        }
+        'pvectl;help;node;disks;smart' {
+            break
+        }
+        'pvectl;help;node;disks;zfs' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List ZFS pools')
+            [CompletionResult]::new('show', 'show', [CompletionResultType]::ParameterValue, 'Inspect details of a single ZFS pool')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a new ZFS pool (`POST /nodes/{node}/disks/zfs`)')
+            break
+        }
+        'pvectl;help;node;disks;zfs;ls' {
+            break
+        }
+        'pvectl;help;node;disks;zfs;show' {
+            break
+        }
+        'pvectl;help;node;disks;zfs;create' {
+            break
+        }
+        'pvectl;help;node;disks;lvm' {
+            break
+        }
+        'pvectl;help;node;disks;lvmthin' {
+            break
+        }
+        'pvectl;help;node;disks;dir' {
+            break
+        }
+        'pvectl;help;node;disks;wipe' {
+            break
+        }
+        'pvectl;help;node;status' {
+            break
+        }
+        'pvectl;help;node;power' {
+            [CompletionResult]::new('reboot', 'reboot', [CompletionResultType]::ParameterValue, 'Reboot a Proxmox node (`POST /nodes/{node}/status` with `command=reboot`)')
+            [CompletionResult]::new('shutdown', 'shutdown', [CompletionResultType]::ParameterValue, 'Shut down a Proxmox node (`POST /nodes/{node}/status` with `command=shutdown`)')
+            break
+        }
+        'pvectl;help;node;power;reboot' {
+            break
+        }
+        'pvectl;help;node;power;shutdown' {
+            break
+        }
+        'pvectl;help;node;dns' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Inspect node DNS configuration')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update node DNS configuration')
+            break
+        }
+        'pvectl;help;node;dns;get' {
+            break
+        }
+        'pvectl;help;node;dns;set' {
+            break
+        }
+        'pvectl;help;node;hosts' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read node `/etc/hosts`')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Write node `/etc/hosts`')
+            break
+        }
+        'pvectl;help;node;hosts;get' {
+            break
+        }
+        'pvectl;help;node;hosts;set' {
+            break
+        }
+        'pvectl;help;node;time' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read node timezone and system time')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Set node timezone')
+            break
+        }
+        'pvectl;help;node;time;get' {
+            break
+        }
+        'pvectl;help;node;time;set' {
+            break
+        }
+        'pvectl;help;node;journal' {
+            break
+        }
         'pvectl;help;cluster' {
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show cluster quorum state and member votes')
             [CompletionResult]::new('mapping', 'mapping', [CompletionResultType]::ParameterValue, 'Manage cluster PCI/USB hardware mappings')
@@ -6812,6 +9031,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a new Proxmox VE cluster (`POST /cluster/config`)')
             [CompletionResult]::new('join-info', 'join-info', [CompletionResultType]::ParameterValue, 'Fetch cluster join information and fingerprint (`GET /cluster/config/join`)')
             [CompletionResult]::new('join', 'join', [CompletionResultType]::ParameterValue, 'Join an existing Proxmox VE cluster (`POST /cluster/config/join`)')
+            [CompletionResult]::new('resources', 'resources', [CompletionResultType]::ParameterValue, 'Query single-call cluster resource inventory (`GET /cluster/resources`)')
+            [CompletionResult]::new('options', 'options', [CompletionResultType]::ParameterValue, 'Read or update cluster-wide options (`GET`/`PUT /cluster/options`)')
+            [CompletionResult]::new('notifications', 'notifications', [CompletionResultType]::ParameterValue, 'Inspect and test cluster notification targets and matchers (`/cluster/notifications/...`)')
             break
         }
         'pvectl;help;cluster;status' {
@@ -6971,6 +9193,35 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;help;cluster;join' {
             break
         }
+        'pvectl;help;cluster;resources' {
+            break
+        }
+        'pvectl;help;cluster;options' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read cluster-wide options')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update cluster-wide options')
+            break
+        }
+        'pvectl;help;cluster;options;get' {
+            break
+        }
+        'pvectl;help;cluster;options;set' {
+            break
+        }
+        'pvectl;help;cluster;notifications' {
+            [CompletionResult]::new('targets', 'targets', [CompletionResultType]::ParameterValue, 'List configured notification targets')
+            [CompletionResult]::new('matchers', 'matchers', [CompletionResultType]::ParameterValue, 'List configured notification matchers')
+            [CompletionResult]::new('test', 'test', [CompletionResultType]::ParameterValue, 'Send a test notification to a target')
+            break
+        }
+        'pvectl;help;cluster;notifications;targets' {
+            break
+        }
+        'pvectl;help;cluster;notifications;matchers' {
+            break
+        }
+        'pvectl;help;cluster;notifications;test' {
+            break
+        }
         'pvectl;help;ceph' {
             [CompletionResult]::new('health', 'health', [CompletionResultType]::ParameterValue, 'Show a compact, agent-friendly Ceph cluster health summary')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show detailed Ceph cluster status')
@@ -7010,6 +9261,8 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'List, add, or delete firewall rules')
             [CompletionResult]::new('aliases', 'aliases', [CompletionResultType]::ParameterValue, 'List, create, update, or delete firewall aliases')
             [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'Manage cluster firewall security groups and their rules')
+            [CompletionResult]::new('options', 'options', [CompletionResultType]::ParameterValue, 'Read or update firewall options at cluster, node, or guest scope')
+            [CompletionResult]::new('ipset', 'ipset', [CompletionResultType]::ParameterValue, 'Manage firewall IP sets and CIDR entries across cluster, node, or guest scope')
             break
         }
         'pvectl;help;firewall;rules' {
@@ -7077,6 +9330,44 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;help;firewall;groups;rules;rm' {
             break
         }
+        'pvectl;help;firewall;options' {
+            [CompletionResult]::new('get', 'get', [CompletionResultType]::ParameterValue, 'Read firewall options')
+            [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update firewall options')
+            break
+        }
+        'pvectl;help;firewall;options;get' {
+            break
+        }
+        'pvectl;help;firewall;options;set' {
+            break
+        }
+        'pvectl;help;firewall;ipset' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List firewall IP sets')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a firewall IP set')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete a firewall IP set')
+            [CompletionResult]::new('entries', 'entries', [CompletionResultType]::ParameterValue, 'List CIDR entries inside a firewall IP set')
+            [CompletionResult]::new('add-entry', 'add-entry', [CompletionResultType]::ParameterValue, 'Add a CIDR entry to a firewall IP set')
+            [CompletionResult]::new('rm-entry', 'rm-entry', [CompletionResultType]::ParameterValue, 'Remove a CIDR entry from a firewall IP set')
+            break
+        }
+        'pvectl;help;firewall;ipset;ls' {
+            break
+        }
+        'pvectl;help;firewall;ipset;create' {
+            break
+        }
+        'pvectl;help;firewall;ipset;rm' {
+            break
+        }
+        'pvectl;help;firewall;ipset;entries' {
+            break
+        }
+        'pvectl;help;firewall;ipset;add-entry' {
+            break
+        }
+        'pvectl;help;firewall;ipset;rm-entry' {
+            break
+        }
         'pvectl;help;sdn' {
             [CompletionResult]::new('zones', 'zones', [CompletionResultType]::ParameterValue, 'List, create, or delete SDN zones')
             [CompletionResult]::new('vnets', 'vnets', [CompletionResultType]::ParameterValue, 'List, create, or delete SDN virtual networks (vnets)')
@@ -7120,6 +9411,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('users', 'users', [CompletionResultType]::ParameterValue, 'List, create, or delete RBAC users')
             [CompletionResult]::new('roles', 'roles', [CompletionResultType]::ParameterValue, 'List, create, update, or delete RBAC roles')
             [CompletionResult]::new('acls', 'acls', [CompletionResultType]::ParameterValue, 'List or update RBAC ACLs')
+            [CompletionResult]::new('token', 'token', [CompletionResultType]::ParameterValue, 'List, create, or delete user API tokens')
+            [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List, create, update, or delete RBAC groups')
+            [CompletionResult]::new('domains', 'domains', [CompletionResultType]::ParameterValue, 'List or sync authentication realms/domains')
             break
         }
         'pvectl;help;access;users' {
@@ -7167,6 +9461,51 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;help;access;acls;set' {
             break
         }
+        'pvectl;help;access;token' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List API tokens for a user')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a user API token (prints secret once)')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete a user API token')
+            break
+        }
+        'pvectl;help;access;token;ls' {
+            break
+        }
+        'pvectl;help;access;token;create' {
+            break
+        }
+        'pvectl;help;access;token;rm' {
+            break
+        }
+        'pvectl;help;access;groups' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List RBAC groups')
+            [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create an RBAC group')
+            [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an RBAC group')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete an RBAC group')
+            break
+        }
+        'pvectl;help;access;groups;ls' {
+            break
+        }
+        'pvectl;help;access;groups;create' {
+            break
+        }
+        'pvectl;help;access;groups;update' {
+            break
+        }
+        'pvectl;help;access;groups;rm' {
+            break
+        }
+        'pvectl;help;access;domains' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List authentication realms/domains')
+            [CompletionResult]::new('sync', 'sync', [CompletionResultType]::ParameterValue, 'Sync users and groups from an authentication realm')
+            break
+        }
+        'pvectl;help;access;domains;ls' {
+            break
+        }
+        'pvectl;help;access;domains;sync' {
+            break
+        }
         'pvectl;help;snap' {
             [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List snapshots for a guest')
             [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a snapshot')
@@ -7193,6 +9532,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Inspect status of a specific task UPID')
             [CompletionResult]::new('wait', 'wait', [CompletionResultType]::ParameterValue, 'Wait for a specific task UPID to complete')
             [CompletionResult]::new('log', 'log', [CompletionResultType]::ParameterValue, 'Read log lines for a specific task UPID')
+            [CompletionResult]::new('stop', 'stop', [CompletionResultType]::ParameterValue, 'Cancel/stop a running task UPID (`DELETE /nodes/{node}/tasks/{upid}`)')
             break
         }
         'pvectl;help;tasks;status' {
@@ -7204,13 +9544,36 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;help;tasks;log' {
             break
         }
+        'pvectl;help;tasks;stop' {
+            break
+        }
         'pvectl;help;storage' {
+            [CompletionResult]::new('defs', 'defs', [CompletionResultType]::ParameterValue, 'List cluster-wide storage definitions (`GET /storage`)')
+            [CompletionResult]::new('info', 'info', [CompletionResultType]::ParameterValue, 'Inspect metadata for a single volume (`GET /nodes/{node}/storage/{storage}/content/{volid}`)')
+            [CompletionResult]::new('scan', 'scan', [CompletionResultType]::ParameterValue, 'Scan remote or local storage targets (`GET /nodes/{node}/scan/{type}`)')
+            [CompletionResult]::new('upload', 'upload', [CompletionResultType]::ParameterValue, 'Upload a local ISO or template archive (`POST /nodes/{node}/storage/{storage}/upload`)')
+            [CompletionResult]::new('prune-backups', 'prune-backups', [CompletionResultType]::ParameterValue, 'Prune or dry-run backup retention (`GET`/`DELETE /nodes/{node}/storage/{storage}/prunebackups`)')
             [CompletionResult]::new('content', 'content', [CompletionResultType]::ParameterValue, 'List volumes inside a storage pool')
             [CompletionResult]::new('download', 'download', [CompletionResultType]::ParameterValue, 'Download a remote file URL directly to Proxmox storage')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete a volume from Proxmox storage (requires --force/--yes)')
             [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Add a cluster storage definition (`POST /storage`)')
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update a cluster storage definition (`PUT /storage/{storage}`)')
             [CompletionResult]::new('rm-def', 'rm-def', [CompletionResultType]::ParameterValue, 'Remove a cluster storage definition (`DELETE /storage/{storage}`)')
+            break
+        }
+        'pvectl;help;storage;defs' {
+            break
+        }
+        'pvectl;help;storage;info' {
+            break
+        }
+        'pvectl;help;storage;scan' {
+            break
+        }
+        'pvectl;help;storage;upload' {
+            break
+        }
+        'pvectl;help;storage;prune-backups' {
             break
         }
         'pvectl;help;storage;content' {

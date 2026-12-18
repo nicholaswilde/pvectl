@@ -5,6 +5,8 @@ use chrono::{DateTime, Utc};
 use futures::future::join_all;
 use tokio::sync::Semaphore;
 
+use serde::Serialize;
+
 use crate::cli::{TaskStatusFilter, TasksArgs, TasksCommands};
 use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
@@ -12,13 +14,14 @@ use crate::output::{format_uptime, style_status, write_output};
 use crate::pve::models::{LogEntry, TaskEntry, TaskStatus};
 use crate::pve::MultiNodeCoordinator;
 
-/// Dispatch `pvectl tasks` (list by default, or `status` / `wait` / `log` subcommands).
+/// Dispatch `pvectl tasks` (list by default, or `status` / `wait` / `log` / `stop` subcommands).
 pub async fn run(args: TasksArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     match args.command {
         None => run_list(args, cfg, out).await,
         Some(TasksCommands::Status { upid }) => run_status(&upid, cfg, out).await,
         Some(TasksCommands::Wait { upid, timeout }) => run_wait(&upid, timeout, cfg, out).await,
         Some(TasksCommands::Log { upid, limit }) => run_log(&upid, limit, cfg, out).await,
+        Some(TasksCommands::Stop { upid }) => run_stop(&upid, cfg, out).await,
     }
 }
 
@@ -114,6 +117,40 @@ async fn run_log(
         .map(|e| vec![e.n.to_string(), e.t.clone()])
         .collect();
     write_output(out, cfg.output, &["LINE", "MESSAGE"], rows, &entries)
+}
+
+async fn run_stop(upid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let trimmed = upid.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "UPID must not be empty".to_string(),
+        ));
+    }
+    let node_cfg = resolve_task_node(cfg, trimmed)?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let client = coord.client_for_node(node_cfg)?;
+    let result = client.stop_task(&node_cfg.name, trimmed).await?;
+
+    #[derive(Serialize)]
+    struct TaskStopResult {
+        node: String,
+        upid: String,
+        action: String,
+        result: serde_json::Value,
+    }
+    let res = TaskStopResult {
+        node: node_cfg.name.clone(),
+        upid: trimmed.to_string(),
+        action: "stopped".to_string(),
+        result,
+    };
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "UPID", "ACTION"],
+        vec![vec![res.node.clone(), res.upid.clone(), res.action.clone()]],
+        &res,
+    )
 }
 
 fn render_task_status(

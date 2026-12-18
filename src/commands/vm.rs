@@ -7,16 +7,18 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::cli::{
-    VmArgs, VmCloudinitArgs, VmCloudinitCommands, VmCloudinitSetArgs, VmCommands, VmCreateArgs,
-    VmDiskAddArgs, VmDiskArgs, VmDiskCommands, VmPciAddArgs, VmPciArgs, VmPciCommands,
-    VmRestoreArgs, VmUsbAddArgs, VmUsbArgs, VmUsbCommands,
+    VmAgentArgs, VmAgentCommands, VmArgs, VmCloudinitArgs, VmCloudinitCommands, VmCloudinitSetArgs,
+    VmCommands, VmCreateArgs, VmDiskAddArgs, VmDiskArgs, VmDiskCommands, VmMoveDiskArgs,
+    VmPciAddArgs, VmPciArgs, VmPciCommands, VmRestoreArgs, VmUsbAddArgs, VmUsbArgs, VmUsbCommands,
 };
 use crate::commands::ct::{
-    apply_guest_config_mutation, normalize_indexed_device, parse_config_pairs, run_guest_backup,
-    run_guest_clone, run_guest_config, run_guest_console, run_guest_migrate, run_guest_net,
+    apply_guest_config_mutation, map_missing_guest_error, normalize_indexed_device,
+    parse_config_pairs, resolve_expected_guest_fast_path, run_guest_backup, run_guest_clone,
+    run_guest_config, run_guest_console, run_guest_migrate, run_guest_net, run_guest_pending,
     run_guest_power, run_guest_power_args, run_guest_resize, run_guest_rm, run_guest_set,
     run_guest_stats, run_guest_status, run_guest_tag, run_guest_template, run_guest_wait,
 };
+use crate::commands::resolve_secret_input;
 use crate::commands::templates::ensure_no_conflicting_backup_tasks;
 use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
@@ -82,6 +84,11 @@ pub async fn run(args: VmArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
         VmCommands::Console(console_args) => {
             run_guest_console(console_args, GuestKind::Qemu, cfg, out).await
         }
+        VmCommands::MoveDisk(move_args) => run_vm_move_disk(move_args, cfg, out).await,
+        VmCommands::Pending(pending_args) => {
+            run_guest_pending(pending_args, GuestKind::Qemu, cfg, out).await
+        }
+        VmCommands::Agent(agent_args) => run_vm_agent(agent_args, cfg, out).await,
         VmCommands::Rm(rm_args) => run_guest_rm(rm_args, GuestKind::Qemu, cfg, out).await,
     }
 }
@@ -725,6 +732,87 @@ async fn run_vm_cloudinit(
             )
             .await
         }
+        VmCloudinitCommands::Dump { target, dump_type } => {
+            let coord = MultiNodeCoordinator::from_config(cfg);
+            let (guest, _node_cfg, client) =
+                resolve_expected_guest_fast_path(&coord, cfg, &target, GuestKind::Qemu).await?;
+            let content = match client
+                .get_vm_cloudinit_dump(&guest.node, guest.vmid, dump_type.as_str())
+                .await
+            {
+                Ok(c) => c,
+                Err(err) => {
+                    return Err(
+                        map_missing_guest_error(&client, &guest, GuestKind::Qemu, err).await,
+                    );
+                }
+            };
+            if cfg.output == OutputFormat::Plain {
+                write!(out, "{content}")?;
+                if !content.ends_with('\n') {
+                    writeln!(out)?;
+                }
+                return Ok(());
+            }
+            #[derive(Serialize)]
+            struct CloudinitDumpResult {
+                node: String,
+                vmid: u64,
+                #[serde(rename = "type")]
+                dump_type: String,
+                content: String,
+            }
+            let res = CloudinitDumpResult {
+                node: guest.node,
+                vmid: guest.vmid,
+                dump_type: dump_type.as_str().to_string(),
+                content: content.clone(),
+            };
+            let rows: Vec<Vec<String>> = content
+                .lines()
+                .enumerate()
+                .map(|(i, l)| vec![(i + 1).to_string(), l.to_string()])
+                .collect();
+            write_output(out, cfg.output, &["LINE", "CONTENT"], rows, &res)
+        }
+        VmCloudinitCommands::Regenerate { target } => {
+            let coord = MultiNodeCoordinator::from_config(cfg);
+            let (guest, _node_cfg, client) =
+                resolve_expected_guest_fast_path(&coord, cfg, &target, GuestKind::Qemu).await?;
+            match client
+                .regenerate_vm_cloudinit(&guest.node, guest.vmid)
+                .await
+            {
+                Ok(_) => {}
+                Err(err) => {
+                    return Err(
+                        map_missing_guest_error(&client, &guest, GuestKind::Qemu, err).await,
+                    );
+                }
+            }
+            #[derive(Serialize)]
+            struct CloudinitRegenResult {
+                node: String,
+                vmid: u64,
+                action: String,
+            }
+            let res = CloudinitRegenResult {
+                node: guest.node,
+                vmid: guest.vmid,
+                action: "regenerated".to_string(),
+            };
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "VMID", "ACTION"],
+                vec![vec![
+                    res.node.clone(),
+                    res.vmid.to_string(),
+                    res.action.clone(),
+                ]],
+                &res,
+            )
+        }
     }
 }
 
@@ -780,6 +868,421 @@ async fn run_vm_usb(args: VmUsbArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
             params.insert("delete".to_string(), key);
             apply_guest_config_mutation(&target, GuestKind::Qemu, "delete", params, &[], cfg, out)
                 .await
+        }
+    }
+}
+
+pub(crate) fn build_vm_move_disk_payload(args: &VmMoveDiskArgs) -> Result<Value> {
+    let disk = args.disk.trim();
+    if disk.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "disk name must not be empty".to_string(),
+        ));
+    }
+    if args.storage.is_none() && args.target_vmid.is_none() {
+        return Err(PvectlError::InvalidInput(
+            "vm move-disk requires --storage <STORAGE> or --target-vmid <VMID>".to_string(),
+        ));
+    }
+    let mut map = serde_json::Map::new();
+    map.insert("disk".to_string(), Value::String(disk.to_string()));
+    if let Some(storage) = args
+        .storage
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("storage".to_string(), Value::String(storage.to_string()));
+    }
+    if args.delete {
+        map.insert("delete".to_string(), Value::Bool(true));
+    }
+    if let Some(fmt) = args
+        .format
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("format".to_string(), Value::String(fmt.to_string()));
+    }
+    if let Some(target_vmid) = args.target_vmid {
+        map.insert("target-vmid".to_string(), Value::from(target_vmid));
+    }
+    if let Some(target_disk) = args
+        .target_disk
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert(
+            "target-disk".to_string(),
+            Value::String(target_disk.to_string()),
+        );
+    }
+    Ok(Value::Object(map))
+}
+
+async fn run_vm_move_disk(
+    args: VmMoveDiskArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let payload = build_vm_move_disk_payload(&args)?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, _node_cfg, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, &args.target, GuestKind::Qemu).await?;
+
+    let upid = match client.move_vm_disk(&guest.node, guest.vmid, &payload).await {
+        Ok(upid) => upid,
+        Err(err) => {
+            return Err(map_missing_guest_error(&client, &guest, GuestKind::Qemu, err).await);
+        }
+    };
+
+    let task_status = if args.wait {
+        let st = client
+            .wait_for_upid_value(&guest.node, &upid, cfg.timeout_secs)
+            .await?;
+        Some(st.exitstatus.unwrap_or_else(|| "OK".to_string()))
+    } else {
+        None
+    };
+
+    #[derive(Serialize)]
+    struct MoveDiskResult {
+        node: String,
+        vmid: u64,
+        disk: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        storage: Option<String>,
+        delete: bool,
+        upid: Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_status: Option<String>,
+    }
+
+    let res = MoveDiskResult {
+        node: guest.node,
+        vmid: guest.vmid,
+        disk: args.disk.trim().to_string(),
+        storage: args.storage,
+        delete: args.delete,
+        upid,
+        task_status: task_status.clone(),
+    };
+    let status_col =
+        task_status.unwrap_or_else(|| res.upid.as_str().unwrap_or("dispatched").to_string());
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "VMID", "DISK", "STORAGE", "STATUS"],
+        vec![vec![
+            res.node.clone(),
+            res.vmid.to_string(),
+            res.disk.clone(),
+            res.storage.clone().unwrap_or_else(|| "-".to_string()),
+            status_col,
+        ]],
+        &res,
+    )
+}
+
+async fn run_vm_agent(args: VmAgentArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    match args.command {
+        VmAgentCommands::Ping { target } => {
+            let (guest, _node_cfg, client) =
+                resolve_expected_guest_fast_path(&coord, cfg, &target, GuestKind::Qemu).await?;
+            if let Err(err) = client.agent_ping(&guest.node, guest.vmid).await {
+                return Err(map_missing_guest_error(&client, &guest, GuestKind::Qemu, err).await);
+            }
+            #[derive(Serialize)]
+            struct AgentPingResult {
+                node: String,
+                vmid: u64,
+                status: String,
+            }
+            let res = AgentPingResult {
+                node: guest.node,
+                vmid: guest.vmid,
+                status: "ok".to_string(),
+            };
+            let st = if cfg.output == OutputFormat::Table {
+                style_status(&res.status)
+            } else {
+                res.status.clone()
+            };
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "VMID", "STATUS"],
+                vec![vec![res.node.clone(), res.vmid.to_string(), st]],
+                &res,
+            )
+        }
+        VmAgentCommands::Info { target } => {
+            let (guest, _node_cfg, client) =
+                resolve_expected_guest_fast_path(&coord, cfg, &target, GuestKind::Qemu).await?;
+            let val = match client.agent_info(&guest.node, guest.vmid).await {
+                Ok(v) => v,
+                Err(err) => {
+                    return Err(
+                        map_missing_guest_error(&client, &guest, GuestKind::Qemu, err).await,
+                    );
+                }
+            };
+            let inner = val.get("result").unwrap_or(&val);
+            let version = inner
+                .get("version")
+                .and_then(|v| v.as_str())
+                .unwrap_or("-")
+                .to_string();
+            let cmds = inner
+                .get("supported_commands")
+                .and_then(|v| v.as_array())
+                .map(|a| a.len().to_string())
+                .unwrap_or_else(|| "0".to_string());
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "VMID", "VERSION", "SUPPORTED_COMMANDS"],
+                vec![vec![guest.node, guest.vmid.to_string(), version, cmds]],
+                &val,
+            )
+        }
+        VmAgentCommands::Osinfo { target } => {
+            let (guest, _node_cfg, client) =
+                resolve_expected_guest_fast_path(&coord, cfg, &target, GuestKind::Qemu).await?;
+            let val = match client.agent_get_osinfo(&guest.node, guest.vmid).await {
+                Ok(v) => v,
+                Err(err) => {
+                    return Err(
+                        map_missing_guest_error(&client, &guest, GuestKind::Qemu, err).await,
+                    );
+                }
+            };
+            let inner = val.get("result").unwrap_or(&val);
+            let mut rows = Vec::new();
+            if let Some(obj) = inner.as_object() {
+                let mut keys: Vec<&String> = obj.keys().collect();
+                keys.sort();
+                for k in keys {
+                    let v = match &obj[k] {
+                        Value::Null => "-".to_string(),
+                        Value::String(s) => s.clone(),
+                        other => other.to_string(),
+                    };
+                    rows.push(vec![k.clone(), v]);
+                }
+            }
+            write_output(out, cfg.output, &["KEY", "VALUE"], rows, &val)
+        }
+        VmAgentCommands::Fsinfo { target } => {
+            let (guest, _node_cfg, client) =
+                resolve_expected_guest_fast_path(&coord, cfg, &target, GuestKind::Qemu).await?;
+            let val = match client.agent_get_fsinfo(&guest.node, guest.vmid).await {
+                Ok(v) => v,
+                Err(err) => {
+                    return Err(
+                        map_missing_guest_error(&client, &guest, GuestKind::Qemu, err).await,
+                    );
+                }
+            };
+            let inner = val.get("result").unwrap_or(&val);
+            let rows: Vec<Vec<String>> = inner
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .map(|fs| {
+                            vec![
+                                fs.get("mountpoint")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("-")
+                                    .to_string(),
+                                fs.get("name")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("-")
+                                    .to_string(),
+                                fs.get("type")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("-")
+                                    .to_string(),
+                                fs.get("used-bytes")
+                                    .and_then(|v| v.as_u64())
+                                    .map(crate::output::format_bytes)
+                                    .unwrap_or_else(|| "-".to_string()),
+                                fs.get("total-bytes")
+                                    .and_then(|v| v.as_u64())
+                                    .map(crate::output::format_bytes)
+                                    .unwrap_or_else(|| "-".to_string()),
+                            ]
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            write_output(
+                out,
+                cfg.output,
+                &["MOUNTPOINT", "DEVICE", "TYPE", "USED", "TOTAL"],
+                rows,
+                &val,
+            )
+        }
+        VmAgentCommands::Network { target } => {
+            let (guest, _node_cfg, client) =
+                resolve_expected_guest_fast_path(&coord, cfg, &target, GuestKind::Qemu).await?;
+            let val = match client
+                .agent_network_get_interfaces(&guest.node, guest.vmid)
+                .await
+            {
+                Ok(v) => v,
+                Err(err) => {
+                    return Err(
+                        map_missing_guest_error(&client, &guest, GuestKind::Qemu, err).await,
+                    );
+                }
+            };
+            let inner = val.get("result").unwrap_or(&val);
+            let rows: Vec<Vec<String>> = inner
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .map(|iface| {
+                            let addrs = iface
+                                .get("ip-addresses")
+                                .and_then(|v| v.as_array())
+                                .map(|ips| {
+                                    ips.iter()
+                                        .filter_map(|ip| {
+                                            ip.get("ip-address").and_then(|a| a.as_str()).map(|a| {
+                                                if let Some(p) =
+                                                    ip.get("prefix").and_then(|x| x.as_u64())
+                                                {
+                                                    format!("{a}/{p}")
+                                                } else {
+                                                    a.to_string()
+                                                }
+                                            })
+                                        })
+                                        .collect::<Vec<_>>()
+                                        .join(", ")
+                                })
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or_else(|| "-".to_string());
+                            vec![
+                                iface
+                                    .get("name")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("-")
+                                    .to_string(),
+                                iface
+                                    .get("hardware-address")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("-")
+                                    .to_string(),
+                                addrs,
+                            ]
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            write_output(
+                out,
+                cfg.output,
+                &["INTERFACE", "MAC", "IP ADDRESSES"],
+                rows,
+                &val,
+            )
+        }
+        VmAgentCommands::Shutdown { target } => {
+            let (guest, _node_cfg, client) =
+                resolve_expected_guest_fast_path(&coord, cfg, &target, GuestKind::Qemu).await?;
+            if let Err(err) = client.agent_shutdown(&guest.node, guest.vmid).await {
+                return Err(map_missing_guest_error(&client, &guest, GuestKind::Qemu, err).await);
+            }
+            #[derive(Serialize)]
+            struct AgentShutdownResult {
+                node: String,
+                vmid: u64,
+                action: String,
+            }
+            let res = AgentShutdownResult {
+                node: guest.node,
+                vmid: guest.vmid,
+                action: "shutdown-requested".to_string(),
+            };
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "VMID", "ACTION"],
+                vec![vec![
+                    res.node.clone(),
+                    res.vmid.to_string(),
+                    res.action.clone(),
+                ]],
+                &res,
+            )
+        }
+        VmAgentCommands::SetPassword(pw_args) => {
+            let username = pw_args.username.trim();
+            if username.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "--username must not be empty".to_string(),
+                ));
+            }
+            let password = resolve_secret_input(
+                pw_args.password.as_deref(),
+                pw_args.password_env.as_deref(),
+                pw_args.password_cmd.as_deref(),
+                "password",
+            )?
+            .ok_or_else(|| {
+                PvectlError::InvalidInput(
+                    "vm agent set-password requires --password, --password-env, or --password-cmd"
+                        .to_string(),
+                )
+            })?;
+
+            let (guest, _node_cfg, client) =
+                resolve_expected_guest_fast_path(&coord, cfg, &pw_args.target, GuestKind::Qemu)
+                    .await?;
+            if let Err(err) = client
+                .agent_set_user_password(
+                    &guest.node,
+                    guest.vmid,
+                    username,
+                    &password,
+                    pw_args.crypted,
+                )
+                .await
+            {
+                return Err(map_missing_guest_error(&client, &guest, GuestKind::Qemu, err).await);
+            }
+            #[derive(Serialize)]
+            struct AgentSetPasswordResult {
+                node: String,
+                vmid: u64,
+                username: String,
+                action: String,
+            }
+            let res = AgentSetPasswordResult {
+                node: guest.node,
+                vmid: guest.vmid,
+                username: username.to_string(),
+                action: "password-updated".to_string(),
+            };
+            write_output(
+                out,
+                cfg.output,
+                &["NODE", "VMID", "USERNAME", "ACTION"],
+                vec![vec![
+                    res.node.clone(),
+                    res.vmid.to_string(),
+                    res.username.clone(),
+                    res.action.clone(),
+                ]],
+                &res,
+            )
         }
     }
 }
@@ -894,5 +1397,36 @@ mod tests {
         assert_eq!(ci["ipconfig0"], "ip=dhcp");
         assert_eq!(ci["ipconfig1"], "ip=10.0.0.2/24");
         assert!(ci["sshkeys"].contains("ssh-ed25519%20AAAATEST%20user%40host"));
+    }
+
+    #[test]
+    fn test_tier4_vm_move_disk_payload() {
+        let payload = build_vm_move_disk_payload(&VmMoveDiskArgs {
+            target: "201".into(),
+            disk: "scsi0".into(),
+            storage: Some("ceph".into()),
+            delete: true,
+            format: Some("raw".into()),
+            target_vmid: None,
+            target_disk: None,
+            wait: false,
+        })
+        .unwrap();
+        assert_eq!(payload["disk"], "scsi0");
+        assert_eq!(payload["storage"], "ceph");
+        assert_eq!(payload["delete"], true);
+        assert_eq!(payload["format"], "raw");
+
+        assert!(build_vm_move_disk_payload(&VmMoveDiskArgs {
+            target: "201".into(),
+            disk: "scsi0".into(),
+            storage: None,
+            delete: false,
+            format: None,
+            target_vmid: None,
+            target_disk: None,
+            wait: false,
+        })
+        .is_err());
     }
 }

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 /// Proxmox guest virtualization kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1460,6 +1461,361 @@ pub struct MetricServer {
     pub port: Option<u16>,
     #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
     pub disable: Option<bool>,
+}
+
+// --- Tier 4: Final Parity & Extended Proxmox VE Day-2 Operations (#67-#72) ---
+
+/// Cluster-wide storage definition returned by `GET /storage`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct StorageDefinition {
+    #[serde(default)]
+    pub storage: String,
+    #[serde(rename = "type", default)]
+    pub storage_type: Option<String>,
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default)]
+    pub nodes: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub shared: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub disable: Option<bool>,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub server: Option<String>,
+    #[serde(default)]
+    pub export: Option<String>,
+    #[serde(default)]
+    pub pool: Option<String>,
+    #[serde(default)]
+    pub datastore: Option<String>,
+}
+
+/// Backup prune entry returned by `GET /nodes/{node}/storage/{storage}/prunebackups`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PruneBackupEntry {
+    #[serde(default)]
+    pub volid: String,
+    #[serde(rename = "type", default)]
+    pub backup_type: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub vmid: Option<u64>,
+    #[serde(default)]
+    pub ctime: Option<i64>,
+    #[serde(default)]
+    pub mark: Option<String>,
+}
+
+/// Physical node block device returned by `GET /nodes/{node}/disks/list`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NodeDisk {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub devpath: String,
+    #[serde(rename = "type", default)]
+    pub disk_type: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub serial: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub size: Option<u64>,
+    #[serde(default)]
+    pub health: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_string_or_number")]
+    pub wearout: Option<String>,
+    #[serde(default)]
+    pub used: Option<String>,
+}
+
+/// Disk SMART report returned by `GET /nodes/{node}/disks/smart`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DiskSmart {
+    #[serde(default)]
+    pub health: Option<String>,
+    #[serde(rename = "type", default)]
+    pub smart_type: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub attributes: Option<Vec<Value>>,
+}
+
+/// Node ZFS pool summary returned by `GET /nodes/{node}/disks/zfs`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ZfsPool {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub size: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub alloc: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub free: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_string_or_number")]
+    pub frag: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_string_or_number")]
+    pub dedup: Option<String>,
+    #[serde(default)]
+    pub health: Option<String>,
+}
+
+/// Node LVM volume group returned by `GET /nodes/{node}/disks/lvm`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LvmVolumeGroup {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub size: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub free: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub lvcount: Option<u64>,
+}
+
+/// Node LVM-thin pool returned by `GET /nodes/{node}/disks/lvmthin`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LvmThinPool {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub lv: String,
+    #[serde(default)]
+    pub vg: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub lv_size: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub used: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub metadata_size: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub metadata_used: Option<u64>,
+}
+
+/// Node directory storage returned by `GET /nodes/{node}/disks/directory`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DirectoryStorage {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub path: String,
+    #[serde(default)]
+    pub device: Option<String>,
+    #[serde(rename = "type", default)]
+    pub fs_type: Option<String>,
+    #[serde(default)]
+    pub options: Option<String>,
+    #[serde(default)]
+    pub unitfile: Option<String>,
+}
+
+/// Node DNS settings returned by `GET /nodes/{node}/dns`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NodeDns {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub search: Option<String>,
+    #[serde(default)]
+    pub dns1: Option<String>,
+    #[serde(default)]
+    pub dns2: Option<String>,
+    #[serde(default)]
+    pub dns3: Option<String>,
+}
+
+/// Node `/etc/hosts` contents returned by `GET /nodes/{node}/hosts`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NodeHosts {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub data: String,
+    #[serde(default)]
+    pub digest: Option<String>,
+}
+
+/// Node timezone and clock returned by `GET /nodes/{node}/time`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NodeTime {
+    #[serde(default)]
+    pub node: String,
+    #[serde(default)]
+    pub timezone: Option<String>,
+    #[serde(default)]
+    pub time: Option<i64>,
+    #[serde(default)]
+    pub localtime: Option<i64>,
+}
+
+/// Guest pending configuration entry returned by `GET /nodes/{node}/{lxc|qemu}/{vmid}/pending`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PendingConfigEntry {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub value: Option<Value>,
+    #[serde(default)]
+    pub pending: Option<Value>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub delete: Option<u64>,
+}
+
+/// Firewall IP set summary returned by `GET .../firewall/ipset`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FirewallIpSet {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub comment: Option<String>,
+    #[serde(default)]
+    pub digest: Option<String>,
+}
+
+/// Firewall IP set CIDR entry returned by `GET .../firewall/ipset/{name}`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FirewallIpSetEntry {
+    #[serde(default)]
+    pub cidr: String,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub nomatch: Option<bool>,
+    #[serde(default)]
+    pub comment: Option<String>,
+    #[serde(default)]
+    pub digest: Option<String>,
+}
+
+/// User API token entry returned by `GET /access/users/{userid}/token`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AccessToken {
+    #[serde(default)]
+    pub tokenid: String,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub privsep: Option<bool>,
+    #[serde(default)]
+    pub expire: Option<i64>,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
+/// User API token creation response returned by `POST /access/users/{userid}/token/{tokenid}`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AccessTokenCreateResponse {
+    #[serde(rename = "full-tokenid", default)]
+    pub full_tokenid: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub info: Option<AccessToken>,
+}
+
+/// Proxmox RBAC group entry returned by `GET /access/groups`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AccessGroup {
+    #[serde(default)]
+    pub groupid: String,
+    #[serde(default)]
+    pub comment: Option<String>,
+    #[serde(default)]
+    pub users: Option<String>,
+}
+
+/// Proxmox authentication realm entry returned by `GET /access/domains`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AccessDomain {
+    #[serde(default)]
+    pub realm: String,
+    #[serde(rename = "type", default)]
+    pub domain_type: Option<String>,
+    #[serde(default)]
+    pub comment: Option<String>,
+    #[serde(default)]
+    pub tfa: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub default: Option<bool>,
+}
+
+/// Cluster resource inventory entry returned by `GET /cluster/resources`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ClusterResource {
+    #[serde(default)]
+    pub id: String,
+    #[serde(rename = "type", default)]
+    pub resource_type: String,
+    #[serde(default)]
+    pub node: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub vmid: Option<u64>,
+    #[serde(default)]
+    pub storage: Option<String>,
+    #[serde(default)]
+    pub pool: Option<String>,
+    #[serde(default)]
+    pub cpu: Option<f64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub maxcpu: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub mem: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub maxmem: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub disk: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub maxdisk: Option<u64>,
+    #[serde(default, deserialize_with = "deserialize_opt_u64_or_string")]
+    pub uptime: Option<u64>,
+    #[serde(default)]
+    pub tags: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub template: Option<bool>,
+}
+
+/// Notification target entry returned by `GET /cluster/notifications/targets`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NotificationTarget {
+    #[serde(default)]
+    pub name: String,
+    #[serde(rename = "type", default)]
+    pub target_type: Option<String>,
+    #[serde(default)]
+    pub origin: Option<String>,
+    #[serde(default)]
+    pub comment: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub disable: Option<bool>,
+}
+
+/// Notification matcher entry returned by `GET /cluster/notifications/matchers`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NotificationMatcher {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub target: Option<Vec<String>>,
+    #[serde(
+        rename = "invert-match",
+        default,
+        deserialize_with = "deserialize_opt_bool_or_int"
+    )]
+    pub invert_match: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub disable: Option<bool>,
+    #[serde(default)]
+    pub origin: Option<String>,
+    #[serde(default)]
+    pub comment: Option<String>,
 }
 
 #[cfg(test)]

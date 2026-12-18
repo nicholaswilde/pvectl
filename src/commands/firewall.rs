@@ -5,8 +5,8 @@ use serde_json::{Map, Value};
 
 use crate::cli::{
     FirewallAliasesCommands, FirewallArgs, FirewallCommands, FirewallGroupRulesCommands,
-    FirewallGroupsCommands, FirewallRulePayloadArgs, FirewallRulesCommands, FirewallScope,
-    FirewallTargetArgs,
+    FirewallGroupsCommands, FirewallIpsetCommands, FirewallOptionsCommands, FirewallOptionsSetArgs,
+    FirewallRulePayloadArgs, FirewallRulesCommands, FirewallScope, FirewallTargetArgs,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text, resolve_single_node};
 use crate::config::{resolve_alias, select_nodes, OutputFormat, ResolvedConfig};
@@ -64,6 +64,38 @@ pub async fn run(args: FirewallArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
                             run_group_rules_rm(&group, pos, cfg, out).await
                         }
                     }
+                }
+            }
+        }
+        FirewallCommands::Options(opt_args) => {
+            match opt_args
+                .command
+                .unwrap_or_else(|| FirewallOptionsCommands::Get(FirewallTargetArgs::default()))
+            {
+                FirewallOptionsCommands::Get(target) => run_options_get(target, cfg, out).await,
+                FirewallOptionsCommands::Set(set_args) => {
+                    run_options_set(*set_args, cfg, out).await
+                }
+            }
+        }
+        FirewallCommands::Ipset(ipset_args) => {
+            match ipset_args
+                .command
+                .unwrap_or_else(|| FirewallIpsetCommands::Ls(FirewallTargetArgs::default()))
+            {
+                FirewallIpsetCommands::Ls(target) => run_ipset_ls(target, cfg, out).await,
+                FirewallIpsetCommands::Create(create_args) => {
+                    run_ipset_create(create_args, cfg, out).await
+                }
+                FirewallIpsetCommands::Rm(rm_args) => run_ipset_rm(rm_args, cfg, out).await,
+                FirewallIpsetCommands::Entries(ent_args) => {
+                    run_ipset_entries(ent_args, cfg, out).await
+                }
+                FirewallIpsetCommands::AddEntry(add_args) => {
+                    run_ipset_add_entry(add_args, cfg, out).await
+                }
+                FirewallIpsetCommands::RmEntry(rm_args) => {
+                    run_ipset_rm_entry(rm_args, cfg, out).await
                 }
             }
         }
@@ -511,6 +543,273 @@ async fn run_group_rules_rm(
     render_firewall_action("cluster", "group-rule", &desc, "deleted", cfg.output, out)
 }
 
+async fn run_options_get(
+    target: FirewallTargetArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let (label, base_path, client) = resolve_firewall_target(&target, cfg).await?;
+    let opts = client.get_firewall_options(&base_path).await?;
+    let mut rows = Vec::new();
+    if let Some(obj) = opts.as_object() {
+        let mut keys: Vec<&String> = obj.keys().collect();
+        keys.sort();
+        for k in keys {
+            let v = match &obj[k] {
+                Value::Null => "-".to_string(),
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            rows.push(vec![label.clone(), k.clone(), v]);
+        }
+    }
+    write_output(out, cfg.output, &["SCOPE", "KEY", "VALUE"], rows, &opts)
+}
+
+pub(crate) fn build_firewall_options_payload(args: &FirewallOptionsSetArgs) -> Result<Value> {
+    let mut map = Map::new();
+    if let Some(b) = args.enable {
+        map.insert("enable".to_string(), Value::from(u8::from(b)));
+    }
+    if let Some(v) = args
+        .policy_in
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("policy_in".to_string(), Value::String(v.to_string()));
+    }
+    if let Some(v) = args
+        .policy_out
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("policy_out".to_string(), Value::String(v.to_string()));
+    }
+    if let Some(v) = args
+        .policy_forward
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("policy_forward".to_string(), Value::String(v.to_string()));
+    }
+    if let Some(v) = args
+        .log_ratelimit
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("log_ratelimit".to_string(), Value::String(v.to_string()));
+    }
+    if let Some(v) = args
+        .log_level_in
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("log_level_in".to_string(), Value::String(v.to_string()));
+    }
+    if let Some(v) = args
+        .log_level_out
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("log_level_out".to_string(), Value::String(v.to_string()));
+    }
+    if let Some(b) = args.dhcp {
+        map.insert("dhcp".to_string(), Value::from(u8::from(b)));
+    }
+    if let Some(b) = args.ndp {
+        map.insert("ndp".to_string(), Value::from(u8::from(b)));
+    }
+    if let Some(b) = args.radv {
+        map.insert("radv".to_string(), Value::from(u8::from(b)));
+    }
+    if let Some(b) = args.macfilter {
+        map.insert("macfilter".to_string(), Value::from(u8::from(b)));
+    }
+    if let Some(b) = args.ipfilter {
+        map.insert("ipfilter".to_string(), Value::from(u8::from(b)));
+    }
+    if let Some(b) = args.ebtables {
+        map.insert("ebtables".to_string(), Value::from(u8::from(b)));
+    }
+    if let Some(v) = args
+        .delete
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("delete".to_string(), Value::String(v.to_string()));
+    }
+    insert_extra_json_pairs(&args.set, &mut map)?;
+    if map.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "firewall options set requires at least one option flag or --set KEY=VAL".to_string(),
+        ));
+    }
+    Ok(Value::Object(map))
+}
+
+async fn run_options_set(
+    args: FirewallOptionsSetArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let payload = build_firewall_options_payload(&args)?;
+    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
+    client.set_firewall_options(&base_path, &payload).await?;
+    render_firewall_action(&label, "options", "firewall", "updated", cfg.output, out)
+}
+
+async fn run_ipset_ls(
+    target: FirewallTargetArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let (_label, base_path, client) = resolve_firewall_target(&target, cfg).await?;
+    let mut sets = client.get_firewall_ipsets(&base_path).await?;
+    sets.sort_by(|a, b| a.name.cmp(&b.name));
+    let rows: Vec<Vec<String>> = sets
+        .iter()
+        .map(|s| {
+            vec![
+                s.name.clone(),
+                opt_text(s.comment.as_deref()),
+                opt_text(s.digest.as_deref()),
+            ]
+        })
+        .collect();
+    write_output(out, cfg.output, &["NAME", "COMMENT", "DIGEST"], rows, &sets)
+}
+
+async fn run_ipset_create(
+    args: crate::cli::FirewallIpsetCreateArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let name = args.name.trim();
+    if name.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "IP set name must not be empty".to_string(),
+        ));
+    }
+    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
+    let mut map = Map::new();
+    map.insert("name".to_string(), Value::String(name.to_string()));
+    if let Some(c) = args.comment {
+        map.insert("comment".to_string(), Value::String(c));
+    }
+    client
+        .create_firewall_ipset(&base_path, &Value::Object(map))
+        .await?;
+    render_firewall_action(&label, "ipset", name, "created", cfg.output, out)
+}
+
+async fn run_ipset_rm(
+    args: crate::cli::FirewallIpsetRmArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let name = args.name.trim();
+    if name.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "IP set name must not be empty".to_string(),
+        ));
+    }
+    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
+    client
+        .delete_firewall_ipset(&base_path, name, args.force)
+        .await?;
+    render_firewall_action(&label, "ipset", name, "deleted", cfg.output, out)
+}
+
+async fn run_ipset_entries(
+    args: crate::cli::FirewallIpsetEntriesArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let name = args.name.trim();
+    if name.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "IP set name must not be empty".to_string(),
+        ));
+    }
+    let (_label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
+    let mut entries = client.get_firewall_ipset_entries(&base_path, name).await?;
+    entries.sort_by(|a, b| a.cidr.cmp(&b.cidr));
+    let rows: Vec<Vec<String>> = entries
+        .iter()
+        .map(|e| {
+            vec![
+                e.cidr.clone(),
+                e.nomatch
+                    .map(|b| if b { "yes" } else { "no" }.to_string())
+                    .unwrap_or_else(|| "no".to_string()),
+                opt_text(e.comment.as_deref()),
+            ]
+        })
+        .collect();
+    write_output(
+        out,
+        cfg.output,
+        &["CIDR", "NOMATCH", "COMMENT"],
+        rows,
+        &entries,
+    )
+}
+
+async fn run_ipset_add_entry(
+    args: crate::cli::FirewallIpsetAddEntryArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let name = args.name.trim();
+    let cidr = args.cidr.trim();
+    if name.is_empty() || cidr.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "IP set name and CIDR must not be empty".to_string(),
+        ));
+    }
+    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
+    let mut map = Map::new();
+    map.insert("cidr".to_string(), Value::String(cidr.to_string()));
+    if args.nomatch {
+        map.insert("nomatch".to_string(), Value::from(1));
+    }
+    if let Some(c) = args.comment {
+        map.insert("comment".to_string(), Value::String(c));
+    }
+    client
+        .add_firewall_ipset_entry(&base_path, name, &Value::Object(map))
+        .await?;
+    let desc = format!("{name}/{cidr}");
+    render_firewall_action(&label, "ipset-entry", &desc, "added", cfg.output, out)
+}
+
+async fn run_ipset_rm_entry(
+    args: crate::cli::FirewallIpsetRmEntryArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let name = args.name.trim();
+    let cidr = args.cidr.trim();
+    if name.is_empty() || cidr.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "IP set name and CIDR must not be empty".to_string(),
+        ));
+    }
+    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
+    client
+        .delete_firewall_ipset_entry(&base_path, name, cidr)
+        .await?;
+    let desc = format!("{name}/{cidr}");
+    render_firewall_action(&label, "ipset-entry", &desc, "deleted", cfg.output, out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -561,5 +860,53 @@ mod tests {
             extra: vec![],
         };
         assert!(build_firewall_rule_payload(&bad_dir).is_err());
+    }
+
+    #[test]
+    fn test_build_firewall_options_payload() {
+        let opts = build_firewall_options_payload(&FirewallOptionsSetArgs {
+            target: FirewallTargetArgs::default(),
+            enable: Some(true),
+            policy_in: Some("DROP".into()),
+            policy_out: Some("ACCEPT".into()),
+            policy_forward: None,
+            log_ratelimit: None,
+            log_level_in: Some("info".into()),
+            log_level_out: None,
+            dhcp: None,
+            ndp: None,
+            radv: None,
+            macfilter: Some(false),
+            ipfilter: None,
+            ebtables: None,
+            delete: None,
+            set: vec!["nf_conntrack_max=65536".into()],
+        })
+        .unwrap();
+        assert_eq!(opts["enable"], 1);
+        assert_eq!(opts["policy_in"], "DROP");
+        assert_eq!(opts["policy_out"], "ACCEPT");
+        assert_eq!(opts["macfilter"], 0);
+        assert_eq!(opts["nf_conntrack_max"], "65536");
+
+        assert!(build_firewall_options_payload(&FirewallOptionsSetArgs {
+            target: FirewallTargetArgs::default(),
+            enable: None,
+            policy_in: None,
+            policy_out: None,
+            policy_forward: None,
+            log_ratelimit: None,
+            log_level_in: None,
+            log_level_out: None,
+            dhcp: None,
+            ndp: None,
+            radv: None,
+            macfilter: None,
+            ipfilter: None,
+            ebtables: None,
+            delete: None,
+            set: vec![],
+        })
+        .is_err());
     }
 }

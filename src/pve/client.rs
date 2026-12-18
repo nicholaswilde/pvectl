@@ -10,14 +10,18 @@ use url::Url;
 
 use crate::error::{PvectlError, Result};
 use crate::pve::models::{
-    AccessAcl, AccessRole, AccessUser, AgentExecStart, AgentExecStatus, AgentFileReadResponse,
-    AptRepositoriesResponse, AptUpdate, AptVersion, BackupSchedule, CephMonitor, CephPool,
-    ClusterLogEntry, ClusterMapping, ClusterStatusEntry, FirewallAlias, FirewallRule,
-    FirewallSecurityGroup, GuestKind, GuestSummary, HaGroup, HaResource, InterfaceInfo, LogEntry,
-    MetricServer, NodeCertificate, NodeInfo, NodeNetworkInterface, NodeService, NodeSubscription,
-    PciDevice, PoolDetails, PoolSummary, QemuAgentNetworksResponse, RawLxcInterface,
-    ReplicationJob, RrdDataPoint, SdnVnet, SdnZone, SnapshotInfo, StorageContentEntry,
-    StorageEntry, TaskEntry, TaskStatus, TemplateInfo, UsbDevice, VersionInfo,
+    AccessAcl, AccessDomain, AccessGroup, AccessRole, AccessToken, AccessTokenCreateResponse,
+    AccessUser, AgentExecStart, AgentExecStatus, AgentFileReadResponse, AptRepositoriesResponse,
+    AptUpdate, AptVersion, BackupSchedule, CephMonitor, CephPool, ClusterLogEntry, ClusterMapping,
+    ClusterResource, ClusterStatusEntry, DirectoryStorage, DiskSmart, FirewallAlias, FirewallIpSet,
+    FirewallIpSetEntry, FirewallRule, FirewallSecurityGroup, GuestKind, GuestSummary, HaGroup,
+    HaResource, InterfaceInfo, LogEntry, LvmThinPool, LvmVolumeGroup, MetricServer,
+    NodeCertificate, NodeDisk, NodeDns, NodeHosts, NodeInfo, NodeNetworkInterface, NodeService,
+    NodeSubscription, NodeTime, NotificationMatcher, NotificationTarget, PciDevice,
+    PendingConfigEntry, PoolDetails, PoolSummary, PruneBackupEntry, QemuAgentNetworksResponse,
+    RawLxcInterface, ReplicationJob, RrdDataPoint, SdnVnet, SdnZone, SnapshotInfo,
+    StorageContentEntry, StorageDefinition, StorageEntry, TaskEntry, TaskStatus, TemplateInfo,
+    UsbDevice, VersionInfo, ZfsPool,
 };
 
 #[derive(Deserialize)]
@@ -672,6 +676,21 @@ impl ProxmoxClient {
         filename: &str,
         timeout_secs: u64,
     ) -> Result<Value> {
+        self.upload_storage_content(node, storage, "vztmpl", file_path, filename, timeout_secs)
+            .await
+    }
+
+    /// Upload a local ISO or LXC template archive via multipart
+    /// `POST /nodes/{node}/storage/{storage}/upload`.
+    pub async fn upload_storage_content(
+        &self,
+        node: &str,
+        storage: &str,
+        content: &str,
+        file_path: &Path,
+        filename: &str,
+        timeout_secs: u64,
+    ) -> Result<Value> {
         let path = format!(
             "nodes/{}/storage/{}/upload",
             encode_path_segment(node),
@@ -692,7 +711,7 @@ impl ProxmoxClient {
             .mime_str("application/octet-stream")
             .map_err(|e| PvectlError::Other(format!("failed building multipart part: {e}")))?;
         let form = multipart::Form::new()
-            .text("content", "vztmpl")
+            .text("content", content.to_string())
             .part("filename", part);
 
         let mut req = self.apply_auth(self.client.post(url)).multipart(form);
@@ -1890,6 +1909,599 @@ impl ProxmoxClient {
         self.request(Method::POST, "cluster/config/join", Some(payload))
             .await
     }
+
+    // --- Tier 4: Final Parity, Storage Discovery, Disks, Host Admin, Agent & RBAC (#67-#72) ---
+
+    /// List cluster-wide storage definitions (`GET /storage`).
+    pub async fn get_storage_definitions(&self) -> Result<Vec<StorageDefinition>> {
+        self.request(Method::GET, "storage", None).await
+    }
+
+    /// Inspect single storage volume metadata (`GET /nodes/{node}/storage/{storage}/content/{volid}`).
+    pub async fn get_storage_volume_info(
+        &self,
+        node: &str,
+        storage: &str,
+        volid: &str,
+    ) -> Result<Value> {
+        let path = format!(
+            "nodes/{}/storage/{}/content/{}",
+            encode_path_segment(node),
+            encode_path_segment(storage),
+            encode_path_segment(volid)
+        );
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Scan local/remote storage targets (`GET /nodes/{node}/scan/{type}`).
+    pub async fn scan_storage(
+        &self,
+        node: &str,
+        scan_type: &str,
+        params: &[(&str, String)],
+    ) -> Result<Vec<Value>> {
+        let mut path = format!(
+            "nodes/{}/scan/{}",
+            encode_path_segment(node),
+            encode_path_segment(scan_type)
+        );
+        for (k, v) in params {
+            append_query_param(&mut path, k, v);
+        }
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Dry-run backup retention pruning (`GET /nodes/{node}/storage/{storage}/prunebackups`).
+    pub async fn dry_run_prune_backups(
+        &self,
+        node: &str,
+        storage: &str,
+        params: &[(&str, String)],
+    ) -> Result<Vec<PruneBackupEntry>> {
+        let mut path = format!(
+            "nodes/{}/storage/{}/prunebackups",
+            encode_path_segment(node),
+            encode_path_segment(storage)
+        );
+        for (k, v) in params {
+            append_query_param(&mut path, k, v);
+        }
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Prune backups on a storage (`DELETE /nodes/{node}/storage/{storage}/prunebackups`).
+    pub async fn prune_backups(
+        &self,
+        node: &str,
+        storage: &str,
+        params: &[(&str, String)],
+    ) -> Result<Value> {
+        let mut path = format!(
+            "nodes/{}/storage/{}/prunebackups",
+            encode_path_segment(node),
+            encode_path_segment(storage)
+        );
+        for (k, v) in params {
+            append_query_param(&mut path, k, v);
+        }
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// Refresh node subscription status (`POST /nodes/{node}/subscription`).
+    pub async fn update_node_subscription(&self, node: &str, force: bool) -> Result<Value> {
+        let path = format!("nodes/{}/subscription", encode_path_segment(node));
+        let payload = if force {
+            Some(json!({ "force": true }))
+        } else {
+            None
+        };
+        self.request(Method::POST, &path, payload.as_ref()).await
+    }
+
+    /// Cancel a running node task (`DELETE /nodes/{node}/tasks/{upid}`).
+    pub async fn stop_task(&self, node: &str, upid: &str) -> Result<Value> {
+        let path = format!(
+            "nodes/{}/tasks/{}",
+            encode_path_segment(node),
+            encode_path_segment(upid)
+        );
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List physical disks on a node (`GET /nodes/{node}/disks/list`).
+    pub async fn get_node_disks(
+        &self,
+        node: &str,
+        include_partitions: bool,
+        skip_smart: bool,
+        disk_type: Option<&str>,
+    ) -> Result<Vec<NodeDisk>> {
+        let mut path = format!("nodes/{}/disks/list", encode_path_segment(node));
+        if include_partitions {
+            append_query_param(&mut path, "include-partitions", "1");
+        }
+        if skip_smart {
+            append_query_param(&mut path, "skipsmart", "1");
+        }
+        if let Some(t) = disk_type.filter(|s| !s.trim().is_empty()) {
+            append_query_param(&mut path, "type", t.trim());
+        }
+        let mut disks: Vec<NodeDisk> = self.request(Method::GET, &path, None).await?;
+        for d in &mut disks {
+            if d.node.is_empty() {
+                d.node = node.to_string();
+            }
+        }
+        Ok(disks)
+    }
+
+    /// Inspect SMART health for a node disk (`GET /nodes/{node}/disks/smart`).
+    pub async fn get_node_disk_smart(
+        &self,
+        node: &str,
+        disk: &str,
+        health_only: bool,
+    ) -> Result<DiskSmart> {
+        let mut path = format!("nodes/{}/disks/smart", encode_path_segment(node));
+        append_query_param(&mut path, "disk", disk);
+        if health_only {
+            append_query_param(&mut path, "healthonly", "1");
+        }
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// List ZFS pools on a node (`GET /nodes/{node}/disks/zfs`).
+    pub async fn get_node_zfs_pools(&self, node: &str) -> Result<Vec<ZfsPool>> {
+        let path = format!("nodes/{}/disks/zfs", encode_path_segment(node));
+        let mut pools: Vec<ZfsPool> = self.request(Method::GET, &path, None).await?;
+        for p in &mut pools {
+            if p.node.is_empty() {
+                p.node = node.to_string();
+            }
+        }
+        Ok(pools)
+    }
+
+    /// Inspect a single ZFS pool on a node (`GET /nodes/{node}/disks/zfs/{name}`).
+    pub async fn get_node_zfs_pool(&self, node: &str, name: &str) -> Result<Value> {
+        let path = format!(
+            "nodes/{}/disks/zfs/{}",
+            encode_path_segment(node),
+            encode_path_segment(name)
+        );
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Create a ZFS pool on a node (`POST /nodes/{node}/disks/zfs`).
+    pub async fn create_node_zfs_pool(&self, node: &str, payload: &Value) -> Result<Value> {
+        let path = format!("nodes/{}/disks/zfs", encode_path_segment(node));
+        self.request(Method::POST, &path, Some(payload)).await
+    }
+
+    /// List LVM volume groups on a node (`GET /nodes/{node}/disks/lvm`).
+    pub async fn get_node_lvm(&self, node: &str) -> Result<Vec<LvmVolumeGroup>> {
+        let path = format!("nodes/{}/disks/lvm", encode_path_segment(node));
+        let val: Value = self.request(Method::GET, &path, None).await?;
+        let children = val.get("children").cloned().unwrap_or_else(|| {
+            if val.is_array() {
+                val
+            } else {
+                Value::Array(vec![])
+            }
+        });
+        let mut groups: Vec<LvmVolumeGroup> =
+            serde_json::from_value(children).map_err(PvectlError::Json)?;
+        for g in &mut groups {
+            if g.node.is_empty() {
+                g.node = node.to_string();
+            }
+        }
+        Ok(groups)
+    }
+
+    /// List LVM-thin pools on a node (`GET /nodes/{node}/disks/lvmthin`).
+    pub async fn get_node_lvmthin(&self, node: &str) -> Result<Vec<LvmThinPool>> {
+        let path = format!("nodes/{}/disks/lvmthin", encode_path_segment(node));
+        let mut pools: Vec<LvmThinPool> = self.request(Method::GET, &path, None).await?;
+        for p in &mut pools {
+            if p.node.is_empty() {
+                p.node = node.to_string();
+            }
+        }
+        Ok(pools)
+    }
+
+    /// List directory storages on a node (`GET /nodes/{node}/disks/directory`).
+    pub async fn get_node_directory_storages(&self, node: &str) -> Result<Vec<DirectoryStorage>> {
+        let path = format!("nodes/{}/disks/directory", encode_path_segment(node));
+        let mut dirs: Vec<DirectoryStorage> = self.request(Method::GET, &path, None).await?;
+        for d in &mut dirs {
+            if d.node.is_empty() {
+                d.node = node.to_string();
+            }
+        }
+        Ok(dirs)
+    }
+
+    /// Wipe a disk on a node (`PUT /nodes/{node}/disks/wipedisk`).
+    pub async fn wipe_node_disk(&self, node: &str, disk: &str) -> Result<Value> {
+        let path = format!("nodes/{}/disks/wipedisk", encode_path_segment(node));
+        let payload = json!({ "disk": disk });
+        self.request(Method::PUT, &path, Some(&payload)).await
+    }
+
+    /// Trigger node reboot or shutdown (`POST /nodes/{node}/status`).
+    pub async fn set_node_power(&self, node: &str, command: &str) -> Result<Value> {
+        let path = format!("nodes/{}/status", encode_path_segment(node));
+        let payload = json!({ "command": command });
+        self.request(Method::POST, &path, Some(&payload)).await
+    }
+
+    /// Get node DNS configuration (`GET /nodes/{node}/dns`).
+    pub async fn get_node_dns(&self, node: &str) -> Result<NodeDns> {
+        let path = format!("nodes/{}/dns", encode_path_segment(node));
+        let mut dns: NodeDns = self.request(Method::GET, &path, None).await?;
+        if dns.node.is_empty() {
+            dns.node = node.to_string();
+        }
+        Ok(dns)
+    }
+
+    /// Update node DNS configuration (`PUT /nodes/{node}/dns`).
+    pub async fn set_node_dns(&self, node: &str, payload: &Value) -> Result<Value> {
+        let path = format!("nodes/{}/dns", encode_path_segment(node));
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// Read node `/etc/hosts` (`GET /nodes/{node}/hosts`).
+    pub async fn get_node_hosts(&self, node: &str) -> Result<NodeHosts> {
+        let path = format!("nodes/{}/hosts", encode_path_segment(node));
+        let mut hosts: NodeHosts = self.request(Method::GET, &path, None).await?;
+        if hosts.node.is_empty() {
+            hosts.node = node.to_string();
+        }
+        Ok(hosts)
+    }
+
+    /// Write node `/etc/hosts` (`PUT /nodes/{node}/hosts`).
+    pub async fn set_node_hosts(&self, node: &str, payload: &Value) -> Result<Value> {
+        let path = format!("nodes/{}/hosts", encode_path_segment(node));
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// Read node timezone and system clock (`GET /nodes/{node}/time`).
+    pub async fn get_node_time(&self, node: &str) -> Result<NodeTime> {
+        let path = format!("nodes/{}/time", encode_path_segment(node));
+        let mut time: NodeTime = self.request(Method::GET, &path, None).await?;
+        if time.node.is_empty() {
+            time.node = node.to_string();
+        }
+        Ok(time)
+    }
+
+    /// Update node timezone (`PUT /nodes/{node}/time`).
+    pub async fn set_node_time(&self, node: &str, timezone: &str) -> Result<Value> {
+        let path = format!("nodes/{}/time", encode_path_segment(node));
+        let payload = json!({ "timezone": timezone });
+        self.request(Method::PUT, &path, Some(&payload)).await
+    }
+
+    /// Fetch node systemd journal lines (`GET /nodes/{node}/journal`).
+    pub async fn get_node_journal(
+        &self,
+        node: &str,
+        params: &[(&str, String)],
+    ) -> Result<Vec<String>> {
+        let mut path = format!("nodes/{}/journal", encode_path_segment(node));
+        for (k, v) in params {
+            append_query_param(&mut path, k, v);
+        }
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Move a QEMU VM disk to another storage or VM (`POST /nodes/{node}/qemu/{vmid}/move_disk`).
+    pub async fn move_vm_disk(&self, node: &str, vmid: u64, payload: &Value) -> Result<Value> {
+        let path = format!("nodes/{}/qemu/{vmid}/move_disk", encode_path_segment(node));
+        self.request(Method::POST, &path, Some(payload)).await
+    }
+
+    /// Move an LXC container volume to another storage or container (`POST /nodes/{node}/lxc/{vmid}/move_volume`).
+    pub async fn move_ct_volume(&self, node: &str, vmid: u64, payload: &Value) -> Result<Value> {
+        let path = format!("nodes/{}/lxc/{vmid}/move_volume", encode_path_segment(node));
+        self.request(Method::POST, &path, Some(payload)).await
+    }
+
+    /// Read guest pending configuration changes (`GET /nodes/{node}/{lxc|qemu}/{vmid}/pending`).
+    pub async fn get_guest_pending(
+        &self,
+        node: &str,
+        kind: GuestKind,
+        vmid: u64,
+    ) -> Result<Vec<PendingConfigEntry>> {
+        let path = format!(
+            "nodes/{}/{}/{vmid}/pending",
+            encode_path_segment(node),
+            kind.api_segment()
+        );
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Dump generated VM cloud-init configuration (`GET /nodes/{node}/qemu/{vmid}/cloudinit/dump`).
+    pub async fn get_vm_cloudinit_dump(
+        &self,
+        node: &str,
+        vmid: u64,
+        dump_type: &str,
+    ) -> Result<String> {
+        let mut path = format!(
+            "nodes/{}/qemu/{vmid}/cloudinit/dump",
+            encode_path_segment(node)
+        );
+        append_query_param(&mut path, "type", dump_type);
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Regenerate VM cloud-init ISO (`PUT /nodes/{node}/qemu/{vmid}/cloudinit`).
+    pub async fn regenerate_vm_cloudinit(&self, node: &str, vmid: u64) -> Result<Value> {
+        let path = format!("nodes/{}/qemu/{vmid}/cloudinit", encode_path_segment(node));
+        self.request(Method::PUT, &path, None).await
+    }
+
+    /// Query QEMU guest agent info (`GET /nodes/{node}/qemu/{vmid}/agent/info`).
+    pub async fn agent_info(&self, node: &str, vmid: u64) -> Result<Value> {
+        let path = format!("nodes/{}/qemu/{vmid}/agent/info", encode_path_segment(node));
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Query QEMU guest agent OS info (`GET /nodes/{node}/qemu/{vmid}/agent/get-osinfo`).
+    pub async fn agent_get_osinfo(&self, node: &str, vmid: u64) -> Result<Value> {
+        let path = format!(
+            "nodes/{}/qemu/{vmid}/agent/get-osinfo",
+            encode_path_segment(node)
+        );
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Query QEMU guest agent filesystem info (`GET /nodes/{node}/qemu/{vmid}/agent/get-fsinfo`).
+    pub async fn agent_get_fsinfo(&self, node: &str, vmid: u64) -> Result<Value> {
+        let path = format!(
+            "nodes/{}/qemu/{vmid}/agent/get-fsinfo",
+            encode_path_segment(node)
+        );
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Query QEMU guest agent network interfaces (`GET /nodes/{node}/qemu/{vmid}/agent/network-get-interfaces`).
+    pub async fn agent_network_get_interfaces(&self, node: &str, vmid: u64) -> Result<Value> {
+        let path = format!(
+            "nodes/{}/qemu/{vmid}/agent/network-get-interfaces",
+            encode_path_segment(node)
+        );
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Request graceful guest shutdown via QEMU agent (`POST /nodes/{node}/qemu/{vmid}/agent/shutdown`).
+    pub async fn agent_shutdown(&self, node: &str, vmid: u64) -> Result<Value> {
+        let path = format!(
+            "nodes/{}/qemu/{vmid}/agent/shutdown",
+            encode_path_segment(node)
+        );
+        self.request(Method::POST, &path, None).await
+    }
+
+    /// Set guest user password via QEMU agent (`POST /nodes/{node}/qemu/{vmid}/agent/set-user-password`).
+    pub async fn agent_set_user_password(
+        &self,
+        node: &str,
+        vmid: u64,
+        username: &str,
+        password: &str,
+        crypted: bool,
+    ) -> Result<Value> {
+        let path = format!(
+            "nodes/{}/qemu/{vmid}/agent/set-user-password",
+            encode_path_segment(node)
+        );
+        let mut payload = json!({
+            "username": username,
+            "password": password,
+        });
+        if crypted {
+            payload["crypted"] = json!(true);
+        }
+        self.request(Method::POST, &path, Some(&payload)).await
+    }
+
+    /// Read firewall options at cluster/node/guest scope (`GET {base_path}/options`).
+    pub async fn get_firewall_options(&self, base_path: &str) -> Result<Value> {
+        let path = format!("{base_path}/options");
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Update firewall options at cluster/node/guest scope (`PUT {base_path}/options`).
+    pub async fn set_firewall_options(&self, base_path: &str, payload: &Value) -> Result<Value> {
+        let path = format!("{base_path}/options");
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// List firewall IP sets at cluster/node/guest scope (`GET {base_path}/ipset`).
+    pub async fn get_firewall_ipsets(&self, base_path: &str) -> Result<Vec<FirewallIpSet>> {
+        let path = format!("{base_path}/ipset");
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Create a firewall IP set (`POST {base_path}/ipset`).
+    pub async fn create_firewall_ipset(&self, base_path: &str, payload: &Value) -> Result<Value> {
+        let path = format!("{base_path}/ipset");
+        self.request(Method::POST, &path, Some(payload)).await
+    }
+
+    /// Delete a firewall IP set (`DELETE {base_path}/ipset/{name}`).
+    pub async fn delete_firewall_ipset(
+        &self,
+        base_path: &str,
+        name: &str,
+        force: bool,
+    ) -> Result<Value> {
+        let mut path = format!("{base_path}/ipset/{}", encode_path_segment(name));
+        if force {
+            append_query_param(&mut path, "force", "1");
+        }
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List entries of a firewall IP set (`GET {base_path}/ipset/{name}`).
+    pub async fn get_firewall_ipset_entries(
+        &self,
+        base_path: &str,
+        name: &str,
+    ) -> Result<Vec<FirewallIpSetEntry>> {
+        let path = format!("{base_path}/ipset/{}", encode_path_segment(name));
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Add a CIDR entry to a firewall IP set (`POST {base_path}/ipset/{name}`).
+    pub async fn add_firewall_ipset_entry(
+        &self,
+        base_path: &str,
+        name: &str,
+        payload: &Value,
+    ) -> Result<Value> {
+        let path = format!("{base_path}/ipset/{}", encode_path_segment(name));
+        self.request(Method::POST, &path, Some(payload)).await
+    }
+
+    /// Remove a CIDR entry from a firewall IP set (`DELETE {base_path}/ipset/{name}/{cidr}`).
+    pub async fn delete_firewall_ipset_entry(
+        &self,
+        base_path: &str,
+        name: &str,
+        cidr: &str,
+    ) -> Result<Value> {
+        let path = format!(
+            "{base_path}/ipset/{}/{}",
+            encode_path_segment(name),
+            encode_path_segment(cidr)
+        );
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List user API tokens (`GET /access/users/{userid}/token`).
+    pub async fn get_user_tokens(&self, userid: &str) -> Result<Vec<AccessToken>> {
+        let path = format!("access/users/{}/token", encode_path_segment(userid));
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Create a user API token (`POST /access/users/{userid}/token/{tokenid}`).
+    pub async fn create_user_token(
+        &self,
+        userid: &str,
+        tokenid: &str,
+        payload: &Value,
+    ) -> Result<AccessTokenCreateResponse> {
+        let path = format!(
+            "access/users/{}/token/{}",
+            encode_path_segment(userid),
+            encode_path_segment(tokenid)
+        );
+        self.request(Method::POST, &path, Some(payload)).await
+    }
+
+    /// Delete a user API token (`DELETE /access/users/{userid}/token/{tokenid}`).
+    pub async fn delete_user_token(&self, userid: &str, tokenid: &str) -> Result<Value> {
+        let path = format!(
+            "access/users/{}/token/{}",
+            encode_path_segment(userid),
+            encode_path_segment(tokenid)
+        );
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List RBAC groups (`GET /access/groups`).
+    pub async fn get_groups(&self) -> Result<Vec<AccessGroup>> {
+        self.request(Method::GET, "access/groups", None).await
+    }
+
+    /// Create an RBAC group (`POST /access/groups`).
+    pub async fn create_group(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::POST, "access/groups", Some(payload))
+            .await
+    }
+
+    /// Update an RBAC group (`PUT /access/groups/{groupid}`).
+    pub async fn update_group(&self, groupid: &str, payload: &Value) -> Result<Value> {
+        let path = format!("access/groups/{}", encode_path_segment(groupid));
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// Delete an RBAC group (`DELETE /access/groups/{groupid}`).
+    pub async fn delete_group(&self, groupid: &str) -> Result<Value> {
+        let path = format!("access/groups/{}", encode_path_segment(groupid));
+        self.request(Method::DELETE, &path, None).await
+    }
+
+    /// List authentication realms (`GET /access/domains`).
+    pub async fn get_domains(&self) -> Result<Vec<AccessDomain>> {
+        self.request(Method::GET, "access/domains", None).await
+    }
+
+    /// Sync users/groups from an authentication realm (`POST /access/domains/{realm}/sync`).
+    pub async fn sync_domain(&self, realm: &str, payload: &Value) -> Result<Value> {
+        let path = format!("access/domains/{}/sync", encode_path_segment(realm));
+        self.request(Method::POST, &path, Some(payload)).await
+    }
+
+    /// Fetch cluster-wide resource inventory (`GET /cluster/resources`).
+    pub async fn get_cluster_resources(
+        &self,
+        resource_type: Option<&str>,
+    ) -> Result<Vec<ClusterResource>> {
+        let mut path = "cluster/resources".to_string();
+        if let Some(rt) = resource_type.filter(|s| !s.trim().is_empty()) {
+            append_query_param(&mut path, "type", rt.trim());
+        }
+        self.request(Method::GET, &path, None).await
+    }
+
+    /// Read cluster-wide options (`GET /cluster/options`).
+    pub async fn get_cluster_options(&self) -> Result<Value> {
+        self.request(Method::GET, "cluster/options", None).await
+    }
+
+    /// Update cluster-wide options (`PUT /cluster/options`).
+    pub async fn set_cluster_options(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::PUT, "cluster/options", Some(payload))
+            .await
+    }
+
+    /// List notification targets (`GET /cluster/notifications/targets`).
+    pub async fn get_notification_targets(&self) -> Result<Vec<NotificationTarget>> {
+        self.request(Method::GET, "cluster/notifications/targets", None)
+            .await
+    }
+
+    /// List notification matchers (`GET /cluster/notifications/matchers`).
+    pub async fn get_notification_matchers(&self) -> Result<Vec<NotificationMatcher>> {
+        self.request(Method::GET, "cluster/notifications/matchers", None)
+            .await
+    }
+
+    /// Send a test notification to a target (`POST /cluster/notifications/targets/{target}/test`).
+    pub async fn test_notification_target(&self, target: &str) -> Result<Value> {
+        let path = format!(
+            "cluster/notifications/targets/{}/test",
+            encode_path_segment(target)
+        );
+        self.request(Method::POST, &path, None).await
+    }
+}
+
+fn append_query_param(path: &mut String, key: &str, value: &str) {
+    let sep = if path.contains('?') { '&' } else { '?' };
+    path.push(sep);
+    path.push_str(key);
+    path.push('=');
+    path.push_str(&encode_path_segment(value));
 }
 
 fn encode_path_segment(s: &str) -> String {

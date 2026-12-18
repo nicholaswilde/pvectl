@@ -15,10 +15,10 @@ use tokio::sync::Semaphore;
 
 use crate::cli::{
     BackupMode, ConsoleType, CtArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtMountArgs,
-    CtMountCommands, CtRestoreArgs, ExportCompress, GuestBackupArgs, GuestCloneArgs,
-    GuestConsoleArgs, GuestMigrateArgs, GuestNetAddArgs, GuestNetArgs, GuestNetCommands,
-    GuestPowerArgs, GuestResizeArgs, GuestRmArgs, GuestSetArgs, GuestStatsArgs, GuestTagArgs,
-    GuestTagCommands, GuestWaitArgs, RrdTimeframe, StatusFilter,
+    CtMountCommands, CtMoveVolumeArgs, CtRestoreArgs, ExportCompress, GuestBackupArgs,
+    GuestCloneArgs, GuestConsoleArgs, GuestMigrateArgs, GuestNetAddArgs, GuestNetArgs,
+    GuestNetCommands, GuestPendingArgs, GuestPowerArgs, GuestResizeArgs, GuestRmArgs, GuestSetArgs,
+    GuestStatsArgs, GuestTagArgs, GuestTagCommands, GuestWaitArgs, RrdTimeframe, StatusFilter,
 };
 use crate::commands::ip::select_primary_ip;
 use crate::commands::transfer::resolve_qemu_ssh_host;
@@ -29,7 +29,7 @@ use crate::pve::client::{
     is_missing_guest_error, CloneOptions, ProxmoxClient, RestoreLxcOptions, VzdumpOptions,
 };
 use crate::pve::models::{
-    summarize_rrd, GuestInfo, GuestKind, RrdDataPoint, RrdSummary, TemplateInfo,
+    summarize_rrd, GuestInfo, GuestKind, PendingConfigEntry, RrdDataPoint, RrdSummary, TemplateInfo,
 };
 use crate::pve::{try_fast_path_guest, MultiNodeCoordinator, TargetResolveOptions};
 use crate::ssh::{run_ssh, run_ssh_with_input, shell_escape, SshOptions, SshOutput};
@@ -139,6 +139,10 @@ pub async fn run(args: CtArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
         CtCommands::Wait(wait_args) => run_guest_wait(wait_args, GuestKind::Lxc, cfg, out).await,
         CtCommands::Console(console_args) => {
             run_guest_console(console_args, GuestKind::Lxc, cfg, out).await
+        }
+        CtCommands::MoveVolume(move_args) => run_ct_move_volume(move_args, cfg, out).await,
+        CtCommands::Pending(pending_args) => {
+            run_guest_pending(pending_args, GuestKind::Lxc, cfg, out).await
         }
         CtCommands::Rm(rm_args) => run_guest_rm(rm_args, GuestKind::Lxc, cfg, out).await,
     }
@@ -4023,6 +4027,172 @@ pub(crate) async fn run_guest_net(
                 .await
         }
     }
+}
+
+pub(crate) async fn run_guest_pending(
+    args: GuestPendingArgs,
+    expected_kind: GuestKind,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, _node_cfg, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, &args.target, expected_kind).await?;
+
+    let entries = match client
+        .get_guest_pending(&guest.node, guest.kind, guest.vmid)
+        .await
+    {
+        Ok(list) => list,
+        Err(err) => return Err(map_missing_guest_error(&client, &guest, expected_kind, err).await),
+    };
+
+    let filtered: Vec<PendingConfigEntry> = entries
+        .into_iter()
+        .filter(|e| args.all || e.pending.is_some() || e.delete.unwrap_or(0) != 0)
+        .collect();
+
+    let format_val = |v: Option<&Value>| -> String {
+        match v {
+            None | Some(Value::Null) => "-".to_string(),
+            Some(Value::String(s)) => s.clone(),
+            Some(other) => other.to_string(),
+        }
+    };
+
+    let rows: Vec<Vec<String>> = filtered
+        .iter()
+        .map(|e| {
+            vec![
+                e.key.clone(),
+                format_val(e.value.as_ref()),
+                format_val(e.pending.as_ref()),
+                if e.delete.unwrap_or(0) != 0 {
+                    "yes".to_string()
+                } else {
+                    "no".to_string()
+                },
+            ]
+        })
+        .collect();
+
+    write_output(
+        out,
+        cfg.output,
+        &["KEY", "CURRENT", "PENDING", "DELETE"],
+        rows,
+        &filtered,
+    )
+}
+
+pub(crate) fn build_ct_move_volume_payload(args: &CtMoveVolumeArgs) -> Result<Value> {
+    let volume = args.volume.trim();
+    if volume.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "volume name must not be empty".to_string(),
+        ));
+    }
+    if args.storage.is_none() && args.target_vmid.is_none() {
+        return Err(PvectlError::InvalidInput(
+            "ct move-volume requires --storage <STORAGE> or --target-vmid <VMID>".to_string(),
+        ));
+    }
+    let mut map = serde_json::Map::new();
+    map.insert("volume".to_string(), Value::String(volume.to_string()));
+    if let Some(storage) = args
+        .storage
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("storage".to_string(), Value::String(storage.to_string()));
+    }
+    if args.delete {
+        map.insert("delete".to_string(), Value::Bool(true));
+    }
+    if let Some(target_vmid) = args.target_vmid {
+        map.insert("target-vmid".to_string(), Value::from(target_vmid));
+    }
+    if let Some(target_vol) = args
+        .target_volume
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert(
+            "target-volume".to_string(),
+            Value::String(target_vol.to_string()),
+        );
+    }
+    Ok(Value::Object(map))
+}
+
+async fn run_ct_move_volume(
+    args: CtMoveVolumeArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let payload = build_ct_move_volume_payload(&args)?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (guest, _node_cfg, client) =
+        resolve_expected_guest_fast_path(&coord, cfg, &args.target, GuestKind::Lxc).await?;
+
+    let upid = match client
+        .move_ct_volume(&guest.node, guest.vmid, &payload)
+        .await
+    {
+        Ok(upid) => upid,
+        Err(err) => {
+            return Err(map_missing_guest_error(&client, &guest, GuestKind::Lxc, err).await)
+        }
+    };
+
+    let task_status = if args.wait {
+        let st = client
+            .wait_for_upid_value(&guest.node, &upid, cfg.timeout_secs)
+            .await?;
+        Some(st.exitstatus.unwrap_or_else(|| "OK".to_string()))
+    } else {
+        None
+    };
+
+    #[derive(Serialize)]
+    struct MoveVolumeResult {
+        node: String,
+        vmid: u64,
+        volume: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        storage: Option<String>,
+        delete: bool,
+        upid: Value,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        task_status: Option<String>,
+    }
+
+    let res = MoveVolumeResult {
+        node: guest.node,
+        vmid: guest.vmid,
+        volume: args.volume.trim().to_string(),
+        storage: args.storage,
+        delete: args.delete,
+        upid,
+        task_status: task_status.clone(),
+    };
+    let status_col =
+        task_status.unwrap_or_else(|| res.upid.as_str().unwrap_or("dispatched").to_string());
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "VMID", "VOLUME", "STORAGE", "STATUS"],
+        vec![vec![
+            res.node.clone(),
+            res.vmid.to_string(),
+            res.volume.clone(),
+            res.storage.clone().unwrap_or_else(|| "-".to_string()),
+            status_col,
+        ]],
+        &res,
+    )
 }
 
 #[cfg(test)]

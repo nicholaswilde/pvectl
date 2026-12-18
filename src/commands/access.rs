@@ -3,9 +3,13 @@ use std::io::Write;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use chrono::DateTime;
+
 use crate::cli::{
-    AccessAclSetArgs, AccessAclsCommands, AccessArgs, AccessCommands, AccessRoleCreateArgs,
-    AccessRoleUpdateArgs, AccessRolesCommands, AccessUserCreateArgs, AccessUsersCommands,
+    AccessAclSetArgs, AccessAclsCommands, AccessArgs, AccessCommands, AccessDomainSyncArgs,
+    AccessDomainsCommands, AccessGroupsCommands, AccessRoleCreateArgs, AccessRoleUpdateArgs,
+    AccessRolesCommands, AccessTokenCommands, AccessTokenCreateArgs, AccessUserCreateArgs,
+    AccessUsersCommands,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text};
 use crate::commands::resolve_secret_input;
@@ -39,6 +43,35 @@ pub async fn run(args: AccessArgs, cfg: &ResolvedConfig, out: &mut dyn Write) ->
             AccessAclsCommands::Ls => run_acls_ls(cfg, out).await,
             AccessAclsCommands::Set(set_args) => run_acls_set(set_args, cfg, out).await,
         },
+        AccessCommands::Token(t_args) => match t_args.command {
+            AccessTokenCommands::Ls { userid } => run_token_ls(&userid, cfg, out).await,
+            AccessTokenCommands::Create(create_args) => {
+                run_token_create(create_args, cfg, out).await
+            }
+            AccessTokenCommands::Rm { userid, tokenid } => {
+                run_token_rm(&userid, &tokenid, cfg, out).await
+            }
+        },
+        AccessCommands::Groups(g_args) => {
+            match g_args.command.unwrap_or(AccessGroupsCommands::Ls) {
+                AccessGroupsCommands::Ls => run_groups_ls(cfg, out).await,
+                AccessGroupsCommands::Create { groupid, comment } => {
+                    run_groups_create(&groupid, comment.as_deref(), cfg, out).await
+                }
+                AccessGroupsCommands::Update { groupid, comment } => {
+                    run_groups_update(&groupid, comment.as_deref(), cfg, out).await
+                }
+                AccessGroupsCommands::Rm { groupid } => run_groups_rm(&groupid, cfg, out).await,
+            }
+        }
+        AccessCommands::Domains(d_args) => {
+            match d_args.command.unwrap_or(AccessDomainsCommands::Ls) {
+                AccessDomainsCommands::Ls => run_domains_ls(cfg, out).await,
+                AccessDomainsCommands::Sync(sync_args) => {
+                    run_domains_sync(sync_args, cfg, out).await
+                }
+            }
+        }
     }
 }
 
@@ -364,6 +397,282 @@ async fn run_acls_set(
     )
 }
 
+async fn run_token_ls(userid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let user = userid.trim();
+    if user.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "userid must not be empty".to_string(),
+        ));
+    }
+    let client = primary_cluster_client(cfg)?;
+    let mut tokens = client.get_user_tokens(user).await?;
+    tokens.sort_by(|a, b| a.tokenid.cmp(&b.tokenid));
+    let rows: Vec<Vec<String>> = tokens
+        .iter()
+        .map(|t| {
+            let expire = t
+                .expire
+                .filter(|&e| e > 0)
+                .and_then(|ts| DateTime::from_timestamp(ts, 0))
+                .map(|dt| dt.format("%Y-%m-%d").to_string())
+                .unwrap_or_else(|| "never".to_string());
+            vec![
+                format!("{user}!{}", t.tokenid),
+                t.privsep
+                    .map(|b| if b { "yes" } else { "no" }.to_string())
+                    .unwrap_or_else(|| "-".to_string()),
+                expire,
+                opt_text(t.comment.as_deref()),
+            ]
+        })
+        .collect();
+    write_output(
+        out,
+        cfg.output,
+        &["TOKENID", "PRIVSEP", "EXPIRE", "COMMENT"],
+        rows,
+        &tokens,
+    )
+}
+
+async fn run_token_create(
+    args: AccessTokenCreateArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let userid = args.userid.trim();
+    let tokenid = args.tokenid.trim();
+    if userid.is_empty() || tokenid.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "userid and tokenid must not be empty".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    if let Some(p) = args.privsep {
+        map.insert("privsep".to_string(), Value::from(u8::from(p)));
+    }
+    if let Some(exp) = args.expire {
+        map.insert("expire".to_string(), Value::from(exp));
+    }
+    if let Some(c) = args.comment {
+        map.insert("comment".to_string(), Value::String(c));
+    }
+    let client = primary_cluster_client(cfg)?;
+    let created = client
+        .create_user_token(userid, tokenid, &Value::Object(map))
+        .await?;
+    let full = if created.full_tokenid.is_empty() {
+        format!("{userid}!{tokenid}")
+    } else {
+        created.full_tokenid.clone()
+    };
+    let privsep = created
+        .info
+        .as_ref()
+        .and_then(|i| i.privsep)
+        .map(|b| if b { "yes" } else { "no" }.to_string())
+        .unwrap_or_else(|| "-".to_string());
+    let comment = created
+        .info
+        .as_ref()
+        .and_then(|i| i.comment.as_deref())
+        .unwrap_or("-")
+        .to_string();
+    write_output(
+        out,
+        cfg.output,
+        &["FULL_TOKENID", "SECRET", "PRIVSEP", "COMMENT"],
+        vec![vec![full, created.value.clone(), privsep, comment]],
+        &created,
+    )
+}
+
+async fn run_token_rm(
+    userid: &str,
+    tokenid: &str,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let user = userid.trim();
+    let tok = tokenid.trim();
+    if user.is_empty() || tok.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "userid and tokenid must not be empty".to_string(),
+        ));
+    }
+    let client = primary_cluster_client(cfg)?;
+    client.delete_user_token(user, tok).await?;
+    let full = format!("{user}!{tok}");
+    render_access_action("token", &full, "deleted", None, cfg.output, out)
+}
+
+async fn run_groups_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let client = primary_cluster_client(cfg)?;
+    let mut groups = client.get_groups().await?;
+    groups.sort_by(|a, b| a.groupid.cmp(&b.groupid));
+    let rows: Vec<Vec<String>> = groups
+        .iter()
+        .map(|g| {
+            vec![
+                g.groupid.clone(),
+                opt_text(g.users.as_deref()),
+                opt_text(g.comment.as_deref()),
+            ]
+        })
+        .collect();
+    write_output(
+        out,
+        cfg.output,
+        &["GROUPID", "USERS", "COMMENT"],
+        rows,
+        &groups,
+    )
+}
+
+async fn run_groups_create(
+    groupid: &str,
+    comment: Option<&str>,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let trimmed = groupid.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "groupid must not be empty".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    map.insert("groupid".to_string(), Value::String(trimmed.to_string()));
+    if let Some(c) = comment {
+        map.insert("comment".to_string(), Value::String(c.to_string()));
+    }
+    let client = primary_cluster_client(cfg)?;
+    client.create_group(&Value::Object(map)).await?;
+    render_access_action("group", trimmed, "created", comment, cfg.output, out)
+}
+
+async fn run_groups_update(
+    groupid: &str,
+    comment: Option<&str>,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let trimmed = groupid.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "groupid must not be empty".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    if let Some(c) = comment {
+        map.insert("comment".to_string(), Value::String(c.to_string()));
+    }
+    if map.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "access groups update requires --comment".to_string(),
+        ));
+    }
+    let client = primary_cluster_client(cfg)?;
+    client.update_group(trimmed, &Value::Object(map)).await?;
+    render_access_action("group", trimmed, "updated", comment, cfg.output, out)
+}
+
+async fn run_groups_rm(groupid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let trimmed = groupid.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "groupid must not be empty".to_string(),
+        ));
+    }
+    let client = primary_cluster_client(cfg)?;
+    client.delete_group(trimmed).await?;
+    render_access_action("group", trimmed, "deleted", None, cfg.output, out)
+}
+
+async fn run_domains_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let client = primary_cluster_client(cfg)?;
+    let mut domains = client.get_domains().await?;
+    domains.sort_by(|a, b| a.realm.cmp(&b.realm));
+    let rows: Vec<Vec<String>> = domains
+        .iter()
+        .map(|d| {
+            vec![
+                d.realm.clone(),
+                opt_text(d.domain_type.as_deref()),
+                opt_text(d.tfa.as_deref()),
+                d.default
+                    .map(|b| if b { "yes" } else { "no" }.to_string())
+                    .unwrap_or_else(|| "no".to_string()),
+                opt_text(d.comment.as_deref()),
+            ]
+        })
+        .collect();
+    write_output(
+        out,
+        cfg.output,
+        &["REALM", "TYPE", "TFA", "DEFAULT", "COMMENT"],
+        rows,
+        &domains,
+    )
+}
+
+pub(crate) fn build_domain_sync_payload(args: &AccessDomainSyncArgs) -> Result<Value> {
+    let realm = args.realm.trim();
+    if realm.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "realm must not be empty".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    if args.dry_run {
+        map.insert("dry-run".to_string(), Value::from(1));
+    }
+    if let Some(s) = args
+        .scope
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("scope".to_string(), Value::String(s.to_string()));
+    }
+    if let Some(b) = args.enable_new {
+        map.insert("enable-new".to_string(), Value::from(u8::from(b)));
+    }
+    if let Some(v) = args
+        .remove_vanished
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        map.insert("remove-vanished".to_string(), Value::String(v.to_string()));
+    }
+    if let Some(b) = args.full {
+        map.insert("full".to_string(), Value::from(u8::from(b)));
+    }
+    insert_extra_json_pairs(&args.set, &mut map)?;
+    Ok(Value::Object(map))
+}
+
+async fn run_domains_sync(
+    args: AccessDomainSyncArgs,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
+    let payload = build_domain_sync_payload(&args)?;
+    let client = primary_cluster_client(cfg)?;
+    let res = client.sync_domain(args.realm.trim(), &payload).await?;
+    let detail = res.as_str().map(ToString::to_string);
+    let action = if args.dry_run { "dry-run" } else { "synced" };
+    render_access_action(
+        "domain",
+        args.realm.trim(),
+        action,
+        detail.as_deref(),
+        cfg.output,
+        out,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,5 +742,23 @@ mod tests {
         .unwrap();
         assert_eq!(valid["path"], "/vms/101");
         assert_eq!(valid["propagate"], 1);
+    }
+
+    #[test]
+    fn test_build_domain_sync_payload() {
+        let payload = build_domain_sync_payload(&AccessDomainSyncArgs {
+            realm: "ldap".into(),
+            dry_run: true,
+            scope: Some("both".into()),
+            enable_new: Some(true),
+            remove_vanished: Some("acl;entry".into()),
+            full: None,
+            set: vec![],
+        })
+        .unwrap();
+        assert_eq!(payload["dry-run"], 1);
+        assert_eq!(payload["scope"], "both");
+        assert_eq!(payload["enable-new"], 1);
+        assert_eq!(payload["remove-vanished"], "acl;entry");
     }
 }
