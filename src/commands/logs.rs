@@ -81,6 +81,27 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
     )
 }
 
+/// Parse a relative duration (`30s`, `15m`, `1h`, `2d`) into a `chrono::Duration`.
+pub(crate) fn parse_relative_duration(raw: &str) -> Option<Duration> {
+    let trimmed = raw.trim();
+    let idx = trimmed.len().checked_sub(1)?;
+    if !trimmed.is_char_boundary(idx) {
+        return None;
+    }
+    let (num_str, unit) = trimmed.split_at(idx);
+    let n = num_str.parse::<i64>().ok()?;
+    if n <= 0 {
+        return None;
+    }
+    match unit {
+        "s" => Duration::try_seconds(n),
+        "m" => Duration::try_minutes(n),
+        "h" => Duration::try_hours(n),
+        "d" => Duration::try_days(n),
+        _ => None,
+    }
+}
+
 /// Resolve `--since` (`30s`, `15m`, `1h`, `2d`, `YYYY-MM-DD`, `YYYY-MM-DD HH:MM:SS`, or `all`) into an optional Proxmox API timestamp.
 pub fn resolve_since(raw: &str, now: DateTime<Local>) -> Result<Option<String>> {
     let trimmed = raw.trim();
@@ -94,21 +115,8 @@ pub fn resolve_since(raw: &str, now: DateTime<Local>) -> Result<Option<String>> 
         return Ok(None);
     }
 
-    if let Some((num_str, unit)) = trimmed.len().checked_sub(1).map(|i| trimmed.split_at(i)) {
-        if let Ok(n) = num_str.parse::<i64>() {
-            if n > 0 {
-                let delta = match unit {
-                    "s" => Some(Duration::seconds(n)),
-                    "m" => Some(Duration::minutes(n)),
-                    "h" => Some(Duration::hours(n)),
-                    "d" => Some(Duration::days(n)),
-                    _ => None,
-                };
-                if let Some(d) = delta {
-                    return Ok(Some((now - d).format("%Y-%m-%d %H:%M:%S").to_string()));
-                }
-            }
-        }
+    if let Some(d) = parse_relative_duration(trimmed) {
+        return Ok(Some((now - d).format("%Y-%m-%d %H:%M:%S").to_string()));
     }
 
     if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {

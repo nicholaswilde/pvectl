@@ -1244,8 +1244,8 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subc
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from time" -f -a "set" -d 'Set node timezone'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from time" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l lastentries -d 'Limit to last N journal entries' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l since -d 'Start UNIX epoch timestamp (seconds)' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l until -d 'End UNIX epoch timestamp (seconds)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l since -d 'Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l until -d 'End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l startcursor -d 'Journal start cursor' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l endcursor -d 'Journal end cursor' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -s C -l config -d 'Explicit configuration file path' -r -F

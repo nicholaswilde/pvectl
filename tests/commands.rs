@@ -15394,3 +15394,238 @@ async fn test_tier4_commands_end_to_end() {
         std::env::remove_var(agent_pw_env);
     }
 }
+
+#[tokio::test]
+async fn test_node_journal_separates_cursors_and_parses_durations() {
+    let server = MockServer::start().await;
+    let dir = tempdir().unwrap();
+    let env_name = "PVECTL_TEST_JOURNAL_CURSORS_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!pvectl=secret");
+    }
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "table", false);
+    // write_cfg uses node name "pve01" — match config node name dynamically
+    let cfg_text = fs::read_to_string(&cfg_path).unwrap();
+    let cfg_text = cfg_text.replace("name = \"pve01\"", "name = \"pve04\"");
+    fs::write(&cfg_path, cfg_text).unwrap();
+
+    let start_cursor =
+        "s=0123456789abcdef0123456789abcdef;i=1a2b;b=fedcba9876543210fedcba9876543210;m=1;t=2;x=3";
+    let end_cursor =
+        "s=0123456789abcdef0123456789abcdef;i=1a2d;b=fedcba9876543210fedcba9876543210;m=4;t=5;x=6";
+    let line1 = "Dec 19 10:00:01 pve04 systemd[1]: Started foo.";
+    let line2 = "Dec 19 10:00:02 pve04 kernel: ok";
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/journal"))
+        .and(query_param("until", "1700000000"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [start_cursor, line1, line2, end_cursor]
+        })))
+        .mount(&server)
+        .await;
+
+    let journal_args = || NodeJournalArgs {
+        node: Some("pve04".into()),
+        lastentries: None,
+        since: Some("1h".into()),
+        until: Some("1700000000".into()),
+        startcursor: None,
+        endcursor: None,
+    };
+
+    // JSON exposes start_cursor/end_cursor and keeps only log lines in entries.
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Journal(journal_args()),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let json_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(json_val["start_cursor"], start_cursor);
+    assert_eq!(json_val["end_cursor"], end_cursor);
+    assert_eq!(json_val["entries"], json!([line1, line2]));
+
+    // Verify `since` sent as numeric epoch seconds to mock server.
+    let reqs = server.received_requests().await.unwrap();
+    let since_val = reqs[0]
+        .url
+        .query_pairs()
+        .find(|(k, _)| k == "since")
+        .map(|(_, v)| v.to_string())
+        .expect("since query param missing");
+    assert!(
+        since_val.parse::<i64>().is_ok(),
+        "expected numeric epoch for since, got '{since_val}'"
+    );
+
+    // Table and plain omit raw cursors and number log entries starting at 1.
+    for fmt in [OutputFormat::Table, OutputFormat::Plain] {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(
+                Commands::Node(NodeArgs {
+                    command: NodeCommands::Journal(journal_args()),
+                }),
+                cfg_path.clone(),
+                Some(fmt),
+                None,
+            ),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains(line1));
+        assert!(text.contains(line2));
+        assert!(!text.contains(start_cursor));
+        assert!(!text.contains(end_cursor));
+        if matches!(fmt, OutputFormat::Plain) {
+            let rows: Vec<&str> = text.lines().collect();
+            assert_eq!(rows.len(), 2);
+            assert!(rows[0].starts_with("1\t"));
+            assert!(rows[1].starts_with("2\t"));
+        }
+    }
+
+    // Invalid --since fails with InvalidInput.
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Journal(NodeJournalArgs {
+                    node: Some("pve04".into()),
+                    since: Some("bogus".into()),
+                    ..Default::default()
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await;
+    assert!(matches!(err, Err(PvectlError::InvalidInput(_))));
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_node_subcommands_reject_conflicting_node_flag_and_positional() {
+    let server = MockServer::start().await;
+    let dir = tempdir().unwrap();
+    let env_name = "PVECTL_TEST_NODE_CONFLICT_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!pvectl=secret");
+    }
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "json"
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{uri}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve04"
+api_url = "{uri}"
+token_env = "{env_name}"
+"#,
+            uri = server.uri(),
+        ),
+    )
+    .unwrap();
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "kversion": "6.8.12-pve", "uptime": 42 }
+        })))
+        .mount(&server)
+        .await;
+
+    // Conflicting -n pve04 with positional pve01 must fail across all node-resolution paths.
+    let conflicts = vec![
+        Commands::Node(NodeArgs {
+            command: NodeCommands::Status {
+                node: Some("pve01".into()),
+            },
+        }),
+        Commands::Node(NodeArgs {
+            command: NodeCommands::Stats(NodeStatsArgs {
+                node: Some("pve01".into()),
+                timeframe: RrdTimeframe::Hour,
+            }),
+        }),
+        Commands::Node(NodeArgs {
+            command: NodeCommands::Journal(NodeJournalArgs {
+                node: Some("pve01".into()),
+                ..Default::default()
+            }),
+        }),
+        Commands::Node(NodeArgs {
+            command: NodeCommands::Exec(NodeExecArgs {
+                node: Some("pve01".into()),
+                all: false,
+                cwd: None,
+                env: vec![],
+                script: None,
+                stream: false,
+                stdin: false,
+                cmd: vec!["uname".into()],
+            }),
+        }),
+    ];
+    for cmd in conflicts {
+        let res = pvectl::run(
+            sample_cli(
+                cmd,
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                Some("pve04"),
+            ),
+            &mut Vec::new(),
+        )
+        .await;
+        assert!(matches!(res, Err(PvectlError::InvalidInput(_))));
+    }
+
+    // Matching -n pve04 and positional pve04 succeeds.
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Status {
+                    node: Some("pve04".into()),
+                },
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(val[0]["node"], "pve04");
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}

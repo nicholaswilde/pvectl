@@ -4480,13 +4480,13 @@ pub struct NodeJournalArgs {
     #[arg(long, alias = "limit")]
     pub lastentries: Option<usize>,
 
-    /// Start UNIX epoch timestamp (seconds)
+    /// Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
     #[arg(long)]
-    pub since: Option<i64>,
+    pub since: Option<String>,
 
-    /// End UNIX epoch timestamp (seconds)
+    /// End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
     #[arg(long)]
-    pub until: Option<i64>,
+    pub until: Option<String>,
 
     /// Journal start cursor
     #[arg(long)]
@@ -8147,6 +8147,30 @@ mod tests {
                 command: NodeCommands::Journal(_)
             })
         ));
+        match Cli::try_parse_from([
+            "pvectl",
+            "node",
+            "journal",
+            "pve04",
+            "--since",
+            "1h",
+            "--until",
+            "1700000000",
+            "--lastentries",
+            "25",
+        ])
+        .unwrap()
+        .command
+        {
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Journal(j),
+            }) => {
+                assert_eq!(j.since.as_deref(), Some("1h"));
+                assert_eq!(j.until.as_deref(), Some("1700000000"));
+                assert_eq!(j.lastentries, Some(25));
+            }
+            _ => panic!("expected NodeCommands::Journal"),
+        }
 
         // #70 guest move, pending, cloudinit dump/regen, agent
         assert!(matches!(

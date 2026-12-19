@@ -2,7 +2,7 @@ use std::future::Future;
 use std::io::Write;
 use std::sync::Arc;
 
-use chrono::DateTime;
+use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone};
 use futures::future::join_all;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -24,6 +24,7 @@ use crate::commands::exec::{
     build_guest_command, build_stage_script_command, build_staged_script_exec_command,
     parse_env_vars, resolve_exec_timeout, GuestCommand,
 };
+use crate::commands::logs::parse_relative_duration;
 use crate::commands::transfer::{
     build_qemu_mkdir_remote_cmd, build_qemu_pull_recursive_remote_cmd, build_qemu_pull_remote_cmd,
     build_qemu_push_remote_cmd, extract_tar_to_dir, parse_remote_spec, plan_push,
@@ -228,10 +229,7 @@ async fn run_exec(
     let targets: Vec<NodeConfig> = if args.all {
         select_nodes(cfg, None)?.into_iter().cloned().collect()
     } else {
-        let name = args
-            .node
-            .as_deref()
-            .or(cfg.default_node.as_deref())
+        let name = resolve_node_filter(cfg, args.node.as_deref())?
             .ok_or_else(|| PvectlError::InvalidInput("specify <NODE> or --all".to_string()))?;
         select_nodes(cfg, Some(name))?
             .into_iter()
@@ -549,7 +547,7 @@ async fn run_usb(args: NodeUsbArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -
 }
 
 async fn run_stats(args: NodeStatsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let node_filter = args.node.as_deref().or(cfg.default_node.as_deref());
+    let node_filter = resolve_node_filter(cfg, args.node.as_deref())?;
     let nodes = select_nodes(cfg, node_filter)?;
     let coord = MultiNodeCoordinator::from_config(cfg);
     let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
@@ -691,11 +689,42 @@ pub(crate) fn insert_extra_json_pairs(
     Ok(())
 }
 
+pub(crate) fn resolve_node_filter<'a>(
+    cfg: &'a ResolvedConfig,
+    node_arg: Option<&'a str>,
+) -> Result<Option<&'a str>> {
+    let pos = match node_arg {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "node name must not be empty".to_string(),
+                ));
+            }
+            Some(trimmed)
+        }
+        None => None,
+    };
+    let flag = cfg
+        .default_node
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    match (flag, pos) {
+        (Some(f), Some(p)) if f != p => Err(PvectlError::InvalidInput(format!(
+            "conflicting node targets: -n/--node '{f}' and positional node '{p}'"
+        ))),
+        (_, Some(p)) => Ok(Some(p)),
+        (Some(f), None) => Ok(Some(f)),
+        (None, None) => Ok(None),
+    }
+}
+
 pub(crate) fn resolve_single_node<'a>(
     cfg: &'a ResolvedConfig,
     node_arg: Option<&str>,
 ) -> Result<(&'a NodeConfig, ProxmoxClient)> {
-    let filter = node_arg.or(cfg.default_node.as_deref());
+    let filter = resolve_node_filter(cfg, node_arg)?;
     let nodes = select_nodes(cfg, filter)?;
     let node_cfg = if nodes.len() == 1 {
         nodes[0]
@@ -718,7 +747,7 @@ where
     F: Fn(ProxmoxClient, String) -> Fut,
     Fut: Future<Output = Result<T>>,
 {
-    let node_filter = node_arg.or(cfg.default_node.as_deref());
+    let node_filter = resolve_node_filter(cfg, node_arg)?;
     let nodes = select_nodes(cfg, node_filter)?;
     let coord = MultiNodeCoordinator::from_config(cfg);
     let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
@@ -2539,20 +2568,118 @@ async fn run_time(args: NodeTimeArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
     }
 }
 
+fn is_journal_cursor(line: &str) -> bool {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_ascii_whitespace()) {
+        return false;
+    }
+    let mut pairs = 0usize;
+    let mut has_s = false;
+    let mut has_i = false;
+    let mut has_b = false;
+    for part in trimmed.split(';') {
+        let Some((k, v)) = part.split_once('=') else {
+            return false;
+        };
+        if k.is_empty() || v.is_empty() {
+            return false;
+        }
+        pairs += 1;
+        match k {
+            "s" => has_s = true,
+            "i" => has_i = true,
+            "b" => has_b = true,
+            _ => {}
+        }
+    }
+    pairs >= 3 && has_s && has_i && has_b
+}
+
+fn split_journal_cursors(lines: Vec<String>) -> (Option<String>, Option<String>, Vec<String>) {
+    let mut start_idx = 0usize;
+    let mut end_idx = lines.len();
+    let start_cursor = if start_idx < end_idx && is_journal_cursor(&lines[start_idx]) {
+        let c = lines[start_idx].clone();
+        start_idx += 1;
+        Some(c)
+    } else {
+        None
+    };
+    let end_cursor = if start_idx < end_idx && is_journal_cursor(&lines[end_idx - 1]) {
+        end_idx -= 1;
+        Some(lines[end_idx].clone())
+    } else {
+        None
+    };
+    (start_cursor, end_cursor, lines[start_idx..end_idx].to_vec())
+}
+
+fn resolve_journal_timestamp(flag: &str, raw: &str, now: DateTime<Local>) -> Result<i64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(format!(
+            "invalid {flag} value '': expected UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
+        )));
+    }
+    if let Ok(epoch) = trimmed.parse::<i64>() {
+        if epoch >= 0 {
+            return Ok(epoch);
+        }
+        return Err(PvectlError::InvalidInput(format!(
+            "invalid {flag} value '{raw}': expected non-negative UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
+        )));
+    }
+    if let Some(d) = parse_relative_duration(trimmed) {
+        return Ok((now - d).timestamp());
+    }
+    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        return Ok(dt.timestamp());
+    }
+    if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S") {
+        let local_dt = Local.from_local_datetime(&dt).earliest().ok_or_else(|| {
+            PvectlError::InvalidInput(format!(
+                "invalid {flag} value '{raw}': timestamp is not representable in local timezone"
+            ))
+        })?;
+        return Ok(local_dt.timestamp());
+    }
+    if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+        let dt = date.and_hms_opt(0, 0, 0).ok_or_else(|| {
+            PvectlError::InvalidInput(format!("invalid {flag} value '{raw}': invalid date"))
+        })?;
+        let local_dt = Local.from_local_datetime(&dt).earliest().ok_or_else(|| {
+            PvectlError::InvalidInput(format!(
+                "invalid {flag} value '{raw}': timestamp is not representable in local timezone"
+            ))
+        })?;
+        return Ok(local_dt.timestamp());
+    }
+    Err(PvectlError::InvalidInput(format!(
+        "invalid {flag} value '{raw}': expected UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
+    )))
+}
+
 async fn run_journal(
     args: NodeJournalArgs,
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
+    let now = Local::now();
     let mut params = Vec::new();
     if let Some(n) = args.lastentries {
         params.push(("lastentries", n.to_string()));
     }
-    if let Some(since) = args.since {
-        params.push(("since", since.to_string()));
+    if let Some(since) = args.since.as_deref() {
+        params.push((
+            "since",
+            resolve_journal_timestamp("--since", since, now)?.to_string(),
+        ));
     }
-    if let Some(until) = args.until {
-        params.push(("until", until.to_string()));
+    if let Some(until) = args.until.as_deref() {
+        params.push((
+            "until",
+            resolve_journal_timestamp("--until", until, now)?.to_string(),
+        ));
     }
     if let Some(c) = args
         .startcursor
@@ -2573,17 +2700,24 @@ async fn run_journal(
 
     let (node_cfg, client) = resolve_single_node(cfg, args.node.as_deref())?;
     let lines = client.get_node_journal(&node_cfg.name, &params).await?;
+    let (start_cursor, end_cursor, entries) = split_journal_cursors(lines);
 
     #[derive(Serialize)]
     struct JournalResponse {
         node: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        start_cursor: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        end_cursor: Option<String>,
         entries: Vec<String>,
     }
     let payload = JournalResponse {
         node: node_cfg.name.clone(),
-        entries: lines.clone(),
+        start_cursor,
+        end_cursor,
+        entries: entries.clone(),
     };
-    let rows: Vec<Vec<String>> = lines
+    let rows: Vec<Vec<String>> = entries
         .iter()
         .enumerate()
         .map(|(i, line)| vec![(i + 1).to_string(), line.clone()])
@@ -3008,5 +3142,172 @@ mod tests {
             dns3: None,
         })
         .is_err());
+    }
+
+    fn resolved_cfg_with_node(default_node: Option<&str>) -> ResolvedConfig {
+        ResolvedConfig {
+            output: OutputFormat::Table,
+            concurrency: 4,
+            timeout_secs: 30,
+            insecure: true,
+            logs_since: "1h".to_string(),
+            ssh_control_master: false,
+            ssh_control_persist: 60,
+            guest_cache_ttl: 15,
+            default_node: default_node.map(str::to_string),
+            default_token_id: None,
+            lxc_defaults: crate::config::ResolvedLxcDefaults::default(),
+            nodes: vec![node_cfg("pve01"), node_cfg("pve04")],
+            aliases: std::collections::BTreeMap::new(),
+            loaded_paths: vec![],
+        }
+    }
+
+    #[test]
+    fn test_resolve_node_filter() {
+        let none_cfg = resolved_cfg_with_node(None);
+        assert_eq!(resolve_node_filter(&none_cfg, None).unwrap(), None);
+        assert_eq!(
+            resolve_node_filter(&none_cfg, Some("pve01")).unwrap(),
+            Some("pve01")
+        );
+        assert!(matches!(
+            resolve_node_filter(&none_cfg, Some("   ")),
+            Err(PvectlError::InvalidInput(_))
+        ));
+
+        let pve04_cfg = resolved_cfg_with_node(Some("pve04"));
+        assert_eq!(
+            resolve_node_filter(&pve04_cfg, None).unwrap(),
+            Some("pve04")
+        );
+        assert_eq!(
+            resolve_node_filter(&pve04_cfg, Some("pve04")).unwrap(),
+            Some("pve04")
+        );
+        assert!(matches!(
+            resolve_node_filter(&pve04_cfg, Some("pve01")),
+            Err(PvectlError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn test_journal_cursor_detection_and_splitting() {
+        let c1 = "s=0123456789abcdef0123456789abcdef;i=1a2b;b=fedcba9876543210fedcba9876543210;m=123;t=456;x=789";
+        let c2 = "s=0123456789abcdef0123456789abcdef;i=1a2f;b=fedcba9876543210fedcba9876543210;m=124;t=457;x=790";
+
+        assert!(is_journal_cursor(c1));
+        assert!(is_journal_cursor(c2));
+        assert!(!is_journal_cursor(""));
+        assert!(!is_journal_cursor("systemd started"));
+        assert!(!is_journal_cursor("Dec 19 10:00:01 pve04 app: s=1;i=2;b=3"));
+        assert!(!is_journal_cursor("s=1;i=2"));
+        assert!(!is_journal_cursor("s=1;i=;b=3"));
+
+        let (start, end, entries) = split_journal_cursors(vec![
+            c1.to_string(),
+            "line 1".to_string(),
+            "line 2".to_string(),
+            c2.to_string(),
+        ]);
+        assert_eq!(start.as_deref(), Some(c1));
+        assert_eq!(end.as_deref(), Some(c2));
+        assert_eq!(entries, vec!["line 1".to_string(), "line 2".to_string()]);
+
+        let (start, end, entries) = split_journal_cursors(vec![c1.to_string(), c2.to_string()]);
+        assert_eq!(start.as_deref(), Some(c1));
+        assert_eq!(end.as_deref(), Some(c2));
+        assert!(entries.is_empty());
+
+        let (start, end, entries) = split_journal_cursors(vec![c1.to_string()]);
+        assert_eq!(start.as_deref(), Some(c1));
+        assert_eq!(end, None);
+        assert!(entries.is_empty());
+
+        let (start, end, entries) = split_journal_cursors(vec!["systemd started".to_string()]);
+        assert_eq!(start, None);
+        assert_eq!(end, None);
+        assert_eq!(entries, vec!["systemd started".to_string()]);
+
+        let (start, end, entries) = split_journal_cursors(vec![]);
+        assert_eq!(start, None);
+        assert_eq!(end, None);
+        assert!(entries.is_empty());
+    }
+
+    #[test]
+    fn test_resolve_journal_timestamp() {
+        let now = DateTime::parse_from_rfc3339("2026-12-19T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Local);
+
+        assert_eq!(
+            resolve_journal_timestamp("--since", "1700000000", now).unwrap(),
+            1700000000
+        );
+        assert_eq!(resolve_journal_timestamp("--since", "0", now).unwrap(), 0);
+        assert!(matches!(
+            resolve_journal_timestamp("--since", "-5", now),
+            Err(PvectlError::InvalidInput(_))
+        ));
+
+        assert_eq!(
+            resolve_journal_timestamp("--since", "30s", now).unwrap(),
+            now.timestamp() - 30
+        );
+        assert_eq!(
+            resolve_journal_timestamp("--since", "15m", now).unwrap(),
+            now.timestamp() - 15 * 60
+        );
+        assert_eq!(
+            resolve_journal_timestamp("--since", "1h", now).unwrap(),
+            now.timestamp() - 3600
+        );
+        assert_eq!(
+            resolve_journal_timestamp("--since", "2d", now).unwrap(),
+            now.timestamp() - 2 * 86_400
+        );
+
+        let rfc = resolve_journal_timestamp("--since", "2026-12-19T10:00:00Z", now).unwrap();
+        assert_eq!(
+            rfc,
+            DateTime::parse_from_rfc3339("2026-12-19T10:00:00Z")
+                .unwrap()
+                .timestamp()
+        );
+
+        let ndt =
+            NaiveDateTime::parse_from_str("2026-12-19 10:00:00", "%Y-%m-%d %H:%M:%S").unwrap();
+        assert_eq!(
+            resolve_journal_timestamp("--since", "2026-12-19 10:00:00", now).unwrap(),
+            Local
+                .from_local_datetime(&ndt)
+                .earliest()
+                .unwrap()
+                .timestamp()
+        );
+
+        let d = NaiveDate::parse_from_str("2026-12-19", "%Y-%m-%d")
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        assert_eq!(
+            resolve_journal_timestamp("--since", "2026-12-19", now).unwrap(),
+            Local
+                .from_local_datetime(&d)
+                .earliest()
+                .unwrap()
+                .timestamp()
+        );
+
+        for bad in ["", "   ", "0h", "-1h", "abc", "1µ"] {
+            assert!(
+                matches!(
+                    resolve_journal_timestamp("--since", bad, now),
+                    Err(PvectlError::InvalidInput(_))
+                ),
+                "expected InvalidInput for '{bad}'"
+            );
+        }
     }
 }

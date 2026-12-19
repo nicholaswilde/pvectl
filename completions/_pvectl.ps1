@@ -3806,8 +3806,8 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         }
         'pvectl;node;journal' {
             [CompletionResult]::new('--lastentries', '--lastentries', [CompletionResultType]::ParameterName, 'Limit to last N journal entries')
-            [CompletionResult]::new('--since', '--since', [CompletionResultType]::ParameterName, 'Start UNIX epoch timestamp (seconds)')
-            [CompletionResult]::new('--until', '--until', [CompletionResultType]::ParameterName, 'End UNIX epoch timestamp (seconds)')
+            [CompletionResult]::new('--since', '--since', [CompletionResultType]::ParameterName, 'Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]')
+            [CompletionResult]::new('--until', '--until', [CompletionResultType]::ParameterName, 'End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]')
             [CompletionResult]::new('--startcursor', '--startcursor', [CompletionResultType]::ParameterName, 'Journal start cursor')
             [CompletionResult]::new('--endcursor', '--endcursor', [CompletionResultType]::ParameterName, 'Journal end cursor')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')

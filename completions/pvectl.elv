@@ -3444,8 +3444,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;node;journal'= {
             cand --lastentries 'Limit to last N journal entries'
-            cand --since 'Start UNIX epoch timestamp (seconds)'
-            cand --until 'End UNIX epoch timestamp (seconds)'
+            cand --since 'Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]'
+            cand --until 'End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]'
             cand --startcursor 'Journal start cursor'
             cand --endcursor 'Journal end cursor'
             cand -C 'Explicit configuration file path'
