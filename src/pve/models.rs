@@ -1095,6 +1095,8 @@ pub struct NodeNetworkInterface {
 /// Cluster log entry returned by `/cluster/log`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ClusterLogEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub id: Option<String>,
     #[serde(default)]
@@ -1116,6 +1118,8 @@ pub struct ClusterLogEntry {
 /// Cluster backup job returned by `/cluster/backup`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct BackupSchedule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub id: String,
     #[serde(default)]
@@ -1468,6 +1472,8 @@ pub struct MetricServer {
 /// Cluster-wide storage definition returned by `GET /storage`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StorageDefinition {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub storage: String,
     #[serde(rename = "type", default)]
@@ -1744,6 +1750,8 @@ pub struct AccessDomain {
 /// Cluster resource inventory entry returned by `GET /cluster/resources`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ClusterResource {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub id: String,
     #[serde(rename = "type", default)]

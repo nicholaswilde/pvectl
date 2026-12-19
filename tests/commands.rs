@@ -12,9 +12,9 @@ use pvectl::cli::{
     AccessUserCreateArgs, AccessUsersArgs, AccessUsersCommands, AuthArgs, AuthCommands, BackupMode,
     CephArgs, CephCommands, CephNodeTargetArgs, CephPoolCreateArgs, CephPoolRmArgs, CephPoolsArgs,
     CephPoolsCommands, Cli, CloudinitDumpType, ClusterArgs, ClusterBackupCreateArgs,
-    ClusterBackupScheduleArgs, ClusterBackupScheduleCommands, ClusterBackupUpdateArgs,
-    ClusterCommands, ClusterCreateArgs, ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands,
-    ClusterHaUpdateArgs, ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs,
+    ClusterBackupLsArgs, ClusterBackupScheduleArgs, ClusterBackupScheduleCommands,
+    ClusterBackupUpdateArgs, ClusterCommands, ClusterCreateArgs, ClusterHaAddArgs, ClusterHaArgs,
+    ClusterHaCommands, ClusterHaUpdateArgs, ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs,
     ClusterMappingCommands, ClusterMappingKind, ClusterMappingKindArgs, ClusterMappingSetArgs,
     ClusterMetricCreateArgs, ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands,
     ClusterNotificationsArgs, ClusterNotificationsCommands, ClusterOptionsArgs,
@@ -46,14 +46,14 @@ use pvectl::cli::{
     PullArgs, PushArgs, ResolveArgs, ResourceTypeFilter, RrdTimeframe, SdnArgs, SdnCommands,
     SdnVnetCreateArgs, SdnVnetsArgs, SdnVnetsCommands, SdnZoneCreateArgs, SdnZonesArgs,
     SdnZonesCommands, SnapArgs, SnapCommands, StatusFilter, StorageArgs, StorageCommands,
-    StorageContentArgs, StorageDefAddArgs, StorageDefUpdateArgs, StorageDownloadArgs,
-    StoragePruneBackupsArgs, StorageRmArgs, StorageScanArgs, StorageScanType, StorageUploadArgs,
-    StorageUploadContent, TaskStatusFilter, TasksArgs, TasksCommands, TemplatesArgs,
-    TemplatesCommands, TemplatesPruneArgs, TemplatesRefreshArgs, TemplatesUploadArgs, VmAgentArgs,
-    VmAgentCommands, VmAgentSetPasswordArgs, VmArgs, VmCloudinitArgs, VmCloudinitCommands,
-    VmCloudinitSetArgs, VmCommands, VmCreateArgs, VmDiskAddArgs, VmDiskArgs, VmDiskCommands,
-    VmMoveDiskArgs, VmPciAddArgs, VmPciArgs, VmPciCommands, VmRestoreArgs, VmUsbAddArgs, VmUsbArgs,
-    VmUsbCommands, WakeArgs,
+    StorageContentArgs, StorageDefAddArgs, StorageDefUpdateArgs, StorageDefsArgs,
+    StorageDownloadArgs, StoragePruneBackupsArgs, StorageRmArgs, StorageScanArgs, StorageScanType,
+    StorageUploadArgs, StorageUploadContent, TaskStatusFilter, TasksArgs, TasksCommands,
+    TemplatesArgs, TemplatesCommands, TemplatesPruneArgs, TemplatesRefreshArgs,
+    TemplatesUploadArgs, VmAgentArgs, VmAgentCommands, VmAgentSetPasswordArgs, VmArgs,
+    VmCloudinitArgs, VmCloudinitCommands, VmCloudinitSetArgs, VmCommands, VmCreateArgs,
+    VmDiskAddArgs, VmDiskArgs, VmDiskCommands, VmMoveDiskArgs, VmPciAddArgs, VmPciArgs,
+    VmPciCommands, VmRestoreArgs, VmUsbAddArgs, VmUsbArgs, VmUsbCommands, WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, normalize_api_token_with_id,
@@ -12833,7 +12833,10 @@ async fn test_tier2_cluster_day2() {
     pvectl::run(
         sample_cli(
             Commands::Cluster(ClusterArgs {
-                command: ClusterCommands::Log(ClusterLogArgs { limit: 50 }),
+                command: ClusterCommands::Log(ClusterLogArgs {
+                    limit: 50,
+                    all: false,
+                }),
             }),
             cfg_path.clone(),
             Some(OutputFormat::Plain),
@@ -12846,8 +12849,12 @@ async fn test_tier2_cluster_day2() {
     assert!(String::from_utf8(out).unwrap().contains("cluster ok"));
 
     for cmd in [
-        ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs { command: None }),
         ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+            all: false,
+            command: None,
+        }),
+        ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+            all: false,
             command: Some(ClusterBackupScheduleCommands::Create(
                 ClusterBackupCreateArgs {
                     schedule: "daily".into(),
@@ -12864,6 +12871,7 @@ async fn test_tier2_cluster_day2() {
             )),
         }),
         ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+            all: false,
             command: Some(ClusterBackupScheduleCommands::Update(
                 ClusterBackupUpdateArgs {
                     id: "backup-1".into(),
@@ -12882,6 +12890,7 @@ async fn test_tier2_cluster_day2() {
             )),
         }),
         ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+            all: false,
             command: Some(ClusterBackupScheduleCommands::Rm {
                 id: "backup-1".into(),
             }),
@@ -14147,7 +14156,7 @@ async fn test_tier4_commands_end_to_end() {
             Commands::Storage(StorageArgs {
                 content: None,
                 active: false,
-                command: Some(StorageCommands::Defs),
+                command: Some(StorageCommands::Defs(StorageDefsArgs { all: false })),
             }),
             cfg_path.clone(),
             Some(OutputFormat::Json),
@@ -15039,6 +15048,7 @@ async fn test_tier4_commands_end_to_end() {
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Resources(ClusterResourcesArgs {
                     resource_type: Some(ClusterResourceType::Vm),
+                    all: false,
                 }),
             }),
             cfg_path.clone(),
@@ -15624,6 +15634,658 @@ token_env = "{env_name}"
     .unwrap();
     let val: serde_json::Value = serde_json::from_slice(&out).unwrap();
     assert_eq!(val[0]["node"], "pve04");
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+fn closed_loopback_uri() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+    format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn test_cluster_scoped_failover_across_commands() {
+    let env_name = "PVECTL_TEST_WAVE3_FAILOVER_TOK";
+    unsafe {
+        std::env::set_var(env_name, "secret-token");
+    }
+
+    let dead_uri = closed_loopback_uri();
+    let live = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/resources"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "id": "qemu/201", "type": "qemu", "node": "pve03", "status": "running", "name": "db" }]
+        })))
+        .mount(&live)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/options"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "keyboard": "en-us" }
+        })))
+        .mount(&live)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/log"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "id": "1", "time": 1700000000, "node": "pve03", "msg": "failover ok" }]
+        })))
+        .mount(&live)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/backup"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "id": "backup-1", "schedule": "daily", "storage": "pbs" }]
+        })))
+        .mount(&live)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/access/users"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "userid": "root@pam", "enable": 1 }]
+        })))
+        .mount(&live)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/rules"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "pos": 0, "type": "in", "action": "ACCEPT", "enable": 1 }]
+        })))
+        .mount(&live)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/groups"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "group": "web", "comment": "allow http" }]
+        })))
+        .mount(&live)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/sdn/zones"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "zone": "localz", "type": "simple" }]
+        })))
+        .mount(&live)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "storage": "nas", "type": "nfs" }]
+        })))
+        .mount(&live)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ceph/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "health": { "status": "HEALTH_OK" } }
+        })))
+        .mount(&live)
+        .await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg_path = tmp.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "{dead_uri}"
+token_id = "root@pam!test"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve03"
+api_url = "{live_uri}"
+token_id = "root@pam!test"
+token_env = "{env_name}"
+"#,
+            live_uri = live.uri(),
+        ),
+    )
+    .unwrap();
+
+    let cmds = vec![
+        Commands::Cluster(ClusterArgs {
+            command: ClusterCommands::Resources(ClusterResourcesArgs {
+                resource_type: None,
+                all: false,
+            }),
+        }),
+        Commands::Cluster(ClusterArgs {
+            command: ClusterCommands::Options(ClusterOptionsArgs { command: None }),
+        }),
+        Commands::Cluster(ClusterArgs {
+            command: ClusterCommands::Log(ClusterLogArgs {
+                limit: 10,
+                all: false,
+            }),
+        }),
+        Commands::Cluster(ClusterArgs {
+            command: ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+                all: false,
+                command: None,
+            }),
+        }),
+        Commands::Access(AccessArgs {
+            command: AccessCommands::Users(AccessUsersArgs { command: None }),
+        }),
+        Commands::Firewall(FirewallArgs {
+            command: FirewallCommands::Rules(FirewallRulesArgs { command: None }),
+        }),
+        Commands::Firewall(FirewallArgs {
+            command: FirewallCommands::Groups(FirewallGroupsArgs { command: None }),
+        }),
+        Commands::Sdn(SdnArgs {
+            command: SdnCommands::Zones(SdnZonesArgs { command: None }),
+        }),
+        Commands::Storage(StorageArgs {
+            content: None,
+            active: false,
+            command: Some(StorageCommands::Defs(StorageDefsArgs { all: false })),
+        }),
+        Commands::Ceph(CephArgs {
+            command: CephCommands::Health(CephNodeTargetArgs::default()),
+        }),
+    ];
+
+    for cmd in cmds {
+        let mut out = Vec::new();
+        pvectl::run(
+            sample_cli(cmd, cfg_path.clone(), Some(OutputFormat::Json), None),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        assert!(!out.is_empty());
+    }
+
+    // Pinned -n pve01 must NOT fail over to pve03.
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Options(ClusterOptionsArgs { command: None }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            Some("pve01"),
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::Network { .. }));
+
+    // Non-failover HTTP errors (404, 403, 500) on nodes[0] abort immediately without hitting nodes[1].
+    for status in [404u16, 403, 500] {
+        let first = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/options"))
+            .respond_with(ResponseTemplate::new(status).set_body_string("boom"))
+            .mount(&first)
+            .await;
+        let second = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/options"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": {} })))
+            .expect(0)
+            .mount(&second)
+            .await;
+        let err_cfg = tmp.path().join(format!("err-{status}.toml"));
+        fs::write(
+            &err_cfg,
+            format!(
+                r#"
+[[nodes]]
+name = "pve01"
+api_url = "{u1}"
+token_id = "root@pam!test"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve03"
+api_url = "{u2}"
+token_id = "root@pam!test"
+token_env = "{env_name}"
+"#,
+                u1 = first.uri(),
+                u2 = second.uri(),
+            ),
+        )
+        .unwrap();
+        let res = pvectl::run(
+            sample_cli(
+                Commands::Cluster(ClusterArgs {
+                    command: ClusterCommands::Options(ClusterOptionsArgs { command: None }),
+                }),
+                err_cfg,
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut Vec::new(),
+        )
+        .await;
+        assert!(
+            res.is_err(),
+            "expected HTTP {status} to fail without failover"
+        );
+    }
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_multi_cluster_all_fanout_and_offline_member() {
+    let env_name = "PVECTL_TEST_WAVE3_ALL_TOK";
+    unsafe {
+        std::env::set_var(env_name, "secret-token");
+    }
+
+    let cluster_status_body = json!({
+        "data": [
+            { "id": "cluster", "type": "cluster", "name": "homelab", "quorate": 1, "nodes": 2 },
+            { "id": "node/pve01", "type": "node", "name": "pve01", "nodeid": 1, "online": 1 },
+            { "id": "node/pve03", "type": "node", "name": "pve03", "nodeid": 2, "online": 1 }
+        ]
+    });
+    let standalone_status_body = json!({
+        "data": [
+            { "id": "node/pve04", "type": "node", "name": "pve04", "online": 1 }
+        ]
+    });
+
+    let pve01 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&cluster_status_body))
+        .mount(&pve01)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/resources"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "id": "lxc/100", "type": "lxc", "node": "pve01", "status": "running", "name": "dns-a" },
+                { "id": "qemu/200", "type": "qemu", "node": "pve03", "status": "running", "name": "app" }
+            ]
+        })))
+        .expect(1)
+        .mount(&pve01)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/backup"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "id": "job-1", "schedule": "daily", "storage": "nas" }]
+        })))
+        .expect(2) // backup-schedule --all + backup-schedule ls --all
+        .mount(&pve01)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/log"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "id": "1", "time": 100, "node": "pve01", "pid": 1, "tag": "t", "msg": "old" },
+                { "id": "2", "time": 300, "node": "pve01", "pid": 2, "tag": "t", "msg": "newest" },
+                { "id": "3", "time": 200, "node": "pve01", "pid": 3, "tag": "t", "msg": "shared" }
+            ]
+        })))
+        .expect(1)
+        .mount(&pve01)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "storage": "local", "type": "dir" },
+                { "storage": "nas", "type": "nfs" }
+            ]
+        })))
+        .expect(1)
+        .mount(&pve01)
+        .await;
+
+    // pve03 is same cluster ("homelab"): inventory endpoints must NOT be hit when pve01 succeeds.
+    let pve03 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&cluster_status_body))
+        .mount(&pve03)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/resources"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .expect(0)
+        .mount(&pve03)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .expect(0)
+        .mount(&pve03)
+        .await;
+
+    // pve04 is standalone.
+    let pve04 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&standalone_status_body))
+        .mount(&pve04)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/resources"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "id": "lxc/100", "type": "lxc", "node": "pve04", "status": "running", "name": "dns-b" }
+            ]
+        })))
+        .expect(1)
+        .mount(&pve04)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/backup"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "id": "job-1", "schedule": "hourly", "storage": "usb" }]
+        })))
+        .expect(2)
+        .mount(&pve04)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/log"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "id": "9", "time": 250, "node": "pve04", "pid": 9, "tag": "t", "msg": "mid" },
+                { "id": "3", "time": 200, "node": "pve01", "pid": 3, "tag": "t", "msg": "shared" },
+                { "id": "10", "time": 50, "node": "pve04", "pid": 10, "tag": "t", "msg": "oldest" }
+            ]
+        })))
+        .expect(1)
+        .mount(&pve04)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "storage": "local", "type": "dir" },
+                { "storage": "usb", "type": "dir" }
+            ]
+        })))
+        .expect(1)
+        .mount(&pve04)
+        .await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg_path = tmp.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "{u1}"
+token_id = "root@pam!test"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve03"
+api_url = "{u3}"
+token_id = "root@pam!test"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve04"
+api_url = "{u4}"
+token_id = "root@pam!test"
+token_env = "{env_name}"
+"#,
+            u1 = pve01.uri(),
+            u3 = pve03.uri(),
+            u4 = pve04.uri(),
+        ),
+    )
+    .unwrap();
+
+    // 1. cluster resources --all (JSON + Table)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Resources(ClusterResourcesArgs {
+                    resource_type: None,
+                    all: true,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let res_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(res_json.as_array().unwrap().len(), 3);
+    assert!(res_json
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["cluster"] == "homelab" && r["id"] == "lxc/100" && r["node"] == "pve01"));
+    assert!(res_json
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["cluster"] == "pve04" && r["id"] == "lxc/100" && r["node"] == "pve04"));
+
+    let mut tbl = Vec::new();
+    // Avoid extra server hit by just verifying backup-schedule table below.
+    // 2. cluster backup-schedule --all (top-level) & ls --all (subcommand)
+    pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+                    all: true,
+                    command: None,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut tbl,
+    )
+    .await
+    .unwrap();
+    let tbl_str = String::from_utf8(tbl).unwrap();
+    assert!(tbl_str.contains("CLUSTER"));
+    assert!(tbl_str.contains("homelab"));
+    assert!(tbl_str.contains("pve04"));
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+                    all: false,
+                    command: Some(ClusterBackupScheduleCommands::Ls(ClusterBackupLsArgs {
+                        all: true,
+                    })),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let bkp_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(bkp_json.as_array().unwrap().len(), 2);
+
+    // 3. cluster log --all --limit 3 (deduplicated, newest-first, truncated)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Log(ClusterLogArgs {
+                    limit: 3,
+                    all: true,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let log_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let logs = log_json.as_array().unwrap();
+    assert_eq!(logs.len(), 3);
+    assert_eq!(logs[0]["time"], 300);
+    assert_eq!(logs[1]["time"], 250);
+    assert_eq!(logs[2]["time"], 200);
+
+    // 4. storage defs --all (both local definitions kept, homelab queried once)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::Defs(StorageDefsArgs { all: true })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let defs_json: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(defs_json.as_array().unwrap().len(), 4);
+
+    // 5. --all combined with -n pve04 fails with InvalidInput across all 4 commands.
+    for cmd in [
+        Commands::Cluster(ClusterArgs {
+            command: ClusterCommands::Resources(ClusterResourcesArgs {
+                resource_type: None,
+                all: true,
+            }),
+        }),
+        Commands::Cluster(ClusterArgs {
+            command: ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+                all: true,
+                command: None,
+            }),
+        }),
+        Commands::Cluster(ClusterArgs {
+            command: ClusterCommands::Log(ClusterLogArgs {
+                limit: 10,
+                all: true,
+            }),
+        }),
+        Commands::Storage(StorageArgs {
+            content: None,
+            active: false,
+            command: Some(StorageCommands::Defs(StorageDefsArgs { all: true })),
+        }),
+    ] {
+        let res = pvectl::run(
+            sample_cli(
+                cmd,
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                Some("pve04"),
+            ),
+            &mut Vec::new(),
+        )
+        .await;
+        assert!(matches!(res, Err(PvectlError::InvalidInput(_))));
+    }
+
+    // 6. Offline pve01 + online pve03 (homelab) + online pve04 (standalone): --all succeeds via pve03 + pve04.
+    let dead_uri = closed_loopback_uri();
+    let pve03_live = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&cluster_status_body))
+        .mount(&pve03_live)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "storage": "nas", "type": "nfs" }]
+        })))
+        .mount(&pve03_live)
+        .await;
+    let pve04_live = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&standalone_status_body))
+        .mount(&pve04_live)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "storage": "usb", "type": "dir" }]
+        })))
+        .mount(&pve04_live)
+        .await;
+    let off_cfg = tmp.path().join("offline.toml");
+    fs::write(
+        &off_cfg,
+        format!(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "{dead_uri}"
+token_id = "root@pam!test"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve03"
+api_url = "{u3}"
+token_id = "root@pam!test"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve04"
+api_url = "{u4}"
+token_id = "root@pam!test"
+token_env = "{env_name}"
+"#,
+            u3 = pve03_live.uri(),
+            u4 = pve04_live.uri(),
+        ),
+    )
+    .unwrap();
+    let mut off_out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::Defs(StorageDefsArgs { all: true })),
+            }),
+            off_cfg,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut off_out,
+    )
+    .await
+    .unwrap();
+    let off_json: serde_json::Value = serde_json::from_slice(&off_out).unwrap();
+    assert_eq!(off_json.as_array().unwrap().len(), 2);
 
     unsafe {
         std::env::remove_var(env_name);

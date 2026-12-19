@@ -8,7 +8,8 @@ use crate::cli::{
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text};
 use crate::commands::tasks::parse_upid_node;
-use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
+use crate::commands::{run_cluster_op, run_cluster_op_with_client};
+use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::write_output;
 use crate::pve::MultiNodeCoordinator;
@@ -68,10 +69,8 @@ fn render_sdn_action(
 }
 
 async fn run_zones_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
-    let mut zones = client.get_sdn_zones().await?;
+    let mut zones =
+        run_cluster_op(cfg, |client| async move { client.get_sdn_zones().await }).await?;
     zones.sort_by(|a, b| a.zone.cmp(&b.zone));
     let rows: Vec<Vec<String>> = zones
         .iter()
@@ -139,10 +138,11 @@ async fn run_zones_create(
     out: &mut dyn Write,
 ) -> Result<()> {
     let payload = build_sdn_zone_create_payload(&args)?;
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
-    client.create_sdn_zone(&payload).await?;
+    run_cluster_op(cfg, |client| {
+        let payload = payload.clone();
+        async move { client.create_sdn_zone(&payload).await }
+    })
+    .await?;
     render_sdn_action(
         "sdn/zone",
         args.zone.trim(),
@@ -160,18 +160,18 @@ async fn run_zones_rm(zone: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> 
             "zone ID must not be empty".to_string(),
         ));
     }
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
-    client.delete_sdn_zone(trimmed).await?;
+    let zone_owned = trimmed.to_string();
+    run_cluster_op(cfg, |client| {
+        let zone_owned = zone_owned.clone();
+        async move { client.delete_sdn_zone(&zone_owned).await }
+    })
+    .await?;
     render_sdn_action("sdn/zone", trimmed, "deleted", None, cfg.output, out)
 }
 
 async fn run_vnets_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
-    let mut vnets = client.get_sdn_vnets().await?;
+    let mut vnets =
+        run_cluster_op(cfg, |client| async move { client.get_sdn_vnets().await }).await?;
     vnets.sort_by(|a, b| a.vnet.cmp(&b.vnet));
     let rows: Vec<Vec<String>> = vnets
         .iter()
@@ -232,10 +232,11 @@ async fn run_vnets_create(
     out: &mut dyn Write,
 ) -> Result<()> {
     let payload = build_sdn_vnet_create_payload(&args)?;
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
-    client.create_sdn_vnet(&payload).await?;
+    run_cluster_op(cfg, |client| {
+        let payload = payload.clone();
+        async move { client.create_sdn_vnet(&payload).await }
+    })
+    .await?;
     render_sdn_action(
         "sdn/vnet",
         args.vnet.trim(),
@@ -253,22 +254,24 @@ async fn run_vnets_rm(vnet: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> 
             "vnet ID must not be empty".to_string(),
         ));
     }
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
-    client.delete_sdn_vnet(trimmed).await?;
+    let vnet_owned = trimmed.to_string();
+    run_cluster_op(cfg, |client| {
+        let vnet_owned = vnet_owned.clone();
+        async move { client.delete_sdn_vnet(&vnet_owned).await }
+    })
+    .await?;
     render_sdn_action("sdn/vnet", trimmed, "deleted", None, cfg.output, out)
 }
 
 async fn run_apply(wait: bool, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
-    let result = client.apply_sdn().await?;
+    let (result, used_node, client) =
+        run_cluster_op_with_client(cfg, |client, _| async move { client.apply_sdn().await })
+            .await?;
 
     let task_status = if wait {
         if let Some(upid) = result.as_str().filter(|s| s.trim().starts_with("UPID:")) {
-            let poll_node = parse_upid_node(upid).unwrap_or(&nodes[0].name);
+            let poll_node = parse_upid_node(upid).unwrap_or(&used_node.name);
             let poll_client = match cfg.nodes.iter().find(|n| n.name == poll_node) {
                 Some(nc) => coord.client_for_node(nc)?,
                 None => client.clone(),

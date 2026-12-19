@@ -12,12 +12,10 @@ use crate::cli::{
     AccessUsersCommands,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text};
-use crate::commands::resolve_secret_input;
-use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
+use crate::commands::{resolve_secret_input, run_cluster_op};
+use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
-use crate::pve::client::ProxmoxClient;
-use crate::pve::MultiNodeCoordinator;
 
 /// Dispatch `pvectl access` subcommands.
 pub async fn run(args: AccessArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
@@ -75,12 +73,6 @@ pub async fn run(args: AccessArgs, cfg: &ResolvedConfig, out: &mut dyn Write) ->
     }
 }
 
-fn primary_cluster_client(cfg: &ResolvedConfig) -> Result<ProxmoxClient> {
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    coord.client_for_node(nodes[0])
-}
-
 fn render_access_action(
     resource: &str,
     id: &str,
@@ -119,8 +111,7 @@ fn render_access_action(
 }
 
 async fn run_users_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let client = primary_cluster_client(cfg)?;
-    let mut users = client.get_users().await?;
+    let mut users = run_cluster_op(cfg, |client| async move { client.get_users().await }).await?;
     users.sort_by(|a, b| a.userid.cmp(&b.userid));
     let rows: Vec<Vec<String>> = users
         .iter()
@@ -215,8 +206,11 @@ async fn run_users_create(
     out: &mut dyn Write,
 ) -> Result<()> {
     let payload = build_user_create_payload(&args)?;
-    let client = primary_cluster_client(cfg)?;
-    client.create_user(&payload).await?;
+    run_cluster_op(cfg, |client| {
+        let payload = payload.clone();
+        async move { client.create_user(&payload).await }
+    })
+    .await?;
     render_access_action("user", args.userid.trim(), "created", None, cfg.output, out)
 }
 
@@ -227,14 +221,17 @@ async fn run_users_rm(userid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -
             "userid must not be empty".to_string(),
         ));
     }
-    let client = primary_cluster_client(cfg)?;
-    client.delete_user(trimmed).await?;
+    let user_owned = trimmed.to_string();
+    run_cluster_op(cfg, |client| {
+        let user_owned = user_owned.clone();
+        async move { client.delete_user(&user_owned).await }
+    })
+    .await?;
     render_access_action("user", trimmed, "deleted", None, cfg.output, out)
 }
 
 async fn run_roles_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let client = primary_cluster_client(cfg)?;
-    let mut roles = client.get_roles().await?;
+    let mut roles = run_cluster_op(cfg, |client| async move { client.get_roles().await }).await?;
     roles.sort_by(|a, b| a.roleid.cmp(&b.roleid));
     let rows: Vec<Vec<String>> = roles
         .iter()
@@ -268,8 +265,14 @@ async fn run_roles_create(
             "roleid and --privs must not be empty".to_string(),
         ));
     }
-    let client = primary_cluster_client(cfg)?;
-    client.create_role(roleid, privs).await?;
+    let role_owned = roleid.to_string();
+    let privs_owned = privs.to_string();
+    run_cluster_op(cfg, |client| {
+        let role_owned = role_owned.clone();
+        let privs_owned = privs_owned.clone();
+        async move { client.create_role(&role_owned, &privs_owned).await }
+    })
+    .await?;
     render_access_action("role", roleid, "created", Some(privs), cfg.output, out)
 }
 
@@ -285,8 +288,15 @@ async fn run_roles_update(
             "roleid and --privs must not be empty".to_string(),
         ));
     }
-    let client = primary_cluster_client(cfg)?;
-    client.update_role(roleid, privs, args.append).await?;
+    let role_owned = roleid.to_string();
+    let privs_owned = privs.to_string();
+    let append = args.append;
+    run_cluster_op(cfg, |client| {
+        let role_owned = role_owned.clone();
+        let privs_owned = privs_owned.clone();
+        async move { client.update_role(&role_owned, &privs_owned, append).await }
+    })
+    .await?;
     render_access_action("role", roleid, "updated", Some(privs), cfg.output, out)
 }
 
@@ -297,14 +307,17 @@ async fn run_roles_rm(roleid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -
             "roleid must not be empty".to_string(),
         ));
     }
-    let client = primary_cluster_client(cfg)?;
-    client.delete_role(trimmed).await?;
+    let role_owned = trimmed.to_string();
+    run_cluster_op(cfg, |client| {
+        let role_owned = role_owned.clone();
+        async move { client.delete_role(&role_owned).await }
+    })
+    .await?;
     render_access_action("role", trimmed, "deleted", None, cfg.output, out)
 }
 
 async fn run_acls_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let client = primary_cluster_client(cfg)?;
-    let mut acls = client.get_acls().await?;
+    let mut acls = run_cluster_op(cfg, |client| async move { client.get_acls().await }).await?;
     acls.sort_by(|a, b| {
         a.path
             .cmp(&b.path)
@@ -384,8 +397,11 @@ async fn run_acls_set(
     out: &mut dyn Write,
 ) -> Result<()> {
     let payload = build_acl_set_payload(&args)?;
-    let client = primary_cluster_client(cfg)?;
-    client.update_acl(&payload).await?;
+    run_cluster_op(cfg, |client| {
+        let payload = payload.clone();
+        async move { client.update_acl(&payload).await }
+    })
+    .await?;
     let action = if args.delete { "deleted" } else { "updated" };
     render_access_action(
         "acl",
@@ -404,8 +420,12 @@ async fn run_token_ls(userid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -
             "userid must not be empty".to_string(),
         ));
     }
-    let client = primary_cluster_client(cfg)?;
-    let mut tokens = client.get_user_tokens(user).await?;
+    let user_owned = user.to_string();
+    let mut tokens = run_cluster_op(cfg, |client| {
+        let user_owned = user_owned.clone();
+        async move { client.get_user_tokens(&user_owned).await }
+    })
+    .await?;
     tokens.sort_by(|a, b| a.tokenid.cmp(&b.tokenid));
     let rows: Vec<Vec<String>> = tokens
         .iter()
@@ -457,10 +477,20 @@ async fn run_token_create(
     if let Some(c) = args.comment {
         map.insert("comment".to_string(), Value::String(c));
     }
-    let client = primary_cluster_client(cfg)?;
-    let created = client
-        .create_user_token(userid, tokenid, &Value::Object(map))
-        .await?;
+    let payload = Value::Object(map);
+    let user_owned = userid.to_string();
+    let tok_owned = tokenid.to_string();
+    let created = run_cluster_op(cfg, |client| {
+        let user_owned = user_owned.clone();
+        let tok_owned = tok_owned.clone();
+        let payload = payload.clone();
+        async move {
+            client
+                .create_user_token(&user_owned, &tok_owned, &payload)
+                .await
+        }
+    })
+    .await?;
     let full = if created.full_tokenid.is_empty() {
         format!("{userid}!{tokenid}")
     } else {
@@ -500,15 +530,20 @@ async fn run_token_rm(
             "userid and tokenid must not be empty".to_string(),
         ));
     }
-    let client = primary_cluster_client(cfg)?;
-    client.delete_user_token(user, tok).await?;
+    let user_owned = user.to_string();
+    let tok_owned = tok.to_string();
+    run_cluster_op(cfg, |client| {
+        let user_owned = user_owned.clone();
+        let tok_owned = tok_owned.clone();
+        async move { client.delete_user_token(&user_owned, &tok_owned).await }
+    })
+    .await?;
     let full = format!("{user}!{tok}");
     render_access_action("token", &full, "deleted", None, cfg.output, out)
 }
 
 async fn run_groups_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let client = primary_cluster_client(cfg)?;
-    let mut groups = client.get_groups().await?;
+    let mut groups = run_cluster_op(cfg, |client| async move { client.get_groups().await }).await?;
     groups.sort_by(|a, b| a.groupid.cmp(&b.groupid));
     let rows: Vec<Vec<String>> = groups
         .iter()
@@ -546,8 +581,12 @@ async fn run_groups_create(
     if let Some(c) = comment {
         map.insert("comment".to_string(), Value::String(c.to_string()));
     }
-    let client = primary_cluster_client(cfg)?;
-    client.create_group(&Value::Object(map)).await?;
+    let payload = Value::Object(map);
+    run_cluster_op(cfg, |client| {
+        let payload = payload.clone();
+        async move { client.create_group(&payload).await }
+    })
+    .await?;
     render_access_action("group", trimmed, "created", comment, cfg.output, out)
 }
 
@@ -572,8 +611,14 @@ async fn run_groups_update(
             "access groups update requires --comment".to_string(),
         ));
     }
-    let client = primary_cluster_client(cfg)?;
-    client.update_group(trimmed, &Value::Object(map)).await?;
+    let payload = Value::Object(map);
+    let group_owned = trimmed.to_string();
+    run_cluster_op(cfg, |client| {
+        let group_owned = group_owned.clone();
+        let payload = payload.clone();
+        async move { client.update_group(&group_owned, &payload).await }
+    })
+    .await?;
     render_access_action("group", trimmed, "updated", comment, cfg.output, out)
 }
 
@@ -584,14 +629,18 @@ async fn run_groups_rm(groupid: &str, cfg: &ResolvedConfig, out: &mut dyn Write)
             "groupid must not be empty".to_string(),
         ));
     }
-    let client = primary_cluster_client(cfg)?;
-    client.delete_group(trimmed).await?;
+    let group_owned = trimmed.to_string();
+    run_cluster_op(cfg, |client| {
+        let group_owned = group_owned.clone();
+        async move { client.delete_group(&group_owned).await }
+    })
+    .await?;
     render_access_action("group", trimmed, "deleted", None, cfg.output, out)
 }
 
 async fn run_domains_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let client = primary_cluster_client(cfg)?;
-    let mut domains = client.get_domains().await?;
+    let mut domains =
+        run_cluster_op(cfg, |client| async move { client.get_domains().await }).await?;
     domains.sort_by(|a, b| a.realm.cmp(&b.realm));
     let rows: Vec<Vec<String>> = domains
         .iter()
@@ -659,8 +708,13 @@ async fn run_domains_sync(
     out: &mut dyn Write,
 ) -> Result<()> {
     let payload = build_domain_sync_payload(&args)?;
-    let client = primary_cluster_client(cfg)?;
-    let res = client.sync_domain(args.realm.trim(), &payload).await?;
+    let realm_owned = args.realm.trim().to_string();
+    let res = run_cluster_op(cfg, |client| {
+        let realm_owned = realm_owned.clone();
+        let payload = payload.clone();
+        async move { client.sync_domain(&realm_owned, &payload).await }
+    })
+    .await?;
     let detail = res.as_str().map(ToString::to_string);
     let action = if args.dry_run { "dry-run" } else { "synced" };
     render_access_action(

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io::Write;
 use std::sync::Arc;
 
@@ -9,11 +10,11 @@ use tokio::sync::Semaphore;
 
 use crate::cli::{
     StorageArgs, StorageCommands, StorageContentArgs, StorageDefAddArgs, StorageDefUpdateArgs,
-    StorageDownloadArgs, StoragePruneBackupsArgs, StorageRmArgs, StorageScanArgs, StorageScanType,
-    StorageUploadArgs,
+    StorageDefsArgs, StorageDownloadArgs, StoragePruneBackupsArgs, StorageRmArgs, StorageScanArgs,
+    StorageScanType, StorageUploadArgs,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text};
-use crate::commands::resolve_secret_input;
+use crate::commands::{emit_warnings, resolve_secret_input, run_cluster_op};
 use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_bytes, style_status, write_output};
@@ -25,7 +26,7 @@ use crate::pve::MultiNodeCoordinator;
 pub async fn run(args: StorageArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     match args.command {
         None => run_list(args, cfg, out).await,
-        Some(StorageCommands::Defs) => run_defs(cfg, out).await,
+        Some(StorageCommands::Defs(defs_args)) => run_defs(defs_args, cfg, out).await,
         Some(StorageCommands::Info { volid }) => run_info(&volid, cfg, out).await,
         Some(StorageCommands::Scan(s)) => run_scan(*s, cfg, out).await,
         Some(StorageCommands::Upload(u)) => run_upload(u, cfg, out).await,
@@ -461,10 +462,11 @@ async fn run_def_add(
     out: &mut dyn Write,
 ) -> Result<()> {
     let payload = build_storage_def_add_payload(&args)?;
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
-    client.add_storage_definition(&payload).await?;
+    run_cluster_op(cfg, |client| {
+        let payload = payload.clone();
+        async move { client.add_storage_definition(&payload).await }
+    })
+    .await?;
     render_storage_def_action(
         args.storage.trim(),
         "created",
@@ -486,10 +488,17 @@ async fn run_def_update(
         ));
     }
     let payload = build_storage_def_update_payload(&args)?;
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
-    client.update_storage_definition(storage, &payload).await?;
+    let storage_owned = storage.to_string();
+    run_cluster_op(cfg, |client| {
+        let storage_owned = storage_owned.clone();
+        let payload = payload.clone();
+        async move {
+            client
+                .update_storage_definition(&storage_owned, &payload)
+                .await
+        }
+    })
+    .await?;
     render_storage_def_action(storage, "updated", None, cfg.output, out)
 }
 
@@ -500,23 +509,57 @@ async fn run_def_rm(storage: &str, cfg: &ResolvedConfig, out: &mut dyn Write) ->
             "storage ID must not be empty".to_string(),
         ));
     }
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
-    client.delete_storage_definition(trimmed).await?;
+    let storage_owned = trimmed.to_string();
+    run_cluster_op(cfg, |client| {
+        let storage_owned = storage_owned.clone();
+        async move { client.delete_storage_definition(&storage_owned).await }
+    })
+    .await?;
     render_storage_def_action(trimmed, "deleted", None, cfg.output, out)
 }
 
-async fn run_defs(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
-    let mut defs: Vec<StorageDefinition> = client.get_storage_definitions().await?;
-    defs.sort_by(|a, b| a.storage.cmp(&b.storage));
+async fn run_defs(args: StorageDefsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    if args.all && cfg.default_node.is_some() {
+        return Err(PvectlError::InvalidInput(
+            "cannot specify both --node and --all".to_string(),
+        ));
+    }
+    let defs: Vec<StorageDefinition> = if args.all {
+        let coord = MultiNodeCoordinator::from_config(cfg);
+        let (batches, warnings) = coord
+            .fanout_clusters(cfg, |client, _| async move {
+                client.get_storage_definitions().await
+            })
+            .await?;
+        emit_warnings(&warnings);
+        let mut seen = HashSet::new();
+        let mut merged = Vec::new();
+        for (target, batch) in batches {
+            for mut def in batch {
+                if seen.insert((target.key.clone(), def.storage.clone())) {
+                    def.cluster = Some(target.label.clone());
+                    merged.push(def);
+                }
+            }
+        }
+        merged.sort_by(|a, b| {
+            a.cluster
+                .cmp(&b.cluster)
+                .then_with(|| a.storage.cmp(&b.storage))
+        });
+        merged
+    } else {
+        let mut defs = run_cluster_op(cfg, |client| async move {
+            client.get_storage_definitions().await
+        })
+        .await?;
+        defs.sort_by(|a, b| a.storage.cmp(&b.storage));
+        defs
+    };
     let rows: Vec<Vec<String>> = defs
         .iter()
         .map(|d| {
-            vec![
+            let mut row = vec![
                 d.storage.clone(),
                 opt_text(d.storage_type.as_deref()),
                 opt_text(d.content.as_deref()),
@@ -528,16 +571,21 @@ async fn run_defs(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
                     Some(true) => "no".to_string(),
                     _ => "yes".to_string(),
                 },
-            ]
+            ];
+            if args.all {
+                row.insert(0, opt_text(d.cluster.as_deref()));
+            }
+            row
         })
         .collect();
-    write_output(
-        out,
-        cfg.output,
-        &["STORAGE", "TYPE", "CONTENT", "NODES", "SHARED", "ENABLED"],
-        rows,
-        &defs,
-    )
+    let headers: &[&str] = if args.all {
+        &[
+            "CLUSTER", "STORAGE", "TYPE", "CONTENT", "NODES", "SHARED", "ENABLED",
+        ]
+    } else {
+        &["STORAGE", "TYPE", "CONTENT", "NODES", "SHARED", "ENABLED"]
+    };
+    write_output(out, cfg.output, headers, rows, &defs)
 }
 
 async fn run_info(volid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {

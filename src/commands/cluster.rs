@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::io::Write;
 
 use chrono::DateTime;
@@ -5,22 +6,23 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::cli::{
-    ClusterArgs, ClusterBackupCreateArgs, ClusterBackupScheduleArgs, ClusterBackupScheduleCommands,
-    ClusterBackupUpdateArgs, ClusterCommands, ClusterCreateArgs, ClusterHaAddArgs, ClusterHaArgs,
-    ClusterHaCommands, ClusterHaUpdateArgs, ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs,
-    ClusterMappingCommands, ClusterMappingKind, ClusterMappingSetArgs, ClusterMetricCreateArgs,
-    ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands, ClusterNotificationsArgs,
-    ClusterNotificationsCommands, ClusterOptionsArgs, ClusterOptionsCommands,
-    ClusterOptionsSetArgs, ClusterPoolArgs, ClusterPoolCommands, ClusterPoolUpdateArgs,
-    ClusterReplicationArgs, ClusterReplicationCommands, ClusterReplicationCreateArgs,
-    ClusterReplicationUpdateArgs, ClusterResourcesArgs,
+    ClusterArgs, ClusterBackupCreateArgs, ClusterBackupLsArgs, ClusterBackupScheduleArgs,
+    ClusterBackupScheduleCommands, ClusterBackupUpdateArgs, ClusterCommands, ClusterCreateArgs,
+    ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands, ClusterHaUpdateArgs, ClusterJoinArgs,
+    ClusterLogArgs, ClusterMappingArgs, ClusterMappingCommands, ClusterMappingKind,
+    ClusterMappingSetArgs, ClusterMetricCreateArgs, ClusterMetricUpdateArgs, ClusterMetricsArgs,
+    ClusterMetricsCommands, ClusterNotificationsArgs, ClusterNotificationsCommands,
+    ClusterOptionsArgs, ClusterOptionsCommands, ClusterOptionsSetArgs, ClusterPoolArgs,
+    ClusterPoolCommands, ClusterPoolUpdateArgs, ClusterReplicationArgs, ClusterReplicationCommands,
+    ClusterReplicationCreateArgs, ClusterReplicationUpdateArgs, ClusterResourcesArgs,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text as opt_str, resolve_single_node};
-use crate::commands::resolve_secret_input;
-use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
+use crate::commands::{
+    emit_warnings, resolve_secret_input, run_cluster_op, run_cluster_op_with_client,
+};
+use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_bytes, style_status, write_output};
-use crate::pve::client::ProxmoxClient;
 use crate::pve::models::ClusterStatus;
 use crate::pve::MultiNodeCoordinator;
 
@@ -156,10 +158,13 @@ pub fn render_cluster_status(
     }
 }
 
-fn primary_cluster_client(cfg: &ResolvedConfig) -> Result<ProxmoxClient> {
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    coord.client_for_node(nodes[0])
+fn ensure_all_compatible(all: bool, cfg: &ResolvedConfig) -> Result<()> {
+    if all && cfg.default_node.is_some() {
+        return Err(PvectlError::InvalidInput(
+            "cannot specify both --node and --all".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 fn render_cluster_action(
@@ -208,10 +213,12 @@ async fn run_mapping(
         ClusterMappingKind::Pci(a) => ("pci", a),
         ClusterMappingKind::Usb(a) => ("usb", a),
     };
-    let client = primary_cluster_client(cfg)?;
     match kind_args.command.unwrap_or(ClusterMappingCommands::Ls) {
         ClusterMappingCommands::Ls => {
-            let mut items = client.get_cluster_mappings(kind).await?;
+            let mut items = run_cluster_op(cfg, |client| async move {
+                client.get_cluster_mappings(kind).await
+            })
+            .await?;
             items.sort_by(|a, b| a.id.cmp(&b.id));
             let rows: Vec<Vec<String>> = items
                 .iter()
@@ -237,7 +244,10 @@ async fn run_mapping(
                 ));
             }
             let payload_map = build_mapping_map(&set_args)?;
-            let existing = client.get_cluster_mappings(kind).await?;
+            let (existing, _, client) = run_cluster_op_with_client(cfg, |client, _| async move {
+                client.get_cluster_mappings(kind).await
+            })
+            .await?;
             let action = if existing.iter().any(|m| m.id == id) {
                 client
                     .update_cluster_mapping(kind, id, &Value::Object(payload_map))
@@ -263,7 +273,12 @@ async fn run_mapping(
         }
         ClusterMappingCommands::Rm { id } => {
             let trimmed = id.trim();
-            client.delete_cluster_mapping(kind, trimmed).await?;
+            let id_owned = trimmed.to_string();
+            run_cluster_op(cfg, |client| {
+                let id_owned = id_owned.clone();
+                async move { client.delete_cluster_mapping(kind, &id_owned).await }
+            })
+            .await?;
             render_cluster_action(
                 &format!("mapping/{kind}"),
                 trimmed,
@@ -290,8 +305,48 @@ pub(crate) fn build_mapping_map(args: &ClusterMappingSetArgs) -> Result<Map<Stri
 }
 
 async fn run_log(args: ClusterLogArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let client = primary_cluster_client(cfg)?;
-    let entries = client.get_cluster_log(Some(args.limit)).await?;
+    ensure_all_compatible(args.all, cfg)?;
+    let limit = args.limit;
+    let entries = if args.all {
+        let coord = MultiNodeCoordinator::from_config(cfg);
+        let (batches, warnings) = coord
+            .fanout_clusters(cfg, |client, _| async move {
+                client.get_cluster_log(Some(limit)).await
+            })
+            .await?;
+        emit_warnings(&warnings);
+        let mut seen = HashSet::new();
+        let mut merged = Vec::new();
+        for (target, batch) in batches {
+            for mut entry in batch {
+                let key = (
+                    entry.time,
+                    entry.node.clone(),
+                    entry.pid,
+                    entry.tag.clone(),
+                    entry.msg.clone(),
+                );
+                if seen.insert(key) {
+                    entry.cluster = Some(target.label.clone());
+                    merged.push(entry);
+                }
+            }
+        }
+        merged.sort_by(|a, b| {
+            b.time
+                .cmp(&a.time)
+                .then_with(|| a.node.cmp(&b.node))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        merged.truncate(limit);
+        merged
+    } else {
+        run_cluster_op(cfg, |client| async move {
+            client.get_cluster_log(Some(limit)).await
+        })
+        .await?
+    };
+
     let rows: Vec<Vec<String>> = entries
         .iter()
         .map(|e| {
@@ -300,7 +355,7 @@ async fn run_log(args: ClusterLogArgs, cfg: &ResolvedConfig, out: &mut dyn Write
                 .and_then(|t| DateTime::from_timestamp(t, 0))
                 .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
                 .unwrap_or_else(|| "-".to_string());
-            vec![
+            let mut row = vec![
                 time_str,
                 opt_str(e.node.as_deref()),
                 opt_str(e.user.as_deref()),
@@ -309,16 +364,19 @@ async fn run_log(args: ClusterLogArgs, cfg: &ResolvedConfig, out: &mut dyn Write
                     .map(|p| p.to_string())
                     .unwrap_or_else(|| "-".to_string()),
                 opt_str(e.msg.as_deref()),
-            ]
+            ];
+            if args.all {
+                row.insert(0, opt_str(e.cluster.as_deref()));
+            }
+            row
         })
         .collect();
-    write_output(
-        out,
-        cfg.output,
-        &["TIME", "NODE", "USER", "TAG", "PRI", "MESSAGE"],
-        rows,
-        &entries,
-    )
+    let headers: &[&str] = if args.all {
+        &["CLUSTER", "TIME", "NODE", "USER", "TAG", "PRI", "MESSAGE"]
+    } else {
+        &["TIME", "NODE", "USER", "TAG", "PRI", "MESSAGE"]
+    };
+    write_output(out, cfg.output, headers, rows, &entries)
 }
 
 pub(crate) fn build_backup_create_payload(args: &ClusterBackupCreateArgs) -> Result<Value> {
@@ -396,11 +454,43 @@ async fn run_backup_schedule(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let client = primary_cluster_client(cfg)?;
-    match args.command.unwrap_or(ClusterBackupScheduleCommands::Ls) {
-        ClusterBackupScheduleCommands::Ls => {
-            let mut items = client.get_backup_schedules().await?;
-            items.sort_by(|a, b| a.id.cmp(&b.id));
+    match args
+        .command
+        .unwrap_or_else(|| ClusterBackupScheduleCommands::Ls(ClusterBackupLsArgs::default()))
+    {
+        ClusterBackupScheduleCommands::Ls(ls_args) => {
+            let all = args.all || ls_args.all;
+            ensure_all_compatible(all, cfg)?;
+            let items = if all {
+                let coord = MultiNodeCoordinator::from_config(cfg);
+                let (batches, warnings) = coord
+                    .fanout_clusters(cfg, |client, _| async move {
+                        client.get_backup_schedules().await
+                    })
+                    .await?;
+                emit_warnings(&warnings);
+                let mut seen = HashSet::new();
+                let mut merged = Vec::new();
+                for (target, batch) in batches {
+                    for mut item in batch {
+                        if seen.insert((target.key.clone(), item.id.clone())) {
+                            item.cluster = Some(target.label.clone());
+                            merged.push(item);
+                        }
+                    }
+                }
+                merged.sort_by(|a, b| a.cluster.cmp(&b.cluster).then_with(|| a.id.cmp(&b.id)));
+                merged
+            } else {
+                let mut items =
+                    run_cluster_op(
+                        cfg,
+                        |client| async move { client.get_backup_schedules().await },
+                    )
+                    .await?;
+                items.sort_by(|a, b| a.id.cmp(&b.id));
+                items
+            };
             let rows: Vec<Vec<String>> = items
                 .iter()
                 .map(|b| {
@@ -419,7 +509,7 @@ async fn run_backup_schedule(
                     } else {
                         enabled.to_string()
                     };
-                    vec![
+                    let mut row = vec![
                         b.id.clone(),
                         opt_str(b.schedule.as_deref()),
                         opt_str(b.storage.as_deref()),
@@ -428,22 +518,37 @@ async fn run_backup_schedule(
                         opt_str(b.mode.as_deref()),
                         enabled_cell,
                         opt_str(b.comment.as_deref()),
-                    ]
+                    ];
+                    if all {
+                        row.insert(0, opt_str(b.cluster.as_deref()));
+                    }
+                    row
                 })
                 .collect();
-            write_output(
-                out,
-                cfg.output,
+            let headers: &[&str] = if all {
+                &[
+                    "CLUSTER", "ID", "SCHEDULE", "STORAGE", "NODE", "TARGET", "MODE", "ENABLED",
+                    "COMMENT",
+                ]
+            } else {
                 &[
                     "ID", "SCHEDULE", "STORAGE", "NODE", "TARGET", "MODE", "ENABLED", "COMMENT",
-                ],
-                rows,
-                &items,
-            )
+                ]
+            };
+            write_output(out, cfg.output, headers, rows, &items)
         }
         ClusterBackupScheduleCommands::Create(create_args) => {
+            if args.all {
+                return Err(PvectlError::InvalidInput(
+                    "--all is only supported for `cluster backup-schedule ls`".to_string(),
+                ));
+            }
             let payload = build_backup_create_payload(&create_args)?;
-            let created = client.create_backup_schedule(&payload).await?;
+            let created = run_cluster_op(cfg, |client| {
+                let payload = payload.clone();
+                async move { client.create_backup_schedule(&payload).await }
+            })
+            .await?;
             let id = created
                 .get("id")
                 .and_then(|v| v.as_str())
@@ -458,10 +563,19 @@ async fn run_backup_schedule(
             )
         }
         ClusterBackupScheduleCommands::Update(update_args) => {
+            if args.all {
+                return Err(PvectlError::InvalidInput(
+                    "--all is only supported for `cluster backup-schedule ls`".to_string(),
+                ));
+            }
             let payload = build_backup_update_payload(&update_args)?;
-            client
-                .update_backup_schedule(update_args.id.trim(), &payload)
-                .await?;
+            let id_owned = update_args.id.trim().to_string();
+            run_cluster_op(cfg, |client| {
+                let id_owned = id_owned.clone();
+                let payload = payload.clone();
+                async move { client.update_backup_schedule(&id_owned, &payload).await }
+            })
+            .await?;
             render_cluster_action(
                 "backup-schedule",
                 update_args.id.trim(),
@@ -472,7 +586,17 @@ async fn run_backup_schedule(
             )
         }
         ClusterBackupScheduleCommands::Rm { id } => {
-            client.delete_backup_schedule(id.trim()).await?;
+            if args.all {
+                return Err(PvectlError::InvalidInput(
+                    "--all is only supported for `cluster backup-schedule ls`".to_string(),
+                ));
+            }
+            let id_owned = id.trim().to_string();
+            run_cluster_op(cfg, |client| {
+                let id_owned = id_owned.clone();
+                async move { client.delete_backup_schedule(&id_owned).await }
+            })
+            .await?;
             render_cluster_action(
                 "backup-schedule",
                 id.trim(),
@@ -543,10 +667,11 @@ pub(crate) fn build_ha_update_payload(args: &ClusterHaUpdateArgs) -> Result<Valu
 }
 
 async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let client = primary_cluster_client(cfg)?;
     match args.command.unwrap_or(ClusterHaCommands::Ls) {
         ClusterHaCommands::Ls => {
-            let mut items = client.get_ha_resources().await?;
+            let mut items =
+                run_cluster_op(cfg, |client| async move { client.get_ha_resources().await })
+                    .await?;
             items.sort_by(|a, b| a.sid.cmp(&b.sid));
             let rows: Vec<Vec<String>> = items
                 .iter()
@@ -589,7 +714,8 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
             )
         }
         ClusterHaCommands::Groups => {
-            let mut groups = client.get_ha_groups().await?;
+            let mut groups =
+                run_cluster_op(cfg, |client| async move { client.get_ha_groups().await }).await?;
             groups.sort_by(|a, b| a.group.cmp(&b.group));
             let rows: Vec<Vec<String>> = groups
                 .iter()
@@ -617,7 +743,11 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
         }
         ClusterHaCommands::Add(add_args) => {
             let payload = build_ha_add_payload(&add_args)?;
-            client.add_ha_resource(&payload).await?;
+            run_cluster_op(cfg, |client| {
+                let payload = payload.clone();
+                async move { client.add_ha_resource(&payload).await }
+            })
+            .await?;
             render_cluster_action(
                 "ha",
                 add_args.sid.trim(),
@@ -629,9 +759,13 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
         }
         ClusterHaCommands::Update(update_args) => {
             let payload = build_ha_update_payload(&update_args)?;
-            client
-                .update_ha_resource(update_args.sid.trim(), &payload)
-                .await?;
+            let sid_owned = update_args.sid.trim().to_string();
+            run_cluster_op(cfg, |client| {
+                let sid_owned = sid_owned.clone();
+                let payload = payload.clone();
+                async move { client.update_ha_resource(&sid_owned, &payload).await }
+            })
+            .await?;
             render_cluster_action(
                 "ha",
                 update_args.sid.trim(),
@@ -642,7 +776,12 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
             )
         }
         ClusterHaCommands::Rm { sid } => {
-            client.delete_ha_resource(sid.trim()).await?;
+            let sid_owned = sid.trim().to_string();
+            run_cluster_op(cfg, |client| {
+                let sid_owned = sid_owned.clone();
+                async move { client.delete_ha_resource(&sid_owned).await }
+            })
+            .await?;
             render_cluster_action("ha", sid.trim(), "deleted", None, cfg.output, out)
         }
     }
@@ -674,10 +813,10 @@ pub(crate) fn build_pool_update_payload(args: &ClusterPoolUpdateArgs) -> Result<
 }
 
 async fn run_pool(args: ClusterPoolArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let client = primary_cluster_client(cfg)?;
     match args.command.unwrap_or(ClusterPoolCommands::Ls) {
         ClusterPoolCommands::Ls => {
-            let mut pools = client.get_pools().await?;
+            let mut pools =
+                run_cluster_op(cfg, |client| async move { client.get_pools().await }).await?;
             pools.sort_by(|a, b| a.poolid.cmp(&b.poolid));
             let rows: Vec<Vec<String>> = pools
                 .iter()
@@ -686,7 +825,12 @@ async fn run_pool(args: ClusterPoolArgs, cfg: &ResolvedConfig, out: &mut dyn Wri
             write_output(out, cfg.output, &["POOL", "COMMENT"], rows, &pools)
         }
         ClusterPoolCommands::Show { poolid } => {
-            let details = client.get_pool(poolid.trim()).await?;
+            let pool_owned = poolid.trim().to_string();
+            let details = run_cluster_op(cfg, |client| {
+                let pool_owned = pool_owned.clone();
+                async move { client.get_pool(&pool_owned).await }
+            })
+            .await?;
             if cfg.output == OutputFormat::Table {
                 let comment = opt_str(details.comment.as_deref());
                 writeln!(out, "Pool: {}  Comment: {comment}", details.poolid)?;
@@ -729,14 +873,29 @@ async fn run_pool(args: ClusterPoolArgs, cfg: &ResolvedConfig, out: &mut dyn Wri
                     "poolid must not be empty".to_string(),
                 ));
             }
-            client.create_pool(id, comment.as_deref()).await?;
+            let id_owned = id.to_string();
+            let comment_owned = comment.clone();
+            run_cluster_op(cfg, |client| {
+                let id_owned = id_owned.clone();
+                let comment_owned = comment_owned.clone();
+                async move {
+                    client
+                        .create_pool(&id_owned, comment_owned.as_deref())
+                        .await
+                }
+            })
+            .await?;
             render_cluster_action("pool", id, "created", comment.as_deref(), cfg.output, out)
         }
         ClusterPoolCommands::Update(update_args) => {
             let payload = build_pool_update_payload(&update_args)?;
-            client
-                .update_pool(update_args.poolid.trim(), &payload)
-                .await?;
+            let pool_owned = update_args.poolid.trim().to_string();
+            run_cluster_op(cfg, |client| {
+                let pool_owned = pool_owned.clone();
+                let payload = payload.clone();
+                async move { client.update_pool(&pool_owned, &payload).await }
+            })
+            .await?;
             render_cluster_action(
                 "pool",
                 update_args.poolid.trim(),
@@ -747,7 +906,12 @@ async fn run_pool(args: ClusterPoolArgs, cfg: &ResolvedConfig, out: &mut dyn Wri
             )
         }
         ClusterPoolCommands::Rm { poolid } => {
-            client.delete_pool(poolid.trim()).await?;
+            let pool_owned = poolid.trim().to_string();
+            run_cluster_op(cfg, |client| {
+                let pool_owned = pool_owned.clone();
+                async move { client.delete_pool(&pool_owned).await }
+            })
+            .await?;
             render_cluster_action("pool", poolid.trim(), "deleted", None, cfg.output, out)
         }
     }
@@ -821,10 +985,14 @@ async fn run_replication(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let client = primary_cluster_client(cfg)?;
     match args.command.unwrap_or(ClusterReplicationCommands::Ls) {
         ClusterReplicationCommands::Ls => {
-            let mut jobs = client.get_replication_jobs().await?;
+            let mut jobs =
+                run_cluster_op(
+                    cfg,
+                    |client| async move { client.get_replication_jobs().await },
+                )
+                .await?;
             jobs.sort_by(|a, b| a.id.cmp(&b.id));
             let rows: Vec<Vec<String>> = jobs
                 .iter()
@@ -866,7 +1034,11 @@ async fn run_replication(
         }
         ClusterReplicationCommands::Create(create_args) => {
             let payload = build_replication_create_payload(&create_args)?;
-            client.create_replication_job(&payload).await?;
+            run_cluster_op(cfg, |client| {
+                let payload = payload.clone();
+                async move { client.create_replication_job(&payload).await }
+            })
+            .await?;
             render_cluster_action(
                 "replication",
                 create_args.id.trim(),
@@ -878,9 +1050,13 @@ async fn run_replication(
         }
         ClusterReplicationCommands::Update(update_args) => {
             let payload = build_replication_update_payload(&update_args)?;
-            client
-                .update_replication_job(update_args.id.trim(), &payload)
-                .await?;
+            let id_owned = update_args.id.trim().to_string();
+            run_cluster_op(cfg, |client| {
+                let id_owned = id_owned.clone();
+                let payload = payload.clone();
+                async move { client.update_replication_job(&id_owned, &payload).await }
+            })
+            .await?;
             render_cluster_action(
                 "replication",
                 update_args.id.trim(),
@@ -891,9 +1067,12 @@ async fn run_replication(
             )
         }
         ClusterReplicationCommands::Rm { id, force, keep } => {
-            client
-                .delete_replication_job(id.trim(), force, keep)
-                .await?;
+            let id_owned = id.trim().to_string();
+            run_cluster_op(cfg, |client| {
+                let id_owned = id_owned.clone();
+                async move { client.delete_replication_job(&id_owned, force, keep).await }
+            })
+            .await?;
             render_cluster_action("replication", id.trim(), "deleted", None, cfg.output, out)
         }
     }
@@ -1006,10 +1185,14 @@ async fn run_metrics(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let client = primary_cluster_client(cfg)?;
     match args.command.unwrap_or(ClusterMetricsCommands::Ls) {
         ClusterMetricsCommands::Ls => {
-            let mut items = client.get_metric_servers().await?;
+            let mut items =
+                run_cluster_op(
+                    cfg,
+                    |client| async move { client.get_metric_servers().await },
+                )
+                .await?;
             items.sort_by(|a, b| a.id.cmp(&b.id));
             let rows: Vec<Vec<String>> = items
                 .iter()
@@ -1039,7 +1222,12 @@ async fn run_metrics(
         }
         ClusterMetricsCommands::Show { id } => {
             let trimmed = id.trim();
-            let val = client.get_metric_server(trimmed).await?;
+            let id_owned = trimmed.to_string();
+            let val = run_cluster_op(cfg, |client| {
+                let id_owned = id_owned.clone();
+                async move { client.get_metric_server(&id_owned).await }
+            })
+            .await?;
             let rows: Vec<Vec<String>> = val
                 .as_object()
                 .map(|obj| {
@@ -1061,7 +1249,11 @@ async fn run_metrics(
         }
         ClusterMetricsCommands::Create(create_args) => {
             let payload = build_metric_create_payload(&create_args)?;
-            client.create_metric_server(&payload).await?;
+            run_cluster_op(cfg, |client| {
+                let payload = payload.clone();
+                async move { client.create_metric_server(&payload).await }
+            })
+            .await?;
             render_cluster_action(
                 "metrics",
                 create_args.id.trim(),
@@ -1073,9 +1265,13 @@ async fn run_metrics(
         }
         ClusterMetricsCommands::Update(update_args) => {
             let payload = build_metric_update_payload(&update_args)?;
-            client
-                .update_metric_server(update_args.id.trim(), &payload)
-                .await?;
+            let id_owned = update_args.id.trim().to_string();
+            run_cluster_op(cfg, |client| {
+                let id_owned = id_owned.clone();
+                let payload = payload.clone();
+                async move { client.update_metric_server(&id_owned, &payload).await }
+            })
+            .await?;
             render_cluster_action(
                 "metrics",
                 update_args.id.trim(),
@@ -1087,7 +1283,12 @@ async fn run_metrics(
         }
         ClusterMetricsCommands::Rm { id } => {
             let trimmed = id.trim();
-            client.delete_metric_server(trimmed).await?;
+            let id_owned = trimmed.to_string();
+            run_cluster_op(cfg, |client| {
+                let id_owned = id_owned.clone();
+                async move { client.delete_metric_server(&id_owned).await }
+            })
+            .await?;
             render_cluster_action("metrics", trimmed, "deleted", None, cfg.output, out)
         }
     }
@@ -1142,8 +1343,11 @@ async fn run_cluster_create(
 }
 
 async fn run_cluster_join_info(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let client = primary_cluster_client(cfg)?;
-    let val = client.get_cluster_join_info().await?;
+    let val = run_cluster_op(
+        cfg,
+        |client| async move { client.get_cluster_join_info().await },
+    )
+    .await?;
     let mut rows = Vec::new();
     if let Some(preferred) = val.get("preferred_node").and_then(|v| v.as_str()) {
         rows.push(vec!["preferred_node".to_string(), preferred.to_string()]);
@@ -1237,17 +1441,46 @@ async fn run_resources(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
-    let mut resources = client
-        .get_cluster_resources(args.resource_type.map(|t| t.as_str()))
-        .await?;
+    ensure_all_compatible(args.all, cfg)?;
+    let res_type = args.resource_type.map(|t| t.as_str());
+    let resources = if args.all {
+        let coord = MultiNodeCoordinator::from_config(cfg);
+        let (batches, warnings) = coord
+            .fanout_clusters(cfg, |client, _| async move {
+                client.get_cluster_resources(res_type).await
+            })
+            .await?;
+        emit_warnings(&warnings);
+        let mut seen = HashSet::new();
+        let mut merged = Vec::new();
+        for (target, batch) in batches {
+            for mut r in batch {
+                let dedup_key = if let Some(node) = &r.node {
+                    format!("node:{node}:{}", r.id)
+                } else {
+                    format!("{}:{}", target.key, r.id)
+                };
+                if seen.insert(dedup_key) {
+                    r.cluster = Some(target.label.clone());
+                    merged.push(r);
+                }
+            }
+        }
+        merged
+    } else {
+        run_cluster_op(cfg, |client| async move {
+            client.get_cluster_resources(res_type).await
+        })
+        .await?
+    };
+
+    let mut resources = resources;
     resources.sort_by(|a, b| {
         a.resource_type
             .cmp(&b.resource_type)
             .then_with(|| a.node.cmp(&b.node))
             .then_with(|| a.id.cmp(&b.id))
+            .then_with(|| a.cluster.cmp(&b.cluster))
     });
 
     let rows: Vec<Vec<String>> = resources
@@ -1280,7 +1513,7 @@ async fn run_resources(
                 (Some(u), _) => format_bytes(u),
                 _ => "-".to_string(),
             };
-            vec![
+            let mut row = vec![
                 r.id.clone(),
                 r.resource_type.clone(),
                 opt_str(r.node.as_deref()),
@@ -1289,16 +1522,21 @@ async fn run_resources(
                 cpu,
                 mem,
                 disk,
-            ]
+            ];
+            if args.all {
+                row.insert(0, opt_str(r.cluster.as_deref()));
+            }
+            row
         })
         .collect();
-    write_output(
-        out,
-        cfg.output,
-        &["ID", "TYPE", "NODE", "STATUS", "NAME", "CPU", "MEM", "DISK"],
-        rows,
-        &resources,
-    )
+    let headers: &[&str] = if args.all {
+        &[
+            "CLUSTER", "ID", "TYPE", "NODE", "STATUS", "NAME", "CPU", "MEM", "DISK",
+        ]
+    } else {
+        &["ID", "TYPE", "NODE", "STATUS", "NAME", "CPU", "MEM", "DISK"]
+    };
+    write_output(out, cfg.output, headers, rows, &resources)
 }
 
 pub(crate) fn build_cluster_options_payload(args: &ClusterOptionsSetArgs) -> Result<Value> {
@@ -1376,12 +1614,13 @@ async fn run_options(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
     match args.command.unwrap_or(ClusterOptionsCommands::Get) {
         ClusterOptionsCommands::Get => {
-            let opts = client.get_cluster_options().await?;
+            let opts = run_cluster_op(
+                cfg,
+                |client| async move { client.get_cluster_options().await },
+            )
+            .await?;
             let mut rows = Vec::new();
             if let Some(obj) = opts.as_object() {
                 let mut keys: Vec<&String> = obj.keys().collect();
@@ -1399,7 +1638,11 @@ async fn run_options(
         }
         ClusterOptionsCommands::Set(set_args) => {
             let payload = build_cluster_options_payload(&set_args)?;
-            client.set_cluster_options(&payload).await?;
+            run_cluster_op(cfg, |client| {
+                let payload = payload.clone();
+                async move { client.set_cluster_options(&payload).await }
+            })
+            .await?;
             render_cluster_action(
                 "cluster-options",
                 "cluster",
@@ -1417,15 +1660,15 @@ async fn run_notifications(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    let client = coord.client_for_node(nodes[0])?;
     match args
         .command
         .unwrap_or(ClusterNotificationsCommands::Targets)
     {
         ClusterNotificationsCommands::Targets => {
-            let mut targets = client.get_notification_targets().await?;
+            let mut targets = run_cluster_op(cfg, |client| async move {
+                client.get_notification_targets().await
+            })
+            .await?;
             targets.sort_by(|a, b| a.name.cmp(&b.name));
             let rows: Vec<Vec<String>> = targets
                 .iter()
@@ -1451,7 +1694,10 @@ async fn run_notifications(
             )
         }
         ClusterNotificationsCommands::Matchers => {
-            let mut matchers = client.get_notification_matchers().await?;
+            let mut matchers = run_cluster_op(cfg, |client| async move {
+                client.get_notification_matchers().await
+            })
+            .await?;
             matchers.sort_by(|a, b| a.name.cmp(&b.name));
             let rows: Vec<Vec<String>> = matchers
                 .iter()
@@ -1489,7 +1735,12 @@ async fn run_notifications(
                     "notification target must not be empty".to_string(),
                 ));
             }
-            client.test_notification_target(trimmed).await?;
+            let target_owned = trimmed.to_string();
+            run_cluster_op(cfg, |client| {
+                let target_owned = target_owned.clone();
+                async move { client.test_notification_target(&target_owned).await }
+            })
+            .await?;
             render_cluster_action(
                 "notification-target",
                 trimmed,

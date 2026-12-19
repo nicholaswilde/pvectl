@@ -1330,6 +1330,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from log" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from log" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from log" -l all -d 'Aggregate cluster logs across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from log" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from log" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from backup-schedule" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -1339,6 +1340,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from backup-schedule" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from backup-schedule" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from backup-schedule" -l all -d 'Aggregate backup schedules across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from backup-schedule" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from backup-schedule" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from backup-schedule" -f -a "ls" -d 'List cluster backup schedules'
@@ -1455,6 +1457,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from resources" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from resources" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from resources" -l all -d 'Aggregate resources across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from resources" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from resources" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from options" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -1977,6 +1980,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_subcommand_from defs" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_subcommand_from defs" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_subcommand_from defs" -l all -d 'Aggregate storage definitions across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_subcommand_from defs" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_subcommand_from defs" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_subcommand_from info" -s C -l config -d 'Explicit configuration file path' -r -F

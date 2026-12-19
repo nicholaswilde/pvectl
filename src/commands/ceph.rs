@@ -5,6 +5,7 @@ use serde_json::{json, Map, Value};
 
 use crate::cli::{CephArgs, CephCommands, CephPoolCreateArgs, CephPoolRmArgs, CephPoolsCommands};
 use crate::commands::node::{insert_extra_json_pairs, opt_text, resolve_single_node};
+use crate::commands::run_cluster_op;
 use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_bytes, style_status, write_output};
@@ -50,9 +51,10 @@ async fn fetch_ceph_status(
             Ok((raw, format!("/nodes/{}/ceph/status", nodes[0].name)))
         }
         None => {
-            let nodes = select_nodes(cfg, None)?;
-            let client = coord.client_for_node(nodes[0])?;
-            let raw = client.get_cluster_ceph_status().await?;
+            let raw = run_cluster_op(cfg, |client| async move {
+                client.get_cluster_ceph_status().await
+            })
+            .await?;
             Ok((raw, "/cluster/ceph/status".to_string()))
         }
     }

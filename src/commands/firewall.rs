@@ -9,7 +9,8 @@ use crate::cli::{
     FirewallRulePayloadArgs, FirewallRulesCommands, FirewallScope, FirewallTargetArgs,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text, resolve_single_node};
-use crate::config::{resolve_alias, select_nodes, OutputFormat, ResolvedConfig};
+use crate::commands::run_cluster_op;
+use crate::config::{resolve_alias, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
 use crate::pve::client::ProxmoxClient;
@@ -102,16 +103,29 @@ pub async fn run(args: FirewallArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
     }
 }
 
-fn primary_cluster_client(cfg: &ResolvedConfig) -> Result<ProxmoxClient> {
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
-    let coord = MultiNodeCoordinator::from_config(cfg);
-    coord.client_for_node(nodes[0])
+struct FirewallTarget {
+    label: String,
+    base_path: String,
+    pinned_client: Option<ProxmoxClient>,
+}
+
+impl FirewallTarget {
+    async fn run<T, F, Fut>(&self, cfg: &ResolvedConfig, mut op: F) -> Result<T>
+    where
+        F: FnMut(ProxmoxClient) -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        match &self.pinned_client {
+            Some(client) => op(client.clone()).await,
+            None => run_cluster_op(cfg, op).await,
+        }
+    }
 }
 
 async fn resolve_firewall_target(
     target: &FirewallTargetArgs,
     cfg: &ResolvedConfig,
-) -> Result<(String, String, ProxmoxClient)> {
+) -> Result<FirewallTarget> {
     if let Some(guest_target) = target.guest.as_deref() {
         if target.scope.is_some() {
             return Err(PvectlError::InvalidInput(
@@ -154,7 +168,11 @@ async fn resolve_firewall_target(
             guest.kind.api_segment(),
             guest.vmid
         );
-        return Ok((label, base_path, client));
+        return Ok(FirewallTarget {
+            label,
+            base_path,
+            pinned_client: Some(client),
+        });
     }
 
     if target.guest_type.is_some() {
@@ -170,19 +188,20 @@ async fn resolve_firewall_target(
     };
 
     match scope {
-        FirewallScope::Cluster => {
-            let client = primary_cluster_client(cfg)?;
-            Ok((
-                "cluster".to_string(),
-                "cluster/firewall".to_string(),
-                client,
-            ))
-        }
+        FirewallScope::Cluster => Ok(FirewallTarget {
+            label: "cluster".to_string(),
+            base_path: "cluster/firewall".to_string(),
+            pinned_client: None,
+        }),
         FirewallScope::Node => {
             let (node_cfg, client) = resolve_single_node(cfg, None)?;
             let label = format!("node/{}", node_cfg.name);
             let base_path = format!("nodes/{}/firewall", node_cfg.name);
-            Ok((label, base_path, client))
+            Ok(FirewallTarget {
+                label,
+                base_path,
+                pinned_client: Some(client),
+            })
         }
     }
 }
@@ -334,8 +353,13 @@ async fn run_rules_ls(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let (_label, base_path, client) = resolve_firewall_target(&target, cfg).await?;
-    let mut rules = client.get_firewall_rules(&base_path).await?;
+    let target = resolve_firewall_target(&target, cfg).await?;
+    let mut rules = target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            async move { client.get_firewall_rules(&base_path).await }
+        })
+        .await?;
     rules.sort_by_key(|r| r.pos.unwrap_or(u64::MAX));
     render_firewall_rules(&rules, cfg.output, out)
 }
@@ -345,11 +369,17 @@ async fn run_rules_add(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg).await?;
     let payload = build_firewall_rule_payload(&args.rule)?;
-    client.add_firewall_rule(&base_path, &payload).await?;
+    target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            let payload = payload.clone();
+            async move { client.add_firewall_rule(&base_path, &payload).await }
+        })
+        .await?;
     let desc = format!("{}:{}", args.rule.direction.trim(), args.rule.action.trim());
-    render_firewall_action(&label, "rule", &desc, "added", cfg.output, out)
+    render_firewall_action(&target.label, "rule", &desc, "added", cfg.output, out)
 }
 
 async fn run_rules_rm(
@@ -357,10 +387,16 @@ async fn run_rules_rm(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
-    client.delete_firewall_rule(&base_path, args.pos).await?;
+    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let pos = args.pos;
+    target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            async move { client.delete_firewall_rule(&base_path, pos).await }
+        })
+        .await?;
     render_firewall_action(
-        &label,
+        &target.label,
         "rule",
         &args.pos.to_string(),
         "deleted",
@@ -374,8 +410,13 @@ async fn run_aliases_ls(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let (_label, base_path, client) = resolve_firewall_target(&target, cfg).await?;
-    let mut aliases = client.get_firewall_aliases(&base_path).await?;
+    let target = resolve_firewall_target(&target, cfg).await?;
+    let mut aliases = target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            async move { client.get_firewall_aliases(&base_path).await }
+        })
+        .await?;
     aliases.sort_by(|a, b| a.name.cmp(&b.name));
     let rows: Vec<Vec<String>> = aliases
         .iter()
@@ -408,17 +449,22 @@ async fn run_aliases_create(
             "alias name and CIDR must not be empty".to_string(),
         ));
     }
-    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg).await?;
     let mut map = Map::new();
     map.insert("name".to_string(), Value::String(name.to_string()));
     map.insert("cidr".to_string(), Value::String(cidr.to_string()));
     if let Some(c) = &args.comment {
         map.insert("comment".to_string(), Value::String(c.clone()));
     }
-    client
-        .create_firewall_alias(&base_path, &Value::Object(map))
+    let payload = Value::Object(map);
+    target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            let payload = payload.clone();
+            async move { client.create_firewall_alias(&base_path, &payload).await }
+        })
         .await?;
-    render_firewall_action(&label, "alias", name, "created", cfg.output, out)
+    render_firewall_action(&target.label, "alias", name, "created", cfg.output, out)
 }
 
 async fn run_aliases_update(
@@ -433,7 +479,7 @@ async fn run_aliases_update(
             "alias name and CIDR must not be empty".to_string(),
         ));
     }
-    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg).await?;
     let mut map = Map::new();
     map.insert("cidr".to_string(), Value::String(cidr.to_string()));
     if let Some(c) = &args.comment {
@@ -442,10 +488,21 @@ async fn run_aliases_update(
     if let Some(r) = &args.rename {
         map.insert("rename".to_string(), Value::String(r.trim().to_string()));
     }
-    client
-        .update_firewall_alias(&base_path, name, &Value::Object(map))
+    let payload = Value::Object(map);
+    let name_owned = name.to_string();
+    target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            let name_owned = name_owned.clone();
+            let payload = payload.clone();
+            async move {
+                client
+                    .update_firewall_alias(&base_path, &name_owned, &payload)
+                    .await
+            }
+        })
         .await?;
-    render_firewall_action(&label, "alias", name, "updated", cfg.output, out)
+    render_firewall_action(&target.label, "alias", name, "updated", cfg.output, out)
 }
 
 async fn run_aliases_rm(
@@ -459,14 +516,24 @@ async fn run_aliases_rm(
             "alias name must not be empty".to_string(),
         ));
     }
-    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
-    client.delete_firewall_alias(&base_path, name).await?;
-    render_firewall_action(&label, "alias", name, "deleted", cfg.output, out)
+    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let name_owned = name.to_string();
+    target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            let name_owned = name_owned.clone();
+            async move { client.delete_firewall_alias(&base_path, &name_owned).await }
+        })
+        .await?;
+    render_firewall_action(&target.label, "alias", name, "deleted", cfg.output, out)
 }
 
 async fn run_groups_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let client = primary_cluster_client(cfg)?;
-    let mut groups = client.get_security_groups().await?;
+    let mut groups = run_cluster_op(
+        cfg,
+        |client| async move { client.get_security_groups().await },
+    )
+    .await?;
     groups.sort_by(|a, b| a.group.cmp(&b.group));
     let rows: Vec<Vec<String>> = groups
         .iter()
@@ -487,8 +554,18 @@ async fn run_groups_create(
             "security group name must not be empty".to_string(),
         ));
     }
-    let client = primary_cluster_client(cfg)?;
-    client.create_security_group(trimmed, comment).await?;
+    let name_owned = trimmed.to_string();
+    let comment_owned = comment.map(ToString::to_string);
+    run_cluster_op(cfg, |client| {
+        let name_owned = name_owned.clone();
+        let comment_owned = comment_owned.clone();
+        async move {
+            client
+                .create_security_group(&name_owned, comment_owned.as_deref())
+                .await
+        }
+    })
+    .await?;
     render_firewall_action("cluster", "group", trimmed, "created", cfg.output, out)
 }
 
@@ -499,15 +576,22 @@ async fn run_groups_rm(name: &str, cfg: &ResolvedConfig, out: &mut dyn Write) ->
             "security group name must not be empty".to_string(),
         ));
     }
-    let client = primary_cluster_client(cfg)?;
-    client.delete_security_group(trimmed).await?;
+    let name_owned = trimmed.to_string();
+    run_cluster_op(cfg, |client| {
+        let name_owned = name_owned.clone();
+        async move { client.delete_security_group(&name_owned).await }
+    })
+    .await?;
     render_firewall_action("cluster", "group", trimmed, "deleted", cfg.output, out)
 }
 
 async fn run_group_rules_ls(group: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let trimmed = group.trim();
-    let client = primary_cluster_client(cfg)?;
-    let mut rules = client.get_security_group_rules(trimmed).await?;
+    let trimmed = group.trim().to_string();
+    let mut rules = run_cluster_op(cfg, |client| {
+        let trimmed = trimmed.clone();
+        async move { client.get_security_group_rules(&trimmed).await }
+    })
+    .await?;
     rules.sort_by_key(|r| r.pos.unwrap_or(u64::MAX));
     render_firewall_rules(&rules, cfg.output, out)
 }
@@ -519,9 +603,14 @@ async fn run_group_rules_add(
     out: &mut dyn Write,
 ) -> Result<()> {
     let trimmed = group.trim();
-    let client = primary_cluster_client(cfg)?;
     let payload = build_firewall_rule_payload(&rule_args)?;
-    client.add_security_group_rule(trimmed, &payload).await?;
+    let group_owned = trimmed.to_string();
+    run_cluster_op(cfg, |client| {
+        let group_owned = group_owned.clone();
+        let payload = payload.clone();
+        async move { client.add_security_group_rule(&group_owned, &payload).await }
+    })
+    .await?;
     let desc = format!(
         "{trimmed}/{}:{}",
         rule_args.direction.trim(),
@@ -537,8 +626,12 @@ async fn run_group_rules_rm(
     out: &mut dyn Write,
 ) -> Result<()> {
     let trimmed = group.trim();
-    let client = primary_cluster_client(cfg)?;
-    client.delete_security_group_rule(trimmed, pos).await?;
+    let group_owned = trimmed.to_string();
+    run_cluster_op(cfg, |client| {
+        let group_owned = group_owned.clone();
+        async move { client.delete_security_group_rule(&group_owned, pos).await }
+    })
+    .await?;
     let desc = format!("{trimmed}/{pos}");
     render_firewall_action("cluster", "group-rule", &desc, "deleted", cfg.output, out)
 }
@@ -548,8 +641,13 @@ async fn run_options_get(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let (label, base_path, client) = resolve_firewall_target(&target, cfg).await?;
-    let opts = client.get_firewall_options(&base_path).await?;
+    let target = resolve_firewall_target(&target, cfg).await?;
+    let opts = target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            async move { client.get_firewall_options(&base_path).await }
+        })
+        .await?;
     let mut rows = Vec::new();
     if let Some(obj) = opts.as_object() {
         let mut keys: Vec<&String> = obj.keys().collect();
@@ -560,7 +658,7 @@ async fn run_options_get(
                 Value::String(s) => s.clone(),
                 other => other.to_string(),
             };
-            rows.push(vec![label.clone(), k.clone(), v]);
+            rows.push(vec![target.label.clone(), k.clone(), v]);
         }
     }
     write_output(out, cfg.output, &["SCOPE", "KEY", "VALUE"], rows, &opts)
@@ -660,9 +758,22 @@ async fn run_options_set(
     out: &mut dyn Write,
 ) -> Result<()> {
     let payload = build_firewall_options_payload(&args)?;
-    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
-    client.set_firewall_options(&base_path, &payload).await?;
-    render_firewall_action(&label, "options", "firewall", "updated", cfg.output, out)
+    let target = resolve_firewall_target(&args.target, cfg).await?;
+    target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            let payload = payload.clone();
+            async move { client.set_firewall_options(&base_path, &payload).await }
+        })
+        .await?;
+    render_firewall_action(
+        &target.label,
+        "options",
+        "firewall",
+        "updated",
+        cfg.output,
+        out,
+    )
 }
 
 async fn run_ipset_ls(
@@ -670,8 +781,13 @@ async fn run_ipset_ls(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let (_label, base_path, client) = resolve_firewall_target(&target, cfg).await?;
-    let mut sets = client.get_firewall_ipsets(&base_path).await?;
+    let target = resolve_firewall_target(&target, cfg).await?;
+    let mut sets = target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            async move { client.get_firewall_ipsets(&base_path).await }
+        })
+        .await?;
     sets.sort_by(|a, b| a.name.cmp(&b.name));
     let rows: Vec<Vec<String>> = sets
         .iter()
@@ -697,16 +813,21 @@ async fn run_ipset_create(
             "IP set name must not be empty".to_string(),
         ));
     }
-    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg).await?;
     let mut map = Map::new();
     map.insert("name".to_string(), Value::String(name.to_string()));
     if let Some(c) = args.comment {
         map.insert("comment".to_string(), Value::String(c));
     }
-    client
-        .create_firewall_ipset(&base_path, &Value::Object(map))
+    let payload = Value::Object(map);
+    target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            let payload = payload.clone();
+            async move { client.create_firewall_ipset(&base_path, &payload).await }
+        })
         .await?;
-    render_firewall_action(&label, "ipset", name, "created", cfg.output, out)
+    render_firewall_action(&target.label, "ipset", name, "created", cfg.output, out)
 }
 
 async fn run_ipset_rm(
@@ -720,11 +841,21 @@ async fn run_ipset_rm(
             "IP set name must not be empty".to_string(),
         ));
     }
-    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
-    client
-        .delete_firewall_ipset(&base_path, name, args.force)
+    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let name_owned = name.to_string();
+    let force = args.force;
+    target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            let name_owned = name_owned.clone();
+            async move {
+                client
+                    .delete_firewall_ipset(&base_path, &name_owned, force)
+                    .await
+            }
+        })
         .await?;
-    render_firewall_action(&label, "ipset", name, "deleted", cfg.output, out)
+    render_firewall_action(&target.label, "ipset", name, "deleted", cfg.output, out)
 }
 
 async fn run_ipset_entries(
@@ -738,8 +869,19 @@ async fn run_ipset_entries(
             "IP set name must not be empty".to_string(),
         ));
     }
-    let (_label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
-    let mut entries = client.get_firewall_ipset_entries(&base_path, name).await?;
+    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let name_owned = name.to_string();
+    let mut entries = target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            let name_owned = name_owned.clone();
+            async move {
+                client
+                    .get_firewall_ipset_entries(&base_path, &name_owned)
+                    .await
+            }
+        })
+        .await?;
     entries.sort_by(|a, b| a.cidr.cmp(&b.cidr));
     let rows: Vec<Vec<String>> = entries
         .iter()
@@ -774,7 +916,7 @@ async fn run_ipset_add_entry(
             "IP set name and CIDR must not be empty".to_string(),
         ));
     }
-    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg).await?;
     let mut map = Map::new();
     map.insert("cidr".to_string(), Value::String(cidr.to_string()));
     if args.nomatch {
@@ -783,11 +925,29 @@ async fn run_ipset_add_entry(
     if let Some(c) = args.comment {
         map.insert("comment".to_string(), Value::String(c));
     }
-    client
-        .add_firewall_ipset_entry(&base_path, name, &Value::Object(map))
+    let payload = Value::Object(map);
+    let name_owned = name.to_string();
+    target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            let name_owned = name_owned.clone();
+            let payload = payload.clone();
+            async move {
+                client
+                    .add_firewall_ipset_entry(&base_path, &name_owned, &payload)
+                    .await
+            }
+        })
         .await?;
     let desc = format!("{name}/{cidr}");
-    render_firewall_action(&label, "ipset-entry", &desc, "added", cfg.output, out)
+    render_firewall_action(
+        &target.label,
+        "ipset-entry",
+        &desc,
+        "added",
+        cfg.output,
+        out,
+    )
 }
 
 async fn run_ipset_rm_entry(
@@ -802,12 +962,30 @@ async fn run_ipset_rm_entry(
             "IP set name and CIDR must not be empty".to_string(),
         ));
     }
-    let (label, base_path, client) = resolve_firewall_target(&args.target, cfg).await?;
-    client
-        .delete_firewall_ipset_entry(&base_path, name, cidr)
+    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let name_owned = name.to_string();
+    let cidr_owned = cidr.to_string();
+    target
+        .run(cfg, |client| {
+            let base_path = target.base_path.clone();
+            let name_owned = name_owned.clone();
+            let cidr_owned = cidr_owned.clone();
+            async move {
+                client
+                    .delete_firewall_ipset_entry(&base_path, &name_owned, &cidr_owned)
+                    .await
+            }
+        })
         .await?;
     let desc = format!("{name}/{cidr}");
-    render_firewall_action(&label, "ipset-entry", &desc, "deleted", cfg.output, out)
+    render_firewall_action(
+        &target.label,
+        "ipset-entry",
+        &desc,
+        "deleted",
+        cfg.output,
+        out,
+    )
 }
 
 #[cfg(test)]

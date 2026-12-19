@@ -1,7 +1,7 @@
 pub mod client;
 pub mod models;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -557,6 +557,228 @@ impl MultiNodeCoordinator {
             .await?;
 
         Ok((merge_cluster_statuses(statuses), warnings))
+    }
+
+    /// Execute an operation sequentially across selected nodes, failing over only on reachability errors.
+    ///
+    /// When `node_filter` (or `cfg.default_node`) pins a single node, no failover occurs.
+    pub async fn run_with_failover<T, F, Fut>(
+        &self,
+        cfg: &ResolvedConfig,
+        node_filter: Option<&str>,
+        mut op: F,
+    ) -> Result<(T, NodeConfig, ProxmoxClient, Vec<String>)>
+    where
+        F: FnMut(ProxmoxClient, NodeConfig) -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        let targets = select_nodes(cfg, node_filter)?;
+        let total = targets.len();
+        let mut warnings = Vec::new();
+        let mut last_err: Option<PvectlError> = None;
+
+        for (idx, node_cfg) in targets.into_iter().enumerate() {
+            let client = self.client_for_node(node_cfg)?;
+            match op(client.clone(), node_cfg.clone()).await {
+                Ok(val) => return Ok((val, node_cfg.clone(), client, warnings)),
+                Err(err) if idx + 1 < total && is_failover_error(&err) => {
+                    warnings.push(err.to_string());
+                    last_err = Some(err);
+                }
+                Err(err) => return Err(err),
+            }
+        }
+
+        Err(last_err.unwrap_or_else(|| PvectlError::Other("no target nodes available".to_string())))
+    }
+
+    /// Discover independent clusters and standalone nodes across all configured nodes.
+    ///
+    /// Nodes belonging to the same Proxmox cluster are grouped into one [`ClusterTarget`]
+    /// so read-only inventory fanouts query each cluster once (with failover to sibling members).
+    pub async fn discover_clusters(
+        &self,
+        cfg: &ResolvedConfig,
+    ) -> Result<(Vec<ClusterTarget>, Vec<String>)> {
+        let targets = select_nodes(cfg, None)?;
+        let node_list: Vec<NodeConfig> = targets.into_iter().cloned().collect();
+        let tasks = node_list.iter().map(|node_cfg| {
+            let sem = Arc::clone(&self.semaphore);
+            let node_cfg = node_cfg.clone();
+            async move {
+                let _permit = sem
+                    .acquire()
+                    .await
+                    .map_err(|e| PvectlError::Other(e.to_string()))?;
+                let client = self.client_for_node(&node_cfg)?;
+                client.get_cluster_status().await
+            }
+        });
+
+        let results = join_all(tasks).await;
+        let mut clusters: Vec<ClusterTarget> = Vec::new();
+        let mut key_to_idx: HashMap<String, usize> = HashMap::new();
+        let mut warnings = Vec::new();
+        let mut errors = Vec::new();
+
+        for (node_cfg, res) in node_list.into_iter().zip(results) {
+            match res {
+                Ok(entries) => {
+                    let status = ClusterStatus::from_entries(&entries);
+                    let (label, key, clustered) = if status.clustered {
+                        let label = status
+                            .cluster_name
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or(&node_cfg.name)
+                            .to_string();
+                        let mut members: Vec<String> =
+                            status.members.iter().map(|m| m.name.clone()).collect();
+                        members.sort();
+                        members.dedup();
+                        let key = format!("cluster:{label}:{}", members.join(","));
+                        (label, key, true)
+                    } else {
+                        let label = node_cfg.name.clone();
+                        let key = format!("node:{label}");
+                        (label, key, false)
+                    };
+
+                    if let Some(&idx) = key_to_idx.get(&key) {
+                        clusters[idx].nodes.push(node_cfg);
+                    } else {
+                        let idx = clusters.len();
+                        key_to_idx.insert(key.clone(), idx);
+                        clusters.push(ClusterTarget {
+                            label,
+                            key,
+                            clustered,
+                            nodes: vec![node_cfg],
+                        });
+                    }
+                }
+                Err(err) if is_failover_error(&err) => {
+                    warnings.push(err.to_string());
+                    errors.push(err);
+                }
+                Err(_) => {
+                    // Non-reachability errors (e.g. narrow token lacking /cluster/status permission)
+                    // fall back to treating the node as a singleton target so the requested endpoint
+                    // is still attempted.
+                    let label = node_cfg.name.clone();
+                    let key = format!("node:{label}");
+                    if let Some(&idx) = key_to_idx.get(&key) {
+                        clusters[idx].nodes.push(node_cfg);
+                    } else {
+                        let idx = clusters.len();
+                        key_to_idx.insert(key.clone(), idx);
+                        clusters.push(ClusterTarget {
+                            label,
+                            key,
+                            clustered: false,
+                            nodes: vec![node_cfg],
+                        });
+                    }
+                }
+            }
+        }
+
+        if clusters.is_empty() && !errors.is_empty() {
+            return Err(errors.remove(0));
+        }
+        Ok((clusters, warnings))
+    }
+
+    /// Execute a read-only operation once per discovered cluster or standalone node concurrently,
+    /// with sequential intra-cluster failover on reachability errors.
+    pub async fn fanout_clusters<T, F, Fut>(
+        &self,
+        cfg: &ResolvedConfig,
+        op: F,
+    ) -> Result<(Vec<(ClusterTarget, T)>, Vec<String>)>
+    where
+        F: Fn(ProxmoxClient, NodeConfig) -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        let (clusters, mut warnings) = self.discover_clusters(cfg).await?;
+        let tasks = clusters.into_iter().map(|cluster| {
+            let sem = Arc::clone(&self.semaphore);
+            let op = &op;
+            async move {
+                let _permit = sem
+                    .acquire()
+                    .await
+                    .map_err(|e| (PvectlError::Other(e.to_string()), Vec::new()))?;
+                let total = cluster.nodes.len();
+                let mut local_warnings = Vec::new();
+                let mut last_err: Option<PvectlError> = None;
+
+                for (idx, node_cfg) in cluster.nodes.iter().enumerate() {
+                    let client = match self.client_for_node(node_cfg) {
+                        Ok(c) => c,
+                        Err(err) => return Err((err, local_warnings)),
+                    };
+                    match op(client, node_cfg.clone()).await {
+                        Ok(val) => return Ok(((cluster, val), local_warnings)),
+                        Err(err) if idx + 1 < total && is_failover_error(&err) => {
+                            local_warnings.push(err.to_string());
+                            last_err = Some(err);
+                        }
+                        Err(err) => return Err((err, local_warnings)),
+                    }
+                }
+
+                Err((
+                    last_err.unwrap_or_else(|| {
+                        PvectlError::Other(format!("cluster '{}' has no nodes", cluster.label))
+                    }),
+                    local_warnings,
+                ))
+            }
+        });
+
+        let results = join_all(tasks).await;
+        let mut items = Vec::new();
+        let mut errors = Vec::new();
+
+        for res in results {
+            match res {
+                Ok((pair, local_warnings)) => {
+                    warnings.extend(local_warnings);
+                    items.push(pair);
+                }
+                Err((err, local_warnings)) => {
+                    warnings.extend(local_warnings);
+                    errors.push(err);
+                }
+            }
+        }
+
+        if items.is_empty() && !errors.is_empty() {
+            return Err(errors.remove(0));
+        }
+        warnings.extend(errors.into_iter().map(|e| e.to_string()));
+        Ok((items, warnings))
+    }
+}
+
+/// Logical Proxmox cluster or standalone node discovered from `/cluster/status`.
+#[derive(Debug, Clone)]
+pub struct ClusterTarget {
+    pub label: String,
+    pub key: String,
+    pub clustered: bool,
+    pub nodes: Vec<NodeConfig>,
+}
+
+/// Return `true` when an error indicates a node is unreachable or transiently unavailable
+/// and a cluster-scoped operation should fail over to another configured node.
+pub(crate) fn is_failover_error(err: &PvectlError) -> bool {
+    match err {
+        PvectlError::Network { .. } | PvectlError::Timeout { .. } => true,
+        PvectlError::Api { status, .. } => matches!(*status, 502 | 503 | 504 | 595 | 596),
+        _ => false,
     }
 }
 
@@ -1355,5 +1577,302 @@ mod tests {
             .await
             .unwrap();
         assert!(!from_cache_zero);
+    }
+
+    fn closed_loopback_uri() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        format!("http://{addr}")
+    }
+
+    fn multi_node_test_cfg(nodes: Vec<(&str, &str)>, env_name: &str) -> ResolvedConfig {
+        let mut cfg = test_resolved_cfg(nodes[0].0, nodes[0].1, 0);
+        cfg.nodes = nodes
+            .into_iter()
+            .map(|(name, uri)| NodeConfig {
+                name: name.to_string(),
+                api_url: uri.to_string(),
+                ssh_host: None,
+                token_id: Some("root@pam!test".to_string()),
+                token_env: Some(env_name.to_string()),
+                token_cmd: None,
+                keyring_user: None,
+                mac: None,
+                broadcast: None,
+                wol_relay: None,
+                insecure: None,
+            })
+            .collect();
+        cfg
+    }
+
+    #[test]
+    fn test_is_failover_error_classification() {
+        assert!(is_failover_error(&PvectlError::Timeout {
+            secs: 5,
+            context: "timeout".to_string(),
+        }));
+        for status in [502, 503, 504, 595, 596] {
+            assert!(is_failover_error(&PvectlError::Api {
+                node: "pve01".to_string(),
+                status,
+                message: "unavailable".to_string(),
+            }));
+        }
+        for status in [400, 401, 403, 404, 500, 501] {
+            assert!(!is_failover_error(&PvectlError::Api {
+                node: "pve01".to_string(),
+                status,
+                message: "err".to_string(),
+            }));
+        }
+        assert!(!is_failover_error(&PvectlError::Auth {
+            node: "pve01".to_string(),
+            message: "401".to_string(),
+        }));
+        assert!(!is_failover_error(&PvectlError::MissingToken {
+            node: "pve01".to_string(),
+            reason: "unset".to_string(),
+        }));
+        assert!(!is_failover_error(&PvectlError::InvalidInput(
+            "bad".to_string()
+        )));
+        assert!(!is_failover_error(&PvectlError::NotFound {
+            target: "x".to_string(),
+        }));
+    }
+
+    #[tokio::test]
+    async fn test_run_with_failover_behavior() {
+        use serde_json::json;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let env_name = "PVECTL_TEST_FAILOVER_MOD_TOK";
+        unsafe { std::env::set_var(env_name, "secret") };
+
+        let dead_uri = closed_loopback_uri();
+        let live = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/options"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "keyboard": "en-us" }
+            })))
+            .mount(&live)
+            .await;
+
+        let cfg = multi_node_test_cfg(vec![("pve01", &dead_uri), ("pve03", &live.uri())], env_name);
+        let coord = MultiNodeCoordinator::from_config(&cfg);
+
+        // Unreachable nodes[0] fails over to nodes[1] with warning.
+        let (opts, used, _, warnings) = coord
+            .run_with_failover(&cfg, None, |client, _| async move {
+                client.get_cluster_options().await
+            })
+            .await
+            .unwrap();
+        assert_eq!(used.name, "pve03");
+        assert_eq!(opts["keyboard"], "en-us");
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("pve01"));
+
+        // Pinned node_filter does not fail over.
+        let pinned_err = match coord
+            .run_with_failover(&cfg, Some("pve01"), |client, _| async move {
+                client.get_cluster_options().await
+            })
+            .await
+        {
+            Ok(_) => panic!("expected pinned node error"),
+            Err(e) => e,
+        };
+        assert!(matches!(pinned_err, PvectlError::Network { .. }));
+
+        // Non-failover HTTP errors (404, 403, 500) abort immediately without hitting nodes[1].
+        for status in [404u16, 403, 500] {
+            let first = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/api2/json/cluster/options"))
+                .respond_with(ResponseTemplate::new(status).set_body_string("err"))
+                .mount(&first)
+                .await;
+            let cfg2 = multi_node_test_cfg(
+                vec![("pve01", &first.uri()), ("pve03", &live.uri())],
+                env_name,
+            );
+            let hits = Arc::new(AtomicUsize::new(0));
+            let err = match coord
+                .run_with_failover(&cfg2, None, |client, _| {
+                    let hits = Arc::clone(&hits);
+                    async move {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        client.get_cluster_options().await
+                    }
+                })
+                .await
+            {
+                Ok(_) => panic!("expected error for status {status}"),
+                Err(e) => e,
+            };
+            assert_eq!(
+                hits.load(Ordering::SeqCst),
+                1,
+                "status {status} must not fail over"
+            );
+            if status == 403 {
+                assert!(matches!(err, PvectlError::Auth { .. }));
+            } else {
+                assert!(matches!(err, PvectlError::Api { status: s, .. } if s == status));
+            }
+        }
+
+        // All unreachable returns error.
+        let cfg_all_dead =
+            multi_node_test_cfg(vec![("pve01", &dead_uri), ("pve03", &dead_uri)], env_name);
+        let all_err = match coord
+            .run_with_failover(&cfg_all_dead, None, |client, _| async move {
+                client.get_cluster_options().await
+            })
+            .await
+        {
+            Ok(_) => panic!("expected error when all nodes unreachable"),
+            Err(e) => e,
+        };
+        assert!(matches!(all_err, PvectlError::Network { .. }));
+    }
+
+    #[tokio::test]
+    async fn test_discover_and_fanout_clusters() {
+        use serde_json::json;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let env_name = "PVECTL_TEST_FANOUT_MOD_TOK";
+        unsafe { std::env::set_var(env_name, "secret") };
+
+        let cluster_status_body = json!({
+            "data": [
+                { "id": "cluster", "type": "cluster", "name": "homelab", "quorate": 1, "nodes": 2 },
+                { "id": "node/pve01", "type": "node", "name": "pve01", "nodeid": 1, "online": 1 },
+                { "id": "node/pve03", "type": "node", "name": "pve03", "nodeid": 2, "online": 1 }
+            ]
+        });
+        let standalone_status_body = json!({
+            "data": [
+                { "id": "node/pve04", "type": "node", "name": "pve04", "online": 1 }
+            ]
+        });
+
+        let pve01 = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/status"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&cluster_status_body))
+            .mount(&pve01)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/options"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "source": "pve01" }
+            })))
+            .expect(1)
+            .mount(&pve01)
+            .await;
+
+        let pve03 = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/status"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&cluster_status_body))
+            .mount(&pve03)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/options"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "source": "pve03" }
+            })))
+            .expect(0)
+            .mount(&pve03)
+            .await;
+
+        let pve04 = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/status"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&standalone_status_body))
+            .mount(&pve04)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/options"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "source": "pve04" }
+            })))
+            .expect(1)
+            .mount(&pve04)
+            .await;
+
+        let cfg = multi_node_test_cfg(
+            vec![
+                ("pve01", &pve01.uri()),
+                ("pve03", &pve03.uri()),
+                ("pve04", &pve04.uri()),
+            ],
+            env_name,
+        );
+        let coord = MultiNodeCoordinator::from_config(&cfg);
+        let (clusters, warnings) = coord.discover_clusters(&cfg).await.unwrap();
+        assert!(warnings.is_empty());
+        assert_eq!(clusters.len(), 2);
+        assert_eq!(clusters[0].label, "homelab");
+        assert!(clusters[0].clustered);
+        assert_eq!(clusters[0].nodes.len(), 2);
+        assert_eq!(clusters[1].label, "pve04");
+        assert!(!clusters[1].clustered);
+
+        let (results, fan_warnings) = coord
+            .fanout_clusters(&cfg, |client, _| async move {
+                client.get_cluster_options().await
+            })
+            .await
+            .unwrap();
+        assert!(fan_warnings.is_empty());
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].1["source"], "pve01");
+        assert_eq!(results[1].1["source"], "pve04");
+
+        // Offline primary cluster node still discovers cluster via secondary.
+        let dead_uri = closed_loopback_uri();
+        let pve03_alt = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/status"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&cluster_status_body))
+            .mount(&pve03_alt)
+            .await;
+        let cfg_offline = multi_node_test_cfg(
+            vec![
+                ("pve01", &dead_uri),
+                ("pve03", &pve03_alt.uri()),
+                ("pve04", &pve04.uri()),
+            ],
+            env_name,
+        );
+        let (off_clusters, off_warnings) = coord.discover_clusters(&cfg_offline).await.unwrap();
+        assert_eq!(off_clusters.len(), 2);
+        assert_eq!(off_clusters[0].label, "homelab");
+        assert_eq!(off_clusters[0].nodes[0].name, "pve03");
+        assert_eq!(off_warnings.len(), 1);
+
+        // HTTP 403 on /cluster/status falls back to singleton target.
+        let pve_403 = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/status"))
+            .respond_with(ResponseTemplate::new(403).set_body_string("forbidden"))
+            .mount(&pve_403)
+            .await;
+        let cfg_403 = multi_node_test_cfg(vec![("pve09", &pve_403.uri())], env_name);
+        let (c403, w403) = coord.discover_clusters(&cfg_403).await.unwrap();
+        assert!(w403.is_empty());
+        assert_eq!(c403.len(), 1);
+        assert_eq!(c403[0].label, "pve09");
+        assert!(!c403[0].clustered);
     }
 }

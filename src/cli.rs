@@ -1660,20 +1660,36 @@ pub struct ClusterLogArgs {
     /// Maximum log entries to return
     #[arg(long, default_value_t = 50)]
     pub limit: usize,
+
+    /// Aggregate cluster logs across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
 }
 
 /// Arguments for `pvectl cluster backup-schedule`.
 #[derive(Args, Debug, Clone)]
 pub struct ClusterBackupScheduleArgs {
+    /// Aggregate backup schedules across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<ClusterBackupScheduleCommands>,
+}
+
+/// Arguments for `pvectl cluster backup-schedule ls`.
+#[derive(Args, Debug, Clone, Default)]
+pub struct ClusterBackupLsArgs {
+    /// Aggregate backup schedules across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
 }
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum ClusterBackupScheduleCommands {
     /// List cluster backup schedules
     #[command(alias = "list")]
-    Ls,
+    Ls(ClusterBackupLsArgs),
     /// Create a cluster backup schedule
     Create(ClusterBackupCreateArgs),
     /// Update an existing cluster backup schedule
@@ -2667,11 +2683,19 @@ pub struct StorageArgs {
     pub command: Option<StorageCommands>,
 }
 
+/// Arguments for `pvectl storage defs`.
+#[derive(Args, Debug, Clone, Default)]
+pub struct StorageDefsArgs {
+    /// Aggregate storage definitions across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+}
+
 #[derive(Subcommand, Debug, Clone)]
 pub enum StorageCommands {
     /// List cluster-wide storage definitions (`GET /storage`)
     #[command(alias = "definitions")]
-    Defs,
+    Defs(StorageDefsArgs),
     /// Inspect metadata for a single volume (`GET /nodes/{node}/storage/{storage}/content/{volid}`)
     Info {
         /// Full volume ID (`<storage>:<volume>`, e.g. `local:iso/debian.iso`)
@@ -4987,6 +5011,10 @@ pub struct ClusterResourcesArgs {
     /// Filter by Proxmox resource type (`vm`, `storage`, `node`, `sdn`)
     #[arg(long = "type", value_enum)]
     pub resource_type: Option<ClusterResourceType>,
+
+    /// Aggregate resources across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
 }
 
 /// Arguments for `pvectl cluster options`.
@@ -7556,7 +7584,21 @@ mod tests {
                 .unwrap()
                 .command,
             Commands::Cluster(ClusterArgs {
-                command: ClusterCommands::Log(ClusterLogArgs { limit: 25 })
+                command: ClusterCommands::Log(ClusterLogArgs {
+                    limit: 25,
+                    all: false,
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "log", "--all", "--limit", "10"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Log(ClusterLogArgs {
+                    limit: 10,
+                    all: true,
+                })
             })
         ));
         assert!(matches!(
@@ -7577,7 +7619,32 @@ mod tests {
             .command,
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+                    all: false,
                     command: Some(ClusterBackupScheduleCommands::Create(_))
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "backup-schedule", "--all"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+                    all: true,
+                    command: None,
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "backup-schedule", "ls", "--all"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+                    all: false,
+                    command: Some(ClusterBackupScheduleCommands::Ls(ClusterBackupLsArgs {
+                        all: true,
+                    })),
                 })
             })
         ));
@@ -7917,7 +7984,16 @@ mod tests {
                 .unwrap()
                 .command,
             Commands::Storage(StorageArgs {
-                command: Some(StorageCommands::Defs),
+                command: Some(StorageCommands::Defs(StorageDefsArgs { all: false })),
+                ..
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "storage", "defs", "--all"])
+                .unwrap()
+                .command,
+            Commands::Storage(StorageArgs {
+                command: Some(StorageCommands::Defs(StorageDefsArgs { all: true })),
                 ..
             })
         ));
@@ -8354,7 +8430,19 @@ mod tests {
                 .command,
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Resources(ClusterResourcesArgs {
-                    resource_type: Some(ClusterResourceType::Vm)
+                    resource_type: Some(ClusterResourceType::Vm),
+                    all: false,
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "resources", "--all", "--type", "vm"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Resources(ClusterResourcesArgs {
+                    resource_type: Some(ClusterResourceType::Vm),
+                    all: true,
                 })
             })
         ));

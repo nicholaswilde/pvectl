@@ -23,8 +23,44 @@ pub mod update;
 pub mod vm;
 pub mod wake;
 
-use crate::config::run_secret_cmd;
+use crate::config::{run_secret_cmd, NodeConfig, ResolvedConfig};
 use crate::error::{PvectlError, Result};
+use crate::pve::client::ProxmoxClient;
+use crate::pve::MultiNodeCoordinator;
+
+/// Emit warnings to stderr using the repository's standard `warning: ...` prefix.
+pub(crate) fn emit_warnings(warnings: &[String]) {
+    for warn in warnings {
+        eprintln!("warning: {warn}");
+    }
+}
+
+/// Run a cluster-scoped operation with sequential failover across configured nodes
+/// (or pinned to `-n/--node` when set), returning the result alongside the node and client used.
+pub(crate) async fn run_cluster_op_with_client<T, F, Fut>(
+    cfg: &ResolvedConfig,
+    op: F,
+) -> Result<(T, NodeConfig, ProxmoxClient)>
+where
+    F: FnMut(ProxmoxClient, NodeConfig) -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (val, node_cfg, client, warnings) = coord.run_with_failover(cfg, None, op).await?;
+    emit_warnings(&warnings);
+    Ok((val, node_cfg, client))
+}
+
+/// Run a cluster-scoped operation with sequential failover across configured nodes
+/// (or pinned to `-n/--node` when set).
+pub(crate) async fn run_cluster_op<T, F, Fut>(cfg: &ResolvedConfig, mut op: F) -> Result<T>
+where
+    F: FnMut(ProxmoxClient) -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let (val, _, _) = run_cluster_op_with_client(cfg, |client, _| op(client)).await?;
+    Ok(val)
+}
 
 /// Resolve a secret (password or token) from a direct flag, an environment variable, or a shell command.
 /// Enforces mutual exclusion across the three sources and never echoes resolved secrets.
