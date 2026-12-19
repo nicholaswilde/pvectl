@@ -1,8 +1,8 @@
 # pvectl
 
-> Fast, agent-friendly Rust CLI for Proxmox VE (`/api2/json`) managing standalone and clustered nodes, LXC containers, QEMU VMs, snapshots, syslogs, Wake-on-LAN, and parallel `pct exec` / SSH fan-out.
+> Fast, agent-friendly Rust CLI for Proxmox VE (`/api2/json`) managing standalone and clustered nodes, LXC containers, QEMU VMs, snapshots, Ceph, firewall, SDN, RBAC access, storage/disks, syslogs/journal, Wake-on-LAN, and parallel `pct exec` / QEMU guest-agent / SSH fan-out.
 
-`pvectl` is a single-binary Rust CLI built for operators and automation agents managing standalone Proxmox VE hosts and multi-node clusters. It provides unified resource listing, parallel guest command execution, LXC container scaffolding and lifecycle control, snapshot management, syslog filtering, Wake-on-LAN with readiness polling, and zero-plaintext API token resolution.
+`pvectl` is a single-binary Rust CLI built for operators and automation agents managing standalone Proxmox VE hosts and multi-node clusters. It aggregates multi-node `/api2/json` inventories concurrently with automatic cluster failover and `--all` multi-cluster/standalone fan-out, resolves guest IPs and targets by VMID, hostname, or `[aliases]`, fans out commands and file transfers over SSH `pct exec` or QEMU guest-agent, manages full Tier 1–4 guest, node, cluster, Ceph, firewall, SDN, RBAC, storage, and disk operations, sends Wake-on-LAN magic packets with readiness polling, and resolves API tokens exclusively from `token_env`, the OS keyring, or `token_cmd`.
 
 ## Table of Contents
 
@@ -57,49 +57,195 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 | `-n, --node <NODE>` | `PVECTL_NODE` | all | Filter or target a specific Proxmox node |
 | `-o, --output <FORMAT>` | `PVECTL_OUTPUT` | `table` | Output format (`table`, `json`, `plain`) |
 | `--concurrency <N>` | `PVECTL_CONCURRENCY` | `8` | Max concurrent node/guest requests |
-| `-t, --timeout <SECS>` | `PVECTL_TIMEOUT` | `30` | Request/operation timeout in seconds |
+| `-t, --timeout <SECS>` | `PVECTL_TIMEOUT` | `30` | Request/operation timeout in seconds (`0` disables timeout) |
 | `-k, --insecure` | `PVECTL_INSECURE` | `false` | Accept self-signed Proxmox TLS certificates |
 
-### Subcommands
+### Inventory, Execution & Transfers
 
-- `pvectl ls [--type lxc|vm|node] [--status running|stopped]`: Aggregate nodes, LXC containers, and QEMU VMs across configured nodes concurrently.
-- `pvectl exec <TARGET> [--all] [--match <GLOB>] [--running] -- <CMD...>`: Execute commands on a single guest or fan out in parallel (`ssh ... pct exec` for LXC; `/agent/exec` with SSH fallback for QEMU).
-- `pvectl ip <TARGET> [--ipv6]`: Resolve and print a guest's primary non-loopback IPv4 or IPv6 address.
-- `pvectl ct create <HOSTNAME> --node <NODE> [--vmid <ID>] [--template <NAME>] [--storage <STORAGE>] [--memory <MIB>] [--cores <N>] [--rootfs-gb <GIB>] [--bridge <BRIDGE>] [--dry-run] [--bootstrap]`: Generate or execute `pct create` with optional idempotent bootstrap (`openssh-server`, `syncthing`, purge `cloud-init`, enable root SSH).
-- `pvectl ct start|stop|shutdown|restart <TARGET> [--wait]`: Control LXC container power state (optionally polling UPID completion).
+- `pvectl ls [--type lxc|vm|node] [--status running|stopped]`: Aggregate nodes, LXC containers, and QEMU VMs across configured nodes concurrently (surfaces matching `[aliases]` when configured).
+- `pvectl exec [TARGET] [--all] [--match <GLOB>] [--running] [--type lxc|vm] [--fuzzy] [--cwd <DIR>] [--env <KEY=VAL>] [--script <FILE>] [--stream] [--stdin] -- <CMD...>`: Execute commands or local scripts on a single guest or fan out in parallel (`ssh ... pct exec` for LXC; `/agent/exec` with SSH fallback for QEMU). `--stream` uses an unbounded default timeout unless `-t`/`--timeout` is set.
+- `pvectl push <LOCAL> <TARGET:REMOTE> [-m|--mode <OCTAL>] [--mkdir] [-r|--recursive] [--running] [--type lxc|vm] [--fuzzy] [--agent]`: Copy local file(s) or directories into a guest (`--agent` for SSH-free QEMU guest-agent writes).
+- `pvectl pull <TARGET:REMOTE> <LOCAL> [-r|--recursive] [--running] [--type lxc|vm] [--fuzzy] [--agent]`: Copy a file or directory from a guest to the local machine (`--agent` for SSH-free QEMU guest-agent reads).
+- `pvectl ip <TARGET> [--type lxc|vm] [--ipv6] [--running] [--fuzzy]`: Resolve and print a guest's primary non-loopback IPv4 or IPv6 address.
+- `pvectl resolve <TARGET> [--type lxc|vm] [--running] [--fuzzy] [--with-ip] [--ipv4] [--ipv6]`: Resolve a guest target (VMID or hostname) to its owning node and metadata.
+
+### LXC Containers (`ct`)
+
+- `pvectl ct create <HOSTNAME> [--vmid <ID>] [--template <NAME>] [--storage <STORAGE>] [--memory <MIB>] [--cores <N>] [--rootfs-gb <GIB>] [--bridge <BRIDGE>] [--nameserver <DNS>] [--ip <CIDR|dhcp>] [--gw <IP>] [--pin-dhcp] [--password-cmd <CMD>] [--ssh-public-keys <PATH>] [--packages <PKGS>] [--dry-run] [--bootstrap] [--no-rollback]`: Create an LXC container with auto-VMID, arch-aware template resolution, and optional idempotent bootstrap.
+- `pvectl ct start|stop|shutdown|restart [TARGET] [--all] [--match <GLOB>] [--wait]`: Control LXC container power state (single target or bulk `--all`/`--match`, optionally polling UPID completion).
 - `pvectl ct status <TARGET>`: Inspect live LXC container status.
-- `pvectl ct clone <SOURCE> [--name|--hostname <NAME>] [--newid <ID>] [--target <NODE>] [--storage <STORAGE>] [--full] [--wait]`: Clone an LXC container or template (auto-allocates VMID via `/cluster/nextid` if `--newid` omitted).
-- `pvectl ct rm <TARGET> --force|--yes [--purge] [--wait]` (aliases `delete`, `destroy`): Destroy an LXC container (requires `--force`/`-f`/`--yes`/`-y`).
-- `pvectl vm start|stop|shutdown|restart <TARGET> [--wait]`: Control QEMU VM power state (optionally polling UPID completion).
+- `pvectl ct config <TARGET>`: Print LXC container configuration.
+- `pvectl ct set <TARGET> <KEY=VALUE>...`: Update LXC container configuration keys.
+- `pvectl ct clone <SOURCE> [--name <NAME>] [--newid <ID>] [--target <NODE>] [--storage <STORAGE>] [--full] [--wait]`: Clone an LXC container or template (auto-allocates VMID if `--newid` omitted).
+- `pvectl ct export <TARGET> --dest <NAME> [--compress zstd|gzip|lzo|none] [--dumpdir <DIR>] [--storage <STORAGE>] [--force] [--dry-run]`: Export an LXC container as a template archive (checks active `vzdump`/VMID tasks).
+- `pvectl ct backup <TARGET> [--storage <STORAGE>] [--compress <COMPRESS>] [--mode snapshot|suspend|stop] [--wait]`: Create a `vzdump` backup of an LXC container.
+- `pvectl ct restore <VMID> <ARCHIVE> [--storage <STORAGE>] [--privileged|--unprivileged] [--force] [--wait]`: Restore an LXC container from backup archive.
+- `pvectl ct convert <TARGET> <--privileged|--unprivileged> [--backup-storage <STORAGE>] [--target-storage <STORAGE>] [--dry-run]`: Convert an LXC container between privileged and unprivileged (preserves temp backup archive on restore failure).
+- `pvectl ct migrate <TARGET> --to <NODE> [--online] [--wait]`: Migrate an LXC container to another node.
+- `pvectl ct template <TARGET>`: Convert an LXC container into a template.
+- `pvectl ct resize <TARGET> <DISK> <SIZE>`: Resize an LXC volume (`PUT .../resize`).
+- `pvectl ct tag add|rm <TARGET> <TAG>...` / `pvectl ct tag set <TARGET> [TAG]... [--clear]`: Safely update `;`-delimited container tags.
+- `pvectl ct mount add <TARGET> <ID> --volume <VOL> --mp <PATH> [--ro] [--backup] [--extra <KEY=VAL>]` / `pvectl ct mount rm <TARGET> <ID>`: Add or remove LXC mount points.
+- `pvectl ct net add <TARGET> <DEVICE> --bridge <BRIDGE> [--model] [--name] [--mac] [--ip] [--gw] [--tag] [--firewall] [--extra <KEY=VAL>]` / `pvectl ct net rm <TARGET> <DEVICE>`: Add or remove LXC network interfaces.
+- `pvectl ct stats <TARGET> [--timeframe hour|day|week|month|year]`: Inspect live and RRD performance stats.
+- `pvectl ct wait <TARGET> [--status running|stopped] [--ip] [--ready] [--port <PORT>]`: Poll container status, IP, `pct exec` readiness, and TCP ports bounded by `-t`/`--timeout`.
+- `pvectl ct console <TARGET> [--console-type novnc|xtermjs|spice]`: Print web UI console URL for an LXC container.
+- `pvectl ct move-volume <TARGET> <VOLUME> [--storage <STORAGE>] [--delete] [--target-vmid <ID>] [--target-volume <VOL>] [--wait]`: Move an LXC volume to another storage or container (`POST .../move_volume`; sends Proxmox integer `1`/`0` for `--delete`).
+- `pvectl ct pending <TARGET> [--all]`: Inspect pending configuration changes (`GET .../pending`).
+- `pvectl ct rm <TARGET> -f|--force|--yes [--purge] [--wait]`: Destroy an LXC container (requires `-f`/`--force`/`-y`/`--yes`).
+
+### QEMU Virtual Machines (`vm`)
+
+- `pvectl vm create <NAME> [--vmid <ID>] [--memory <MIB>] [--cores <N>] [--sockets <N>] [--ostype <TYPE>] [--scsihw <HW>] [--storage <STORAGE>] [--disk-gb <GIB>] [--bridge <BRIDGE>] [--iso <VOLID>] [--no-agent] [--start] [--set <KEY=VAL>] [--wait] [--dry-run]`: Create a QEMU VM (`POST /nodes/{node}/qemu`).
+- `pvectl vm start|stop|shutdown|restart [TARGET] [--all] [--match <GLOB>] [--wait]`: Control QEMU VM power state (single target or bulk `--all`/`--match`).
+- `pvectl vm suspend|resume|reset <TARGET> [--wait]`: Suspend, resume, or hard-reset a QEMU VM.
 - `pvectl vm status <TARGET>`: Inspect live QEMU VM status.
-- `pvectl vm clone <SOURCE> [--name|--hostname <NAME>] [--newid <ID>] [--target <NODE>] [--storage <STORAGE>] [--full] [--wait]`: Clone a QEMU VM or template (auto-allocates VMID via `/cluster/nextid` if `--newid` omitted).
-- `pvectl vm rm <TARGET> --force|--yes [--purge] [--wait]` (aliases `delete`, `destroy`): Destroy a QEMU VM (requires `--force`/`-f`/`--yes`/`-y`).
+- `pvectl vm config <TARGET>`: Print QEMU VM configuration.
+- `pvectl vm set <TARGET> <KEY=VALUE>...`: Update QEMU VM configuration keys.
+- `pvectl vm clone <SOURCE> [--name <NAME>] [--newid <ID>] [--target <NODE>] [--storage <STORAGE>] [--full] [--wait]`: Clone a QEMU VM or template.
+- `pvectl vm backup <TARGET> [--storage <STORAGE>] [--compress <COMPRESS>] [--mode snapshot|suspend|stop] [--wait]`: Create a `vzdump` backup of a QEMU VM.
+- `pvectl vm restore <VMID> <ARCHIVE> [--storage <STORAGE>] [--force] [--start] [--wait]`: Restore a QEMU VM from backup archive.
+- `pvectl vm migrate <TARGET> --to <NODE> [--online] [--wait]`: Migrate a QEMU VM to another node.
+- `pvectl vm template <TARGET>`: Convert a QEMU VM into a template.
+- `pvectl vm resize <TARGET> <DISK> <SIZE>`: Resize a QEMU VM disk (`PUT .../resize`).
+- `pvectl vm tag add|rm <TARGET> <TAG>...` / `pvectl vm tag set <TARGET> [TAG]... [--clear]`: Safely update `;`-delimited VM tags.
+- `pvectl vm disk add <TARGET> <DEVICE> --storage <STORAGE> --size <SIZE> [--format <FMT>] [--extra <KEY=VAL>]` / `pvectl vm disk rm <TARGET> <DEVICE>`: Add or remove VM disks.
+- `pvectl vm net add <TARGET> <DEVICE> --bridge <BRIDGE> [--model] [--name] [--mac] [--ip] [--gw] [--tag] [--firewall] [--extra <KEY=VAL>]` / `pvectl vm net rm <TARGET> <DEVICE>`: Add or remove VM network interfaces.
+- `pvectl vm cloudinit set <TARGET> [--ciuser] [--cipassword] [--sshkeys] [--ipconfig0] [--ipconfig] [--nameserver] [--searchdomain] [--cicustom] [--extra <KEY=VAL>]`: Configure Cloud-Init settings.
+- `pvectl vm cloudinit dump <TARGET> [--type user|network|meta]` / `pvectl vm cloudinit regenerate <TARGET>`: Dump generated Cloud-Init config or regenerate the Cloud-Init drive.
+- `pvectl vm pci add <TARGET> <DEVICE> [--host] [--mapping] [--pcie] [--rombar] [--x-vga] [--mdev] [--extra <KEY=VAL>]` / `pvectl vm pci rm <TARGET> <DEVICE>`: Manage PCI passthrough devices.
+- `pvectl vm usb add <TARGET> <DEVICE> [--host] [--mapping] [--spice] [--usb3] [--extra <KEY=VAL>]` / `pvectl vm usb rm <TARGET> <DEVICE>`: Manage USB passthrough devices.
+- `pvectl vm stats <TARGET> [--timeframe hour|day|week|month|year]`: Inspect live and RRD performance stats.
+- `pvectl vm wait <TARGET> [--status running|stopped] [--ip] [--ready] [--port <PORT>]`: Poll VM status, IP, guest-agent ping (with SSH fallback), and TCP ports bounded by `-t`/`--timeout`.
+- `pvectl vm console <TARGET> [--console-type novnc|xtermjs|spice]`: Print web UI console URL for a QEMU VM.
+- `pvectl vm move-disk <TARGET> <DISK> [--storage <STORAGE>] [--delete] [--format <FMT>] [--target-vmid <ID>] [--target-disk <DISK>] [--wait]`: Move a VM disk to another storage or VM (`POST .../move_disk`; sends Proxmox integer `1`/`0` for `--delete`).
+- `pvectl vm pending <TARGET> [--all]`: Inspect pending configuration changes (`GET .../pending`).
+- `pvectl vm agent ping|info|osinfo|fsinfo|network|shutdown <TARGET>`: Query or shut down a VM via QEMU guest-agent.
+- `pvectl vm agent set-password <TARGET> --username <USER> [--password <PW>|--password-env <VAR>|--password-cmd <CMD>] [--crypted]`: Set a guest user password via QEMU guest-agent (never logs passwords; sends Proxmox integer `1`/`0` for `--crypted`).
+- `pvectl vm rm <TARGET> -f|--force|--yes [--purge] [--wait]`: Destroy a QEMU VM (requires `-f`/`--force`/`-y`/`--yes`).
+
+### Node Operations (`node`)
+
+Passing conflicting global `-n`/`--node` and positional `[NODE]` values is rejected with an error.
+
+- `pvectl node exec [NODE] [--all] [--cwd <DIR>] [--env <KEY=VAL>] [--script <FILE>] [--stream] [--stdin] -- <CMD...>`: Run commands on one or all Proxmox host nodes over SSH.
+- `pvectl node push <LOCAL> <NODE:REMOTE> [--all] [--mkdir] [-r|--recursive] [-m|--mode <OCTAL>]`: Copy local file(s) or directories to host node(s).
+- `pvectl node pull <NODE:REMOTE> <LOCAL> [-r|--recursive]`: Copy a file or directory from a host node.
+- `pvectl node status [NODE]`: Show node status, CPU, memory, kernel, and uptime.
+- `pvectl node power reboot|shutdown <NODE> -f|--force|--yes`: Reboot or shut down a host node (requires `-f`/`--force`/`-y`/`--yes`).
+- `pvectl node dns get [NODE]` / `pvectl node dns set [NODE] [--search <DOMAIN>] [--dns1 <IP>] [--dns2 <IP>] [--dns3 <IP>]`: Inspect or update node DNS settings.
+- `pvectl node hosts get [NODE]` / `pvectl node hosts set [NODE] [--data <TEXT>|--file <PATH>] [--digest <DIGEST>]`: Inspect or update `/etc/hosts` (`POST /nodes/{node}/hosts`).
+- `pvectl node time get [NODE]` / `pvectl node time set <TIMEZONE> [NODE]`: Inspect or update node timezone.
+- `pvectl node journal [NODE] [--lastentries <N>] [--since <SINCE>] [--until <UNTIL>] [--startcursor <CURSOR>] [--endcursor <CURSOR>]`: Read systemd journal entries. `--since`/`--until` accept UNIX epoch seconds, relative durations (e.g. `30m`, `1h`, `2d`), or `YYYY-MM-DD[ HH:MM:SS]`. Raw leading/trailing systemd cursor strings are omitted from table/plain output and exposed as `start_cursor`/`end_cursor` in JSON.
+- `pvectl node disks ls [NODE] [--include-partitions] [--skip-smart] [--type <TYPE>]`: List physical disks on a node.
+- `pvectl node disks smart <DISK> [NODE] [--health-only]`: Show SMART health/attributes for a disk.
+- `pvectl node disks zfs ls [NODE]` / `show <NAME> [NODE]` / `create <NAME> [NODE] [--devices <DEV>] [--raidlevel <LVL>] [--ashift <N>] [--compression <ALG>] [--add-storage] [--wait]`: Manage node ZFS pools (sends Proxmox integer `1`/`0` for `--add-storage`).
+- `pvectl node disks lvm [NODE]` / `lvmthin [NODE]` / `dir [NODE]`: List LVM, LVM-thin, and directory storage on a node.
+- `pvectl node disks wipe <DISK> [NODE] -f|--force|--yes [--wait]`: Wipe a disk via `PUT .../disks/wipedisk` (destructive; requires `-f`/`--force`/`-y`/`--yes`).
+- `pvectl node usb [NODE]` / `pvectl node pci [NODE]`: List USB and PCI hardware devices.
+- `pvectl node services ls [NODE]` / `start|stop|restart|reload <SERVICE> [NODE] [--wait]`: Inspect and control node systemd services via API.
+- `pvectl node apt updates [NODE]` / `update [NODE] [--notify] [--wait]` / `versions [NODE]`: Inspect APT updates, refresh package lists, or list package versions.
+- `pvectl node repo ls [NODE]` / `add <HANDLE> [NODE]` / `enable|disable <PATH> <INDEX> [NODE]`: Manage APT repositories via API.
+- `pvectl node cert ls [NODE]` / `renew [NODE] [--force] [--order] [--wait]` / `upload --cert <PATH> --key <PATH> [NODE] [--force] [--restart]`: Manage TLS certificates via API.
+- `pvectl node subscription get [NODE]` / `set <KEY> [NODE]` / `update [NODE] [--force]`: Inspect, set, or refresh Proxmox subscription status (sends Proxmox integer `1`/`0` for `--force`).
+- `pvectl node net ls [NODE] [--type <TYPE>]` / `bridge <IFACE> [NODE]` / `bond <IFACE> [NODE]` / `update --type <TYPE> <IFACE> [NODE]` / `rm <IFACE> [NODE]` / `apply [NODE] [--wait]` / `revert [NODE]`: Manage node network interfaces (`/nodes/{node}/network`).
+- `pvectl node stats [NODE] [--timeframe hour|day|week|month|year]`: Inspect node live and RRD performance stats.
+
+### Cluster Operations (`cluster`)
+
+Cluster-scoped commands automatically fail over across configured nodes with stderr warnings when the primary node is unreachable, unless `-n`/`--node` is explicitly pinned.
+
+- `pvectl cluster status`: Inspect cluster quorum, nodes, and membership.
+- `pvectl cluster resources [--type vm|storage|node|sdn] [--all]`: List cluster resources (`--all` aggregates across independent clusters and standalone nodes).
+- `pvectl cluster options get` / `set [--keyboard] [--language] [--console] [--email-from] [--max-workers] [--migration] [--description] [--delete] [--set <KEY=VAL>]`: Read or update cluster options.
+- `pvectl cluster notifications targets` / `matchers` / `test <TARGET>`: List notification targets/matchers or send a test notification.
+- `pvectl cluster mapping pci|usb ls` / `set <ID> --map <SPEC> [--description <TEXT>] [--extra <KEY=VAL>]` / `rm <ID>`: Manage cluster PCI/USB hardware mappings.
+- `pvectl cluster log [--limit <N>] [--all]`: Show cluster event log (`--all` aggregates across independent clusters and standalone nodes).
+- `pvectl cluster backup-schedule [ls [--all]]` / `create --schedule <SCHED> --storage <STORAGE> [--vmid] [--all] [--target-node] [--mode] [--compress] [--enabled] [--comment] [--extra]` / `update <ID> ...` / `rm <ID>`: Manage cluster backup schedules (`ls --all` aggregates across independent clusters and standalone nodes).
+- `pvectl cluster ha ls` / `groups` / `add <SID> [--state] [--group] [--max-restart] [--max-relocate] [--comment] [--extra]` / `update <SID> ...` / `rm <SID>`: Manage HA resources and groups.
+- `pvectl cluster pool ls` / `show <POOLID>` / `create <POOLID> [--comment]` / `update <POOLID> [--comment] [--vms] [--storage] [--delete] [--allow-move]` / `rm <POOLID>`: Manage resource pools.
+- `pvectl cluster replication ls` / `create <ID> --target <TARGET> [--type] [--schedule] [--rate] [--disable] [--comment] [--extra]` / `update <ID> ...` / `rm <ID> [--force] [--keep]`: Manage storage replication jobs.
+- `pvectl cluster metrics ls` / `show <ID>` / `create <ID> --type <TYPE> --server <SERVER> --port <PORT> [--proto] [--disable] [--server-timeout] [--mtu] [--bucket] [--organization] [--token|--token-env|--token-cmd] [--influxdbproto] [--path] [--extra]` / `update <ID> ...` / `rm <ID>`: Manage external metric servers (InfluxDB/Graphite).
+- `pvectl cluster create <CLUSTERNAME> [--link0] [--link1] [--wait] [--extra]`: Create a new Proxmox cluster.
+- `pvectl cluster join-info`: Retrieve cluster join information.
+- `pvectl cluster join <HOSTNAME> --fingerprint <FP> [--password|--password-env|--password-cmd] [--link0] [--force] [--wait] [--extra]`: Join a node to an existing cluster.
+
+### Ceph, Firewall, SDN & RBAC Access
+
+- **Ceph (`ceph`)**:
+  - `pvectl ceph health [NODE]`: Compact Ceph health summary.
+  - `pvectl ceph status [NODE]`: Detailed Ceph status.
+  - `pvectl ceph pools ls [NODE]` / `create <NAME> [--size] [--min-size] [--pg-num] [--crush-rule] [--application] [--add-storages] [--wait] [--extra]` / `rm <NAME> [--remove-storages] -f|--force|--yes [--wait]`: Inspect, create, or remove Ceph pools.
+  - `pvectl ceph osds [NODE]` / `pvectl ceph monitors [NODE]`: List Ceph OSDs and monitors.
+- **Firewall (`firewall`)** (supports `--scope cluster|node|guest`, `--guest`, `--guest-type`):
+  - `pvectl firewall rules ls` / `add --direction <DIR> --action <ACTION> [--enable] [--proto] [--source] [--dest] [--sport] [--dport] [--iface] [--macro] [--log] [--comment] [--pos] [--extra]` / `rm <POS>`.
+  - `pvectl firewall aliases ls` / `create <NAME> <CIDR> [--comment]` / `update <NAME> <CIDR> [--comment] [--rename]` / `rm <NAME>`.
+  - `pvectl firewall groups ls` / `create <NAME> [--comment]` / `rm <NAME>` and `groups rules <GROUP> ls|add|rm`.
+  - `pvectl firewall options get` / `set [--enable] [--policy-in] [--policy-out] [--policy-forward] [--log-ratelimit] [--log-level-in] [--log-level-out] [--dhcp] [--ndp] [--radv] [--macfilter] [--ipfilter] [--ebtables] [--delete] [--set]`.
+  - `pvectl firewall ipset ls` / `create <NAME> [--comment]` / `rm <NAME> -f|--force|--yes` / `entries <NAME>` / `add-entry <NAME> <CIDR> [--nomatch] [--comment]` / `rm-entry <NAME> <CIDR>`.
+- **SDN (`sdn`)**:
+  - `pvectl sdn zones ls` / `create <ZONE> --type <TYPE> [--bridge] [--mtu] [--nodes] [--tag] [--ipam] [--dns] [--dnszone] [--extra]` / `rm <ZONE>`.
+  - `pvectl sdn vnets ls` / `create <VNET> --zone <ZONE> [--alias] [--tag] [--vlanaware] [--extra]` / `rm <VNET>`.
+  - `pvectl sdn apply [--wait]`: Apply pending SDN configuration changes.
+- **RBAC Access (`access`)**:
+  - `pvectl access users ls|create|rm`: Manage RBAC users.
+  - `pvectl access token ls <USERID>` / `create <USERID> <TOKENID> [--privsep] [--expire] [--comment]` (prints secret once; never logs/persists) / `rm <USERID> <TOKENID>`.
+  - `pvectl access groups ls` / `create <GROUPID> [--comment]` / `update <GROUPID> [--comment]` / `rm <GROUPID>`.
+  - `pvectl access domains ls` / `sync <REALM> [--dry-run] [--scope] [--enable-new] [--remove-vanished] [--full] [--set]`.
+  - `pvectl access roles ls|create|update|rm`: Manage RBAC roles.
+  - `pvectl access acls ls` / `set <PATH> --roles <ROLES> [--users] [--groups] [--tokens] [--propagate] [--delete] [--extra]`.
+
+### Snapshots, Logs, Tasks, Storage, Templates & Wake
+
 - `pvectl snap ls <TARGET>`: List snapshots for an LXC container or QEMU VM.
 - `pvectl snap create <TARGET> <NAME> [--description <TEXT>] [--vmstate] [--wait]`: Create a guest snapshot (`--vmstate` for QEMU RAM state).
 - `pvectl snap rollback <TARGET> <NAME> [--wait]`: Roll back a guest to a snapshot.
 - `pvectl snap del <TARGET> <NAME> [--wait]` (aliases `delete`, `rm`): Delete a snapshot.
-- `pvectl logs [--level err|warn|info] [--service <TAG>] [--limit <N>] [--since <SINCE>]`: Fetch and filter node syslog entries (default limit `50`).
-- `pvectl tasks [--limit <N>] [--status running|ok|error] [--errors]`: List recent, running, or failed node tasks across configured nodes (default limit `50`).
+- `pvectl logs [--level err|warn|info] [--service <TAG>] [--limit <N>] [--since <SINCE>]`: Fetch and filter node syslog entries (defaults to `--since 1h`; pass `--since all` for full history).
+- `pvectl tasks [--limit <N>] [--status running|ok|error] [--errors]`: List recent, running, or failed node tasks across configured nodes.
+- `pvectl tasks status <UPID>` / `wait <UPID> [--timeout <SECS>]` / `log <UPID> [--limit <N>]` / `stop <UPID>`: Inspect, wait for, read log output of, or cancel a task UPID.
 - `pvectl storage [--content <TYPE>] [--active]`: Inspect node storage pools, status, and capacity across configured nodes.
-- `pvectl wake <NODE> [--via <SSH_HOST>] [--wait] [--check-only] [--force]`: Send 102-byte UDP Wake-on-LAN magic packet natively or via SSH relay and optionally poll TCP ports `22` and `8006`.
-- `pvectl templates [--storage <STORAGE>]`: List available LXC OS templates (`vztmpl`) across node storages.
+- `pvectl storage defs [--all]`: List cluster storage definitions (`--all` aggregates across independent clusters and standalone nodes).
+- `pvectl storage add <STORAGE> --type <TYPE> [--content] [--nodes] [--enable] [--extra]` / `update <STORAGE> [--content] [--nodes] [--enable] [--delete] [--extra]` / `rm-def <STORAGE>`: Manage cluster storage definitions (`/storage`).
+- `pvectl storage content <STORAGE> [--content <TYPE>]`: List volumes inside a storage pool.
+- `pvectl storage info <VOLID>`: Inspect metadata for a single volume.
+- `pvectl storage scan <SCAN_TYPE> [--server] [--username] [--password|--password-env|--password-cmd] [--domain] [--fingerprint] [--port] [--vg]`: Scan `nfs`, `cifs`, `iscsi`, `lvm`, `lvmthin`, `pbs`, or `zfs` storage targets.
+- `pvectl storage upload <STORAGE> <FILE> [--content iso|vztmpl] [--filename <NAME>] [--wait]`: Upload a local ISO or template archive.
+- `pvectl storage download <STORAGE> <URL> --filename <NAME> [--content <TYPE>] [--checksum <SUM>] [--checksum-algorithm <ALGO>] [--wait]`: Download a remote file URL directly to Proxmox storage.
+- `pvectl storage prune-backups <STORAGE> (--dry-run | -f|--force|--yes) [--prune-backups <SPEC>] [--keep-all] [--keep-last <N>] [--keep-hourly <N>] [--keep-daily <N>] [--keep-weekly <N>] [--keep-monthly <N>] [--keep-yearly <N>] [--vmid <ID>] [--type <TYPE>] [--wait]`: Dry-run or prune backup retention (requires `-f`/`--force`/`-y`/`--yes` whenever `--dry-run` is not set).
+- `pvectl storage rm <VOLID> -f|--force|--yes [--wait]`: Delete a volume from Proxmox storage (requires `-f`/`--force`/`-y`/`--yes`).
+- `pvectl wake <NODE> [--via <SSH_HOST>] [--wait] [--check-only] [--force]`: Send 102-byte UDP Wake-on-LAN magic packet natively or via SSH relay and optionally poll TCP `22`/`8006` and cluster quorum.
+- `pvectl templates ls [--storage <STORAGE>]`: List available LXC OS templates (`vztmpl`) across node storages.
+- `pvectl templates upload <FILE> [--all] [--storage <STORAGE>]`: Upload a local LXC template archive.
+- `pvectl templates prune --keep <N> [--match <PATTERN>] [--storage <STORAGE>] [--dry-run]`: Prune older LXC templates while keeping the newest `N` per node/storage.
+- `pvectl templates refresh [--base <VOLID>] [--dest <NAME>] [--vmid <ID>] [--storage <STORAGE>] [--template-storage <STORAGE>] [--dumpdir <DIR>] [--bridge <BRIDGE>] [--compress <COMPRESS>] [--all] [--prune-keep <N>] [--force] [--dry-run]`: Rebuild and sanitize an updated LXC OS template using a temporary builder container.
+
+### Setup, Auth & Tooling
+
 - `pvectl init [--force]`: Write a starter `.pvectl.toml` in the current working directory.
 - `pvectl auth set <NODE> [--stdin]`: Store a node API token in the OS keyring via hidden prompt or `--stdin` (never as a CLI argument).
 - `pvectl auth rm <NODE>` (aliases `delete`, `del`): Remove a node API token from the OS keyring.
 - `pvectl auth status`: Show token resolution status per configured node (`env`, `keyring`, `invalid`, or `missing`) without printing secrets.
-- `pvectl doctor`: Verify config discovery, `ssh` binary, API token resolution, Proxmox API `/version`, and SSH reachability.
+- `pvectl doctor`: Verify config discovery, `ssh` binary, API token resolution, Proxmox API `/version`, SSH reachability, and `[aliases]` targets.
 - `pvectl completions <SHELL>`: Generate shell completion scripts (`bash`, `zsh`, `fish`, `powershell`, `elvish`).
 - `pvectl update`: Self-update `pvectl` from GitHub Releases.
+
+### Fast-Paths, Guest-Agent Transfers & Failover
+
+- **Zero-API LXC fast-path**: Passing `--type lxc` with `-n <node>` (or an `[aliases]` entry) and a numeric `<vmid>` (without `--running`) to `exec`, `push`, `pull`, or `ip` skips Proxmox API discovery and token resolution, invoking `ssh <node> pct exec <vmid>` directly.
+- **Zero-discovery QEMU & `ct`/`vm`/`snap` fast-path**: Passing `-n <node>` (or a `<node>/<vmid>` `[aliases]` entry) and a numeric `<vmid>` skips preflight `/lxc`/`/qemu` listing for `exec`/`push`/`pull` (with `--type vm`), `ct` (including `move-volume`, `pending`), `vm` (including `move-disk`, `pending`, `agent`), and `snap`.
+- **QEMU guest-agent file transfers (`push`/`pull --agent`)**: UTF-8 text writes without NUL bytes use `encode=1` up to **61,440 bytes** (60 KiB); binary/NUL writes base64-encode with `encode=0` up to **46,080 raw bytes** (45 KiB). Reads support up to **16 MiB** and fail explicitly if Proxmox returns `truncated: true`. Single-file only (`--agent` cannot be combined with `-r`/`--recursive` or LXC containers).
+- **Cluster failover & `--all` fan-out**: `cluster`, `access`, `firewall`, `sdn`, `ceph`, and `storage defs` automatically fail over to healthy configured nodes with stderr warnings when the primary node is unreachable (unless `-n`/`--node` is pinned). `cluster resources --all`, `cluster backup-schedule ls --all`, `cluster log --all`, and `storage defs --all` aggregate deduplicated results across independent clusters and standalone nodes.
 
 ## Layered Configuration Precedence
 
 Settings merge from highest to lowest priority:
 
 1. CLI flags (`--config`, `--node`, `--output`, `--concurrency`, `--timeout`, `--insecure`)
-2. Environment variables (`PVECTL_CONFIG`, `PVECTL_NODE`, `PVECTL_OUTPUT`, `PVECTL_CONCURRENCY`, `PVECTL_TIMEOUT`, `PVECTL_INSECURE`)
+2. Environment variables (`PVECTL_CONFIG`, `PVECTL_NODE`, `PVECTL_OUTPUT`, `PVECTL_CONCURRENCY`, `PVECTL_TIMEOUT`, `PVECTL_INSECURE`, `PVECTL_SSH_CONTROL_MASTER`, `PVECTL_SSH_CONTROL_PERSIST`, `PVECTL_GUEST_CACHE_TTL`, `PVECTL_TOKEN_ID`)
 3. Project-local `.pvectl.toml`
 4. User global `~/.config/pvectl/config.toml`
-5. Built-in defaults (`output = "table"`, `concurrency = 8`, `timeout_secs = 30`, `insecure = false`)
+5. Built-in defaults (`output = "table"`, `concurrency = 8`, `timeout_secs = 30`, `insecure = false`, `logs_since = "1h"`, `ssh_control_master = true`, `ssh_control_persist = 60`, `guest_cache_ttl = 0`)
 
 ### Example `.pvectl.toml`
 
@@ -109,6 +255,11 @@ output = "table"
 concurrency = 8
 timeout_secs = 30
 insecure = true
+logs_since = "1h"
+# ssh_control_master = true
+# ssh_control_persist = 60
+# guest_cache_ttl = 15
+# token_id = "root@pam!pvectl"
 
 [lxc_defaults]
 unprivileged = false
@@ -117,12 +268,18 @@ bridge = "vmbr0"
 ip = "dhcp"
 ip6 = "slaac"
 template_match = "debian-13-standard"
+# nameserver = "192.168.1.88 192.168.1.250"
+# packages = ["openssh-server", "syncthing"]
+# password_cmd = "pass show proxmox/lxc-default-password"
+# ssh_public_keys = "~/.ssh/id_ed25519.pub"
 
 [[nodes]]
 name = "pve04"
 api_url = "https://192.0.2.10:8006"
 ssh_host = "pve04"
+# token_id = "root@pam!pvectl"
 token_env = "PVE04_API_TOKEN"
+# token_cmd = "pass show proxmox/pve04-api-token"
 insecure = true
 
 [[nodes]]
@@ -134,25 +291,32 @@ mac = "aa:bb:cc:dd:ee:ff"
 broadcast = "192.0.2.255"
 wol_relay = "pve04"
 insecure = true
+
+# Optional guest target aliases (<node>/<vmid> or <node>/<name>)
+# [aliases]
+# homepage = "pve04/110"
+# caddy = "pve04/caddy"
 ```
 
 ## Security
 
-- **API Token Resolution:** Resolves tokens per node from `token_env` environment variable (accepting `user@realm!id=secret` or `PVEAPIToken=user@realm!id=secret`) or falls back to OS keyring (`service = "pvectl"`, account `keyring_user` or `node.name`). Manage keyring entries via `pvectl auth set|rm|status` (tokens are read via hidden prompt or `--stdin`, never CLI args or printed in output). Never store plaintext tokens in `.pvectl.toml` or `~/.config/pvectl/config.toml`.
+- **API Token Resolution:** Resolves tokens per node in priority order: `token_env` -> OS keyring (`service = "pvectl"`, account `keyring_user` or `node.name`) -> `token_cmd`. Accepts `user@realm!id=secret`, `PVEAPIToken=...`, or bare secrets when `token_id` is configured (`[defaults]`, `PVECTL_TOKEN_ID`, or per-node `[[nodes]]`). Manage keyring entries via `pvectl auth set|rm|status` (hidden prompt or `--stdin`; never CLI args).
+- **Secret Hygiene:** Never store plaintext tokens in `.pvectl.toml` or `~/.config/pvectl/config.toml`. API token values, guest passwords (`vm agent set-password`), and newly created token secrets (`access token create`, printed once) are never logged or persisted.
 - **TLS Verification:** Self-signed Proxmox VE certificates can be accepted per node (`insecure = true`), globally in `[defaults]`, or via `--insecure` / `PVECTL_INSECURE=true`.
-- **Exit Code Contract:** Returns `1` for configuration, API, and runtime errors; propagates guest non-zero exit codes on single-target `exec`.
+- **Destructive Confirmation Guards:** `ct rm`, `vm rm`, `storage rm`, `storage prune-backups` (unless `--dry-run`), `node disks wipe` (`wipedisk`), `node power reboot|shutdown`, `ceph pools rm`, and `firewall ipset rm` require `-f`/`--force` or `-y`/`--yes`.
+- **Exit Code Contract:** Returns `1` for configuration, API, and runtime errors; propagates guest non-zero exit codes (and signaled QEMU guest-agent processes as `128 + signal`) on single-target `exec`.
 
 ## Architecture & Core Modules
 
 - `src/main.rs`, `src/lib.rs`: Tokio async runtime entrypoint and command dispatcher.
 - `src/cli.rs`: `clap` derive CLI parser and argument structs.
-- `src/config.rs`: Layered TOML config loader, env override parser, `STARTER_CONFIG`, and keyring/env token resolver.
+- `src/config.rs`: Layered TOML config loader, env override parser, `STARTER_CONFIG`, and `token_env`/keyring/`token_cmd` resolver.
 - `src/error.rs`: `PvectlError` enum (`thiserror`) and `exit_code()` mapping.
 - `src/output.rs`: `comfy-table` renderer, JSON/plain output, and Catppuccin Mocha color helpers (`owo-colors`).
-- `src/pve/client.rs`, `src/pve/mod.rs`, `src/pve/models.rs`: `reqwest` Proxmox `/api2/json` client, concurrent `MultiNodeCoordinator`, and guest/node target disambiguation.
+- `src/pve/client.rs`, `src/pve/mod.rs`, `src/pve/models.rs`: `reqwest` Proxmox `/api2/json` client, concurrent `MultiNodeCoordinator` with cluster failover and `--all` multi-cluster/standalone fan-out, and guest/node target disambiguation.
 - `src/ssh.rs`: Non-interactive `ssh` (`BatchMode=yes`, optional `ControlMaster`) and `pct exec` runner.
 - `src/wol.rs`: 102-byte WoL magic packet builder, local UDP broadcast, SSH relay fallback, and TCP `22`/`8006` readiness poller.
-- `src/commands/`: Individual command modules (`ls`, `exec`, `ip`, `ct`, `vm`, `snap`, `logs`, `tasks`, `storage`, `wake`, `templates`, `init`, `auth`, `doctor`, `completions`, `update`).
+- `src/commands/`: Individual command modules (`access`, `auth`, `ceph`, `cluster`, `completions`, `ct`, `doctor`, `exec`, `firewall`, `init`, `ip`, `logs`, `ls`, `node`, `resolve`, `sdn`, `snap`, `storage`, `tasks`, `templates`, `transfer`, `update`, `vm`, `wake`).
 
 ## Development & Quality Gates
 

@@ -192,7 +192,7 @@ NEVER commit or stage sensitive credentials or secrets:
 
 ### Key Capabilities
 
-- Subcommands: `ls`, `exec`, `ip`, `ct`, `vm`, `snap`, `logs`, `tasks`, `storage`, `wake`, `templates`, `init`, `auth`, `doctor`, `completions`, `update`.
+- Subcommands: `ls`, `exec`, `push`, `pull`, `ip`, `resolve`, `ct`, `vm`, `node`, `cluster`, `ceph`, `firewall`, `sdn`, `access`, `snap`, `logs`, `tasks`, `storage`, `wake`, `templates`, `init`, `auth`, `doctor`, `completions`, `update`.
 - Entrypoint: `src/main.rs` -> `pvectl::run` (`src/lib.rs`).
 
 ---
