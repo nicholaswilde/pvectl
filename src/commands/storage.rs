@@ -864,6 +864,11 @@ async fn run_prune_backups(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
+    if !args.dry_run && !args.force {
+        return Err(PvectlError::InvalidInput(
+            "storage prune-backups requires --force/--yes (or --dry-run to preview)".to_string(),
+        ));
+    }
     let storage = args.storage.trim();
     if storage.is_empty() {
         return Err(PvectlError::InvalidInput(
@@ -1248,6 +1253,7 @@ mod tests {
             vmid: Some(101),
             backup_type: Some("lxc".to_string()),
             wait: false,
+            force: false,
         })
         .unwrap();
         assert_eq!(
@@ -1273,6 +1279,7 @@ mod tests {
             vmid: None,
             backup_type: None,
             wait: false,
+            force: false,
         });
         assert!(prune_conflict.is_err());
     }

@@ -2038,6 +2038,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_s
 complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_subcommand_from prune-backups" -l dry-run -d 'Preview backups to keep/prune without deleting (`GET .../prunebackups`)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_subcommand_from prune-backups" -l keep-all -d 'Keep all backups'
 complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_subcommand_from prune-backups" -l wait -d 'Wait for the prune task to complete if Proxmox returns a UPID'
+complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_subcommand_from prune-backups" -s f -s y -l force -l yes -d 'Confirm destructive backup pruning (required unless --dry-run is set)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_subcommand_from prune-backups" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_subcommand_from prune-backups" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand storage; and __fish_seen_subcommand_from content" -l content -d 'Filter by content type (e.g. \'iso\', \'backup\', \'vztmpl\', \'images\')' -r

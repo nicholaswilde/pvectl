@@ -1991,7 +1991,7 @@ impl ProxmoxClient {
     pub async fn update_node_subscription(&self, node: &str, force: bool) -> Result<Value> {
         let path = format!("nodes/{}/subscription", encode_path_segment(node));
         let payload = if force {
-            Some(json!({ "force": true }))
+            Some(json!({ "force": 1 }))
         } else {
             None
         };
@@ -2163,10 +2163,10 @@ impl ProxmoxClient {
         Ok(hosts)
     }
 
-    /// Write node `/etc/hosts` (`PUT /nodes/{node}/hosts`).
+    /// Write node `/etc/hosts` (`POST /nodes/{node}/hosts`).
     pub async fn set_node_hosts(&self, node: &str, payload: &Value) -> Result<Value> {
         let path = format!("nodes/{}/hosts", encode_path_segment(node));
-        self.request(Method::PUT, &path, Some(payload)).await
+        self.request(Method::POST, &path, Some(payload)).await
     }
 
     /// Read node timezone and system clock (`GET /nodes/{node}/time`).
@@ -2307,7 +2307,7 @@ impl ProxmoxClient {
             "password": password,
         });
         if crypted {
-            payload["crypted"] = json!(true);
+            payload["crypted"] = json!(1);
         }
         self.request(Method::POST, &path, Some(&payload)).await
     }

@@ -2481,7 +2481,7 @@ async fn test_tier4_proxmox_client_apis() {
         .await;
     Mock::given(method("POST"))
         .and(path("/api2/json/nodes/pve04/subscription"))
-        .and(body_json(json!({ "force": true })))
+        .and(body_json(json!({ "force": 1 })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
         .mount(&server)
         .await;
@@ -2691,8 +2691,9 @@ async fn test_tier4_proxmox_client_apis() {
         })))
         .mount(&server)
         .await;
-    Mock::given(method("PUT"))
+    Mock::given(method("POST"))
         .and(path("/api2/json/nodes/pve04/hosts"))
+        .and(body_json(json!({ "data": "127.0.0.1 localhost\n" })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
         .mount(&server)
         .await;
@@ -2832,6 +2833,16 @@ async fn test_tier4_proxmox_client_apis() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
         .mount(&server)
         .await;
+    Mock::given(method("POST"))
+        .and(path(
+            "/api2/json/nodes/pve04/qemu/201/agent/set-user-password",
+        ))
+        .and(body_json(
+            json!({ "username": "ops", "password": "$6$hashed", "crypted": 1 }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&server)
+        .await;
 
     client
         .move_vm_disk("pve04", 201, &json!({ "disk": "scsi0", "storage": "ceph" }))
@@ -2874,6 +2885,10 @@ async fn test_tier4_proxmox_client_apis() {
     client.agent_shutdown("pve04", 201).await.unwrap();
     client
         .agent_set_user_password("pve04", 201, "ops", "pw1", false)
+        .await
+        .unwrap();
+    client
+        .agent_set_user_password("pve04", 201, "ops", "$6$hashed", true)
         .await
         .unwrap();
 

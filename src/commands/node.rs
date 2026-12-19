@@ -1978,7 +1978,7 @@ pub(crate) fn build_zfs_create_payload(args: &NodeDisksZfsCreateArgs) -> Result<
         map.insert("compression".to_string(), Value::String(comp.to_string()));
     }
     if args.add_storage {
-        map.insert("add_storage".to_string(), Value::Bool(true));
+        map.insert("add_storage".to_string(), Value::from(1));
     }
     Ok(Value::Object(map))
 }
@@ -2975,7 +2975,7 @@ mod tests {
         assert_eq!(zfs["raidlevel"], "mirror");
         assert_eq!(zfs["ashift"], 12);
         assert_eq!(zfs["compression"], "zstd");
-        assert_eq!(zfs["add_storage"], true);
+        assert_eq!(zfs["add_storage"], 1);
 
         assert!(build_zfs_create_payload(&NodeDisksZfsCreateArgs {
             name: "tank".into(),

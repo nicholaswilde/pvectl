@@ -14265,6 +14265,7 @@ async fn test_tier4_commands_end_to_end() {
                     vmid: None,
                     backup_type: None,
                     wait: false,
+                    force: false,
                 })),
             }),
             cfg_path.clone(),
@@ -14279,6 +14280,38 @@ async fn test_tier4_commands_end_to_end() {
         serde_json::from_slice::<serde_json::Value>(&out).unwrap()[0]["mark"],
         "keep"
     );
+
+    let mut out = Vec::new();
+    let unguarded = pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::PruneBackups(StoragePruneBackupsArgs {
+                    storage: "local".into(),
+                    dry_run: false,
+                    prune_backups: None,
+                    keep_all: false,
+                    keep_last: Some(2),
+                    keep_hourly: None,
+                    keep_daily: None,
+                    keep_weekly: None,
+                    keep_monthly: None,
+                    keep_yearly: None,
+                    vmid: None,
+                    backup_type: None,
+                    wait: false,
+                    force: false,
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await;
+    assert!(unguarded.unwrap_err().to_string().contains("--force/--yes"));
 
     let mut out = Vec::new();
     pvectl::run(
@@ -14300,6 +14333,7 @@ async fn test_tier4_commands_end_to_end() {
                     vmid: None,
                     backup_type: None,
                     wait: false,
+                    force: true,
                 })),
             }),
             cfg_path.clone(),
@@ -14541,6 +14575,12 @@ async fn test_tier4_commands_end_to_end() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "data": { "data": "127.0.0.1 localhost\n", "digest": "d1" }
         })))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/nodes/pve04/hosts"))
+        .and(body_json(json!({ "data": "127.0.0.1 localhost\n" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -15103,6 +15143,28 @@ async fn test_tier4_commands_end_to_end() {
         serde_json::from_slice::<serde_json::Value>(&out).unwrap()[0]["digest"],
         "d1"
     );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Hosts(NodeHostsArgs {
+                    command: Some(NodeHostsCommands::Set(NodeHostsSetArgs {
+                        node: None,
+                        data: Some("127.0.0.1 localhost\n".into()),
+                        file: None,
+                        digest: None,
+                    })),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
 
     let mut out = Vec::new();
     pvectl::run(

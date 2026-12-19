@@ -4108,7 +4108,7 @@ pub(crate) fn build_ct_move_volume_payload(args: &CtMoveVolumeArgs) -> Result<Va
         map.insert("storage".to_string(), Value::String(storage.to_string()));
     }
     if args.delete {
-        map.insert("delete".to_string(), Value::Bool(true));
+        map.insert("delete".to_string(), Value::from(1));
     }
     if let Some(target_vmid) = args.target_vmid {
         map.insert("target-vmid".to_string(), Value::from(target_vmid));
@@ -6286,5 +6286,45 @@ mod tests {
             vm_spice,
             "https://pve04.example.com:8006/?console=kvm&spice=1&vmid=202&node=pve04"
         );
+    }
+
+    #[test]
+    fn test_tier4_ct_move_volume_payload() {
+        let payload = build_ct_move_volume_payload(&CtMoveVolumeArgs {
+            target: "101".into(),
+            volume: "rootfs".into(),
+            storage: Some("ceph".into()),
+            delete: true,
+            target_vmid: None,
+            target_volume: None,
+            wait: false,
+        })
+        .unwrap();
+        assert_eq!(payload["volume"], "rootfs");
+        assert_eq!(payload["storage"], "ceph");
+        assert_eq!(payload["delete"], 1);
+
+        let no_delete = build_ct_move_volume_payload(&CtMoveVolumeArgs {
+            target: "101".into(),
+            volume: "rootfs".into(),
+            storage: Some("ceph".into()),
+            delete: false,
+            target_vmid: None,
+            target_volume: None,
+            wait: false,
+        })
+        .unwrap();
+        assert!(no_delete.get("delete").is_none());
+
+        assert!(build_ct_move_volume_payload(&CtMoveVolumeArgs {
+            target: "101".into(),
+            volume: "rootfs".into(),
+            storage: None,
+            delete: false,
+            target_vmid: None,
+            target_volume: None,
+            wait: false,
+        })
+        .is_err());
     }
 }

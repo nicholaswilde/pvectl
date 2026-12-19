@@ -895,7 +895,7 @@ pub(crate) fn build_vm_move_disk_payload(args: &VmMoveDiskArgs) -> Result<Value>
         map.insert("storage".to_string(), Value::String(storage.to_string()));
     }
     if args.delete {
-        map.insert("delete".to_string(), Value::Bool(true));
+        map.insert("delete".to_string(), Value::from(1));
     }
     if let Some(fmt) = args
         .format
@@ -1414,7 +1414,7 @@ mod tests {
         .unwrap();
         assert_eq!(payload["disk"], "scsi0");
         assert_eq!(payload["storage"], "ceph");
-        assert_eq!(payload["delete"], true);
+        assert_eq!(payload["delete"], 1);
         assert_eq!(payload["format"], "raw");
 
         assert!(build_vm_move_disk_payload(&VmMoveDiskArgs {

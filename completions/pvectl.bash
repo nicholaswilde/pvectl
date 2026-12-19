@@ -28566,7 +28566,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__storage__subcmd__prune__subcmd__backups)
-            opts="-C -n -o -t -k -h --dry-run --prune-backups --keep-all --keep-last --keep-hourly --keep-daily --keep-weekly --keep-monthly --keep-yearly --vmid --type --wait --config --node --output --concurrency --timeout --insecure --help"
+            opts="-y -f -C -n -o -t -k -h --dry-run --prune-backups --keep-all --keep-last --keep-hourly --keep-daily --keep-weekly --keep-monthly --keep-yearly --vmid --type --wait --yes --force --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

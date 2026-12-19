@@ -4170,6 +4170,10 @@ pub struct StoragePruneBackupsArgs {
     /// Wait for the prune task to complete if Proxmox returns a UPID
     #[arg(long)]
     pub wait: bool,
+
+    /// Confirm destructive backup pruning (required unless --dry-run is set)
+    #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+    pub force: bool,
 }
 
 /// Arguments for `pvectl node disks`.
@@ -7953,23 +7957,41 @@ mod tests {
                 ..
             })
         ));
+        let parsed_prune_dry = Cli::try_parse_from([
+            "pvectl",
+            "storage",
+            "prune-backups",
+            "local",
+            "--dry-run",
+            "--keep-last",
+            "3",
+        ])
+        .unwrap();
         assert!(matches!(
-            Cli::try_parse_from([
-                "pvectl",
-                "storage",
-                "prune-backups",
-                "local",
-                "--dry-run",
-                "--keep-last",
-                "3"
-            ])
-            .unwrap()
-            .command,
+            parsed_prune_dry.command,
             Commands::Storage(StorageArgs {
-                command: Some(StorageCommands::PruneBackups(_)),
+                command: Some(StorageCommands::PruneBackups(StoragePruneBackupsArgs {
+                    dry_run: true,
+                    force: false,
+                    ..
+                })),
                 ..
             })
         ));
+        for flag in ["--force", "--yes", "-f", "-y"] {
+            let parsed_prune_force =
+                Cli::try_parse_from(["pvectl", "storage", "prune-backups", "local", flag]).unwrap();
+            assert!(matches!(
+                parsed_prune_force.command,
+                Commands::Storage(StorageArgs {
+                    command: Some(StorageCommands::PruneBackups(StoragePruneBackupsArgs {
+                        force: true,
+                        ..
+                    })),
+                    ..
+                })
+            ));
+        }
         assert!(matches!(
             Cli::try_parse_from([
                 "pvectl",
