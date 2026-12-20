@@ -4121,6 +4121,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4137,6 +4138,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate device mappings across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4156,6 +4158,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate device mappings across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4176,6 +4179,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4246,6 +4250,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate device mappings across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4266,6 +4271,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4524,6 +4530,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate HA resources or groups across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4546,6 +4553,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4562,6 +4570,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4666,6 +4675,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate resource pools across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4688,6 +4698,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4704,6 +4715,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Query this pool across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4801,6 +4813,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate replication jobs across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4822,6 +4835,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4924,6 +4938,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate metric servers across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4946,6 +4961,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -4962,6 +4978,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Query this metric server across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -5161,6 +5178,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate cluster options across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -5180,6 +5198,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -5236,6 +5255,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate notification targets or matchers across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -5256,6 +5276,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -5272,6 +5293,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -5765,6 +5787,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'Manage cluster firewall security groups and their rules')
             [CompletionResult]::new('options', 'options', [CompletionResultType]::ParameterValue, 'Read or update firewall options at cluster, node, or guest scope')
             [CompletionResult]::new('ipset', 'ipset', [CompletionResultType]::ParameterValue, 'Manage firewall IP sets and CIDR entries across cluster, node, or guest scope')
+            [CompletionResult]::new('log', 'log', [CompletionResultType]::ParameterValue, 'Read node firewall log entries (`GET /nodes/{node}/firewall/log`)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -6466,12 +6489,33 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;firewall;ipset;help;help' {
             break
         }
+        'pvectl;firewall;log' {
+            [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Maximum log entries to return')
+            [CompletionResult]::new('--start', '--start', [CompletionResultType]::ParameterName, 'Starting line offset for pagination')
+            [CompletionResult]::new('--since', '--since', [CompletionResultType]::ParameterName, 'Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]')
+            [CompletionResult]::new('--until', '--until', [CompletionResultType]::ParameterName, 'End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
         'pvectl;firewall;help' {
             [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'List, add, or delete firewall rules')
             [CompletionResult]::new('aliases', 'aliases', [CompletionResultType]::ParameterValue, 'List, create, update, or delete firewall aliases')
             [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'Manage cluster firewall security groups and their rules')
             [CompletionResult]::new('options', 'options', [CompletionResultType]::ParameterValue, 'Read or update firewall options at cluster, node, or guest scope')
             [CompletionResult]::new('ipset', 'ipset', [CompletionResultType]::ParameterValue, 'Manage firewall IP sets and CIDR entries across cluster, node, or guest scope')
+            [CompletionResult]::new('log', 'log', [CompletionResultType]::ParameterValue, 'Read node firewall log entries (`GET /nodes/{node}/firewall/log`)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -6578,6 +6622,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;firewall;help;ipset;rm-entry' {
             break
         }
+        'pvectl;firewall;help;log' {
+            break
+        }
         'pvectl;firewall;help;help' {
             break
         }
@@ -6611,6 +6658,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate SDN zones across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -6631,6 +6679,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -6707,6 +6756,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate SDN vnets across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -6727,6 +6777,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -6882,6 +6933,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate users across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -6902,6 +6954,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -6980,6 +7033,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate roles across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -7001,6 +7055,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -7091,6 +7146,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate ACL entries across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -7110,6 +7166,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -7184,6 +7241,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate tokens across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -7254,6 +7312,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate access groups across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -7275,6 +7334,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -7364,6 +7424,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate authentication realms/domains across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -7383,6 +7444,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -8169,6 +8231,10 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--dry-run', '--dry-run', [CompletionResultType]::ParameterName, 'Preview templates that would be deleted without removing them')
+            [CompletionResult]::new('-f', '-f', [CompletionResultType]::ParameterName, 'Confirm destructive template pruning (required unless --dry-run is set)')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Confirm destructive template pruning (required unless --dry-run is set)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Confirm destructive template pruning (required unless --dry-run is set)')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Confirm destructive template pruning (required unless --dry-run is set)')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -9272,6 +9338,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'Manage cluster firewall security groups and their rules')
             [CompletionResult]::new('options', 'options', [CompletionResultType]::ParameterValue, 'Read or update firewall options at cluster, node, or guest scope')
             [CompletionResult]::new('ipset', 'ipset', [CompletionResultType]::ParameterValue, 'Manage firewall IP sets and CIDR entries across cluster, node, or guest scope')
+            [CompletionResult]::new('log', 'log', [CompletionResultType]::ParameterValue, 'Read node firewall log entries (`GET /nodes/{node}/firewall/log`)')
             break
         }
         'pvectl;help;firewall;rules' {
@@ -9375,6 +9442,9 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;help;firewall;ipset;rm-entry' {
+            break
+        }
+        'pvectl;help;firewall;log' {
             break
         }
         'pvectl;help;sdn' {

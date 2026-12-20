@@ -1,14 +1,18 @@
 use std::io::Write;
 
+use chrono::Local;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::cli::{
     FirewallAliasesCommands, FirewallArgs, FirewallCommands, FirewallGroupRulesCommands,
-    FirewallGroupsCommands, FirewallIpsetCommands, FirewallOptionsCommands, FirewallOptionsSetArgs,
-    FirewallRulePayloadArgs, FirewallRulesCommands, FirewallScope, FirewallTargetArgs,
+    FirewallGroupsCommands, FirewallIpsetCommands, FirewallLogArgs, FirewallOptionsCommands,
+    FirewallOptionsSetArgs, FirewallRulePayloadArgs, FirewallRulesCommands, FirewallScope,
+    FirewallTargetArgs,
 };
-use crate::commands::node::{insert_extra_json_pairs, opt_text, resolve_single_node};
+use crate::commands::node::{
+    insert_extra_json_pairs, opt_text, resolve_journal_timestamp, resolve_single_node,
+};
 use crate::commands::{run_cluster_op, run_cluster_write_op};
 use crate::config::{resolve_alias, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
@@ -100,7 +104,63 @@ pub async fn run(args: FirewallArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
                 }
             }
         }
+        FirewallCommands::Log(log_args) => run_log(log_args, cfg, out).await,
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct FirewallLogLine {
+    node: String,
+    n: u64,
+    t: String,
+}
+
+async fn run_log(args: FirewallLogArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let now = Local::now();
+    let since_ts = args
+        .since
+        .as_deref()
+        .map(|s| resolve_journal_timestamp("--since", s, now))
+        .transpose()?;
+    let until_ts = args
+        .until
+        .as_deref()
+        .map(|s| resolve_journal_timestamp("--until", s, now))
+        .transpose()?;
+    if let (Some(s), Some(u)) = (since_ts, until_ts) {
+        if s > u {
+            return Err(PvectlError::InvalidInput(
+                "--since must not be after --until".to_string(),
+            ));
+        }
+    }
+
+    let mut params = vec![("limit", args.limit.to_string())];
+    if let Some(start) = args.start {
+        params.push(("start", start.to_string()));
+    }
+    if let Some(s) = since_ts {
+        params.push(("since", s.to_string()));
+    }
+    if let Some(u) = until_ts {
+        params.push(("until", u.to_string()));
+    }
+
+    let (node_cfg, client) = resolve_single_node(cfg, args.node.as_deref())?;
+    let entries = client.get_firewall_log(&node_cfg.name, &params).await?;
+    let lines: Vec<FirewallLogLine> = entries
+        .into_iter()
+        .map(|e| FirewallLogLine {
+            node: node_cfg.name.clone(),
+            n: e.n,
+            t: e.t,
+        })
+        .collect();
+    let rows: Vec<Vec<String>> = lines
+        .iter()
+        .map(|l| vec![l.node.clone(), l.n.to_string(), l.t.clone()])
+        .collect();
+    write_output(out, cfg.output, &["NODE", "LINE", "MESSAGE"], rows, &lines)
 }
 
 struct FirewallTarget {

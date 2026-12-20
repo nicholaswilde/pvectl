@@ -155,7 +155,7 @@ Passing conflicting global `-n`/`--node` and positional `[NODE]` values is rejec
 
 Cluster-scoped commands automatically fail over across configured nodes with stderr warnings when the primary node is unreachable, unless `-n`/`--node` is explicitly pinned.
 
-- `pvectl cluster status`: Inspect cluster quorum, nodes, and membership.
+- `pvectl cluster status [--all]`: Inspect cluster quorum, nodes, and membership (`--all` aggregates across independent clusters and standalone nodes).
 - `pvectl cluster resources [--type vm|storage|node|sdn] [--all]`: List cluster resources (`--all` aggregates across independent clusters and standalone nodes).
 - `pvectl cluster options get` / `set [--keyboard] [--language] [--console] [--email-from] [--max-workers] [--migration] [--description] [--delete] [--set <KEY=VAL>]`: Read or update cluster options.
 - `pvectl cluster notifications targets` / `matchers` / `test <TARGET>`: List notification targets/matchers or send a test notification.
@@ -183,17 +183,18 @@ Cluster-scoped commands automatically fail over across configured nodes with std
   - `pvectl firewall groups ls` / `create <NAME> [--comment]` / `rm <NAME>` and `groups rules <GROUP> ls|add|rm`.
   - `pvectl firewall options get` / `set [--enable] [--policy-in] [--policy-out] [--policy-forward] [--log-ratelimit] [--log-level-in] [--log-level-out] [--dhcp] [--ndp] [--radv] [--macfilter] [--ipfilter] [--ebtables] [--delete] [--set]`.
   - `pvectl firewall ipset ls` / `create <NAME> [--comment]` / `rm <NAME> -f|--force|--yes` / `entries <NAME>` / `add-entry <NAME> <CIDR> [--nomatch] [--comment]` / `rm-entry <NAME> <CIDR>`.
+  - `pvectl firewall log [NODE] [--limit <N>] [--start <N>] [--since <TIME>] [--until <TIME>]`: Read node firewall log entries (`GET /nodes/{node}/firewall/log`; alias `logs`).
 - **SDN (`sdn`)**:
-  - `pvectl sdn zones ls` / `create <ZONE> --type <TYPE> [--bridge] [--mtu] [--nodes] [--tag] [--ipam] [--dns] [--dnszone] [--extra]` / `rm <ZONE>`.
-  - `pvectl sdn vnets ls` / `create <VNET> --zone <ZONE> [--alias] [--tag] [--vlanaware] [--extra]` / `rm <VNET>`.
+  - `pvectl sdn zones ls [--all]` / `create <ZONE> --type <TYPE> [--bridge] [--mtu] [--nodes] [--tag] [--ipam] [--dns] [--dnszone] [--extra]` / `rm <ZONE>`.
+  - `pvectl sdn vnets ls [--all]` / `create <VNET> --zone <ZONE> [--alias] [--tag] [--vlanaware] [--extra]` / `rm <VNET>`.
   - `pvectl sdn apply [--wait]`: Apply pending SDN configuration changes.
 - **RBAC Access (`access`)**:
-  - `pvectl access users ls|create|rm`: Manage RBAC users.
-  - `pvectl access token ls <USERID>` / `create <USERID> <TOKENID> [--privsep] [--expire] [--comment]` (prints secret once; never logs/persists) / `rm <USERID> <TOKENID>`.
-  - `pvectl access groups ls` / `create <GROUPID> [--comment]` / `update <GROUPID> [--comment]` / `rm <GROUPID>`.
-  - `pvectl access domains ls` / `sync <REALM> [--dry-run] [--scope] [--enable-new] [--remove-vanished] [--full] [--set]`.
-  - `pvectl access roles ls|create|update|rm`: Manage RBAC roles.
-  - `pvectl access acls ls` / `set <PATH> --roles <ROLES> [--users] [--groups] [--tokens] [--propagate] [--delete] [--extra]`.
+  - `pvectl access users ls [--all] | create | rm`: Manage RBAC users.
+  - `pvectl access token ls <USERID> [--all]` / `create <USERID> <TOKENID> [--privsep] [--expire] [--comment]` (prints secret once; never logs/persists) / `rm <USERID> <TOKENID>`.
+  - `pvectl access groups ls [--all]` / `create <GROUPID> [--comment]` / `update <GROUPID> [--comment]` / `rm <GROUPID>`.
+  - `pvectl access domains ls [--all]` / `sync <REALM> [--dry-run] [--scope] [--enable-new] [--remove-vanished] [--full] [--set]`.
+  - `pvectl access roles ls [--all] | create | update | rm`: Manage RBAC roles.
+  - `pvectl access acls ls [--all]` / `set <PATH> --roles <ROLES> [--users] [--groups] [--tokens] [--propagate] [--delete] [--extra]`.
 
 ### Snapshots, Logs, Tasks, Storage, Templates & Wake
 
@@ -217,7 +218,7 @@ Cluster-scoped commands automatically fail over across configured nodes with std
 - `pvectl wake <NODE> [--via <SSH_HOST>] [--wait] [--check-only] [--force]`: Send 102-byte UDP Wake-on-LAN magic packet natively or via SSH relay and optionally poll TCP `22`/`8006` and cluster quorum.
 - `pvectl templates ls [--storage <STORAGE>]`: List available LXC OS templates (`vztmpl`) across node storages.
 - `pvectl templates upload <FILE> [--all] [--storage <STORAGE>]`: Upload a local LXC template archive.
-- `pvectl templates prune --keep <N> [--match <PATTERN>] [--storage <STORAGE>] [--dry-run]`: Prune older LXC templates while keeping the newest `N` per node/storage.
+- `pvectl templates prune --keep <N> [--match <PATTERN>] [--storage <STORAGE>] [--dry-run | -f|--force|-y|--yes]`: Prune older LXC templates while keeping the newest `N` per node/storage (requires `--force`/`--yes` unless `--dry-run` is set).
 - `pvectl templates refresh [--base <VOLID>] [--dest <NAME>] [--vmid <ID>] [--storage <STORAGE>] [--template-storage <STORAGE>] [--dumpdir <DIR>] [--bridge <BRIDGE>] [--compress <COMPRESS>] [--all] [--prune-keep <N>] [--force] [--dry-run]`: Rebuild and sanitize an updated LXC OS template using a temporary builder container.
 
 ### Setup, Auth & Tooling
@@ -235,7 +236,7 @@ Cluster-scoped commands automatically fail over across configured nodes with std
 - **Zero-API LXC fast-path**: Passing `--type lxc` with `-n <node>` (or an `[aliases]` entry) and a numeric `<vmid>` (without `--running`) to `exec`, `push`, `pull`, or `ip` skips Proxmox API discovery and token resolution, invoking `ssh <node> pct exec <vmid>` directly.
 - **Zero-discovery QEMU & `ct`/`vm`/`snap` fast-path**: Passing `-n <node>` (or a `<node>/<vmid>` `[aliases]` entry) and a numeric `<vmid>` skips preflight `/lxc`/`/qemu` listing for `exec`/`push`/`pull` (with `--type vm`), `ct` (including `move-volume`, `pending`), `vm` (including `move-disk`, `pending`, `agent`), and `snap`.
 - **QEMU guest-agent file transfers (`push`/`pull --agent`)**: UTF-8 text writes without NUL bytes use `encode=1` up to **61,440 bytes** (60 KiB); binary/NUL writes base64-encode with `encode=0` up to **46,080 raw bytes** (45 KiB). Reads support up to **16 MiB** and fail explicitly if Proxmox returns `truncated: true`. Single-file only (`--agent` cannot be combined with `-r`/`--recursive` or LXC containers).
-- **Cluster failover & `--all` fan-out**: `cluster`, `access`, `firewall`, `sdn`, `ceph`, and `storage defs` automatically fail over to healthy configured nodes with stderr warnings when the primary node is unreachable (unless `-n`/`--node` is pinned). `cluster resources --all`, `cluster backup-schedule ls --all`, `cluster log --all`, and `storage defs --all` aggregate deduplicated results across independent clusters and standalone nodes.
+- **Cluster failover & `--all` fan-out**: `cluster`, `access`, `firewall`, `sdn`, `ceph`, and `storage defs` automatically fail over to healthy configured nodes with stderr warnings when the primary node is unreachable (unless `-n`/`--node` is pinned). `cluster status --all`, `cluster resources --all`, `cluster backup-schedule ls --all`, `cluster log --all`, `cluster ha [ls|groups] --all`, `cluster pool [ls|show <POOLID>] --all`, `cluster mapping pci|usb [ls] --all`, `cluster replication [ls] --all`, `cluster metrics [ls|show <ID>] --all`, `cluster notifications [targets|matchers] --all`, `cluster options [get] --all`, `access users|roles|acls|groups|domains [ls] --all`, `access token ls <USERID> --all`, `sdn zones|vnets [ls] --all`, and `storage defs --all` aggregate deduplicated results across independent clusters and standalone nodes (mutually exclusive with `-n`/`--node`).
 
 ## Layered Configuration Precedence
 
@@ -303,7 +304,7 @@ insecure = true
 - **API Token Resolution:** Resolves tokens per node in priority order: `token_env` -> OS keyring (`service = "pvectl"`, account `keyring_user` or `node.name`) -> `token_cmd`. Accepts `user@realm!id=secret`, `PVEAPIToken=...`, or bare secrets when `token_id` is configured (`[defaults]`, `PVECTL_TOKEN_ID`, or per-node `[[nodes]]`). Manage keyring entries via `pvectl auth set|rm|status` (hidden prompt or `--stdin`; never CLI args).
 - **Secret Hygiene:** Never store plaintext tokens in `.pvectl.toml` or `~/.config/pvectl/config.toml`. API token values, guest passwords (`vm agent set-password`), and newly created token secrets (`access token create`, printed once) are never logged or persisted.
 - **TLS Verification:** Self-signed Proxmox VE certificates can be accepted per node (`insecure = true`), globally in `[defaults]`, or via `--insecure` / `PVECTL_INSECURE=true`.
-- **Destructive Confirmation Guards:** `ct rm`, `vm rm`, `storage rm`, `storage prune-backups` (unless `--dry-run`), `node disks wipe` (`wipedisk`), `node power reboot|shutdown`, `ceph pools rm`, and `firewall ipset rm` require `-f`/`--force` or `-y`/`--yes`.
+- **Destructive Confirmation Guards:** `ct rm`, `vm rm`, `storage rm`, `storage prune-backups` (unless `--dry-run`), `templates prune` (unless `--dry-run`), `node disks wipe` (`wipedisk`), `node power reboot|shutdown`, `ceph pools rm`, and `firewall ipset rm` require `-f`/`--force` or `-y`/`--yes`.
 - **Exit Code Contract:** Returns `1` for configuration, API, and runtime errors; propagates guest non-zero exit codes (and signaled QEMU guest-agent processes as `128 + signal`) on single-target `exec`.
 
 ## Architecture & Core Modules

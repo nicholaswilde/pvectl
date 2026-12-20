@@ -2991,6 +2991,38 @@ async fn test_tier4_proxmox_client_apis() {
         .await
         .unwrap();
 
+    // #91: node firewall log
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .and(query_param("limit", "20"))
+        .and(query_param("start", "10"))
+        .and(query_param("since", "1700000000"))
+        .and(query_param("until", "1700003600"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "n": 10, "t": "0 5 - 10/Dec/2026:10:00:00 +0000 policy DROP: IN=vmbr0" },
+                { "n": 11, "t": "0 5 - 10/Dec/2026:10:00:01 +0000 policy ACCEPT: IN=vmbr0" }
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let fw_log = client
+        .get_firewall_log(
+            "pve01",
+            &[
+                ("limit", "20".to_string()),
+                ("start", "10".to_string()),
+                ("since", "1700000000".to_string()),
+                ("until", "1700003600".to_string()),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(fw_log.len(), 2);
+    assert_eq!(fw_log[0].n, 10);
+    assert!(fw_log[0].t.contains("policy DROP"));
+
     // #72: access token/groups/domains & cluster resources/options/notifications
     Mock::given(method("GET"))
         .and(path("/api2/json/access/users/ops@pve/token"))

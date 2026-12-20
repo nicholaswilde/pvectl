@@ -14,7 +14,10 @@ use crate::cli::{
     StorageScanType, StorageUploadArgs,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text};
-use crate::commands::{emit_warnings, resolve_secret_input, run_cluster_op, run_cluster_write_op};
+use crate::commands::{
+    emit_warnings, ensure_all_compatible, resolve_secret_input, run_cluster_op,
+    run_cluster_write_op,
+};
 use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_bytes, style_status, write_output};
@@ -519,11 +522,7 @@ async fn run_def_rm(storage: &str, cfg: &ResolvedConfig, out: &mut dyn Write) ->
 }
 
 async fn run_defs(args: StorageDefsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    if args.all && cfg.default_node.is_some() {
-        return Err(PvectlError::InvalidInput(
-            "cannot specify both --node and --all".to_string(),
-        ));
-    }
+    ensure_all_compatible(args.all, cfg)?;
     let defs: Vec<StorageDefinition> = if args.all {
         let coord = MultiNodeCoordinator::from_config(cfg);
         let (batches, warnings) = coord

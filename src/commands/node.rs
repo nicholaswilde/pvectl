@@ -2616,7 +2616,11 @@ fn split_journal_cursors(lines: Vec<String>) -> (Option<String>, Option<String>,
     (start_cursor, end_cursor, lines[start_idx..end_idx].to_vec())
 }
 
-fn resolve_journal_timestamp(flag: &str, raw: &str, now: DateTime<Local>) -> Result<i64> {
+pub(crate) fn resolve_journal_timestamp(
+    flag: &str,
+    raw: &str,
+    now: DateTime<Local>,
+) -> Result<i64> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(PvectlError::InvalidInput(format!(

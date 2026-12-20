@@ -1308,6 +1308,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from status" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from status" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from status" -l all -d 'Aggregate results across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from status" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from mapping" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -1317,6 +1318,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from mapping" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from mapping" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from mapping" -l all -d 'Aggregate device mappings across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from mapping" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from mapping" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from mapping" -f -a "pci" -d 'Manage cluster PCI resource mappings'
@@ -1355,6 +1357,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -l all -d 'Aggregate HA resources or groups across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "ls" -d 'List HA managed resources'
@@ -1370,6 +1373,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from pool" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from pool" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from pool" -l all -d 'Aggregate resource pools across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from pool" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from pool" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from pool" -f -a "ls" -d 'List resource pools'
@@ -1385,6 +1389,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from replication" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from replication" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from replication" -l all -d 'Aggregate replication jobs across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from replication" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from replication" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from replication" -f -a "ls" -d 'List cluster replication jobs'
@@ -1399,6 +1404,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from metrics" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from metrics" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from metrics" -l all -d 'Aggregate metric servers across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from metrics" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from metrics" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from metrics" -f -a "ls" -d 'List external metric servers'
@@ -1467,6 +1473,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from options" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from options" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from options" -l all -d 'Aggregate cluster options across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from options" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from options" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from options" -f -a "get" -d 'Read cluster-wide options'
@@ -1479,6 +1486,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from notifications" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from notifications" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from notifications" -l all -d 'Aggregate notification targets or matchers across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from notifications" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from notifications" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from notifications" -f -a "targets" -d 'List configured notification targets'
@@ -1570,21 +1578,22 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand ceph; and __fish_seen_subc
 complete -c pvectl -n "__fish_pvectl_using_subcommand ceph; and __fish_seen_subcommand_from help" -f -a "osds" -d 'List Ceph OSDs (flattens Proxmox 9 CRUSH tree and legacy arrays)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ceph; and __fish_seen_subcommand_from help" -f -a "monitors" -d 'List Ceph monitors'
 complete -c pvectl -n "__fish_pvectl_using_subcommand ceph; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset help" -s C -l config -d 'Explicit configuration file path' -r -F
-complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset help" -s n -l node -d 'Filter or target a specific Proxmox node' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset help" -s o -l output -d 'Output format' -r -f -a "table\t''
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -s o -l output -d 'Output format' -r -f -a "table\t''
 json\t''
 plain\t''"
-complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset help" -l concurrency -d 'Maximum concurrent node/guest requests' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset help" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset help" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
-complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset help" -s h -l help -d 'Print help'
-complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset help" -f -a "rules" -d 'List, add, or delete firewall rules'
-complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset help" -f -a "aliases" -d 'List, create, update, or delete firewall aliases'
-complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset help" -f -a "groups" -d 'Manage cluster firewall security groups and their rules'
-complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset help" -f -a "options" -d 'Read or update firewall options at cluster, node, or guest scope'
-complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset help" -f -a "ipset" -d 'Manage firewall IP sets and CIDR entries across cluster, node, or guest scope'
-complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -s h -l help -d 'Print help'
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -f -a "rules" -d 'List, add, or delete firewall rules'
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -f -a "aliases" -d 'List, create, update, or delete firewall aliases'
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -f -a "groups" -d 'Manage cluster firewall security groups and their rules'
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -f -a "options" -d 'Read or update firewall options at cluster, node, or guest scope'
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -f -a "ipset" -d 'Manage firewall IP sets and CIDR entries across cluster, node, or guest scope'
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -f -a "log" -d 'Read node firewall log entries (`GET /nodes/{node}/firewall/log`)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and not __fish_seen_subcommand_from rules aliases groups options ipset log help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from rules" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from rules" -s n -l node -d 'Filter or target a specific Proxmox node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from rules" -s o -l output -d 'Output format' -r -f -a "table\t''
@@ -1654,11 +1663,25 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from ipset" -f -a "add-entry" -d 'Add a CIDR entry to a firewall IP set'
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from ipset" -f -a "rm-entry" -d 'Remove a CIDR entry from a firewall IP set'
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from ipset" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -l limit -d 'Maximum log entries to return' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -l start -d 'Starting line offset for pagination' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -l since -d 'Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -l until -d 'End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -s C -l config -d 'Explicit configuration file path' -r -F
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -s n -l node -d 'Filter or target a specific Proxmox node' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -s o -l output -d 'Output format' -r -f -a "table\t''
+json\t''
+plain\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -l concurrency -d 'Maximum concurrent node/guest requests' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "rules" -d 'List, add, or delete firewall rules'
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "aliases" -d 'List, create, update, or delete firewall aliases'
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "groups" -d 'Manage cluster firewall security groups and their rules'
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "options" -d 'Read or update firewall options at cluster, node, or guest scope'
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "ipset" -d 'Manage firewall IP sets and CIDR entries across cluster, node, or guest scope'
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "log" -d 'Read node firewall log entries (`GET /nodes/{node}/firewall/log`)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and not __fish_seen_subcommand_from zones vnets apply help" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and not __fish_seen_subcommand_from zones vnets apply help" -s n -l node -d 'Filter or target a specific Proxmox node' -r
@@ -1680,6 +1703,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and __fish_seen_subcommand_from zones" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and __fish_seen_subcommand_from zones" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and __fish_seen_subcommand_from zones" -l all -d 'Aggregate SDN zones across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and __fish_seen_subcommand_from zones" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and __fish_seen_subcommand_from zones" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and __fish_seen_subcommand_from zones" -f -a "ls" -d 'List SDN zones'
@@ -1693,6 +1717,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and __fish_seen_subcommand_from vnets" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and __fish_seen_subcommand_from vnets" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and __fish_seen_subcommand_from vnets" -l all -d 'Aggregate SDN vnets across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and __fish_seen_subcommand_from vnets" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and __fish_seen_subcommand_from vnets" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand sdn; and __fish_seen_subcommand_from vnets" -f -a "ls" -d 'List SDN vnets'
@@ -1736,6 +1761,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from users" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from users" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from users" -l all -d 'Aggregate users across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from users" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from users" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from users" -f -a "ls" -d 'List RBAC users'
@@ -1749,6 +1775,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from roles" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from roles" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from roles" -l all -d 'Aggregate roles across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from roles" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from roles" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from roles" -f -a "ls" -d 'List RBAC roles'
@@ -1763,6 +1790,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from acls" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from acls" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from acls" -l all -d 'Aggregate ACL entries across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from acls" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from acls" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from acls" -f -a "ls" -d 'List RBAC ACL entries'
@@ -1788,6 +1816,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from groups" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from groups" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from groups" -l all -d 'Aggregate access groups across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from groups" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from groups" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from groups" -f -a "ls" -d 'List RBAC groups'
@@ -1802,6 +1831,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from domains" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from domains" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from domains" -l all -d 'Aggregate authentication realms/domains across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from domains" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from domains" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand access; and __fish_seen_subcommand_from domains" -f -a "ls" -d 'List authentication realms/domains'
@@ -2190,6 +2220,7 @@ plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from prune" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from prune" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from prune" -l dry-run -d 'Preview templates that would be deleted without removing them'
+complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from prune" -s f -s y -l force -l yes -d 'Confirm destructive template pruning (required unless --dry-run is set)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from prune" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from prune" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand templates; and __fish_seen_subcommand_from refresh" -l base -d 'Base template volid or partial match (defaults to lxc_defaults.template_match)' -r
@@ -2435,6 +2466,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subc
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "groups" -d 'Manage cluster firewall security groups and their rules'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "options" -d 'Read or update firewall options at cluster, node, or guest scope'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "ipset" -d 'Manage firewall IP sets and CIDR entries across cluster, node, or guest scope'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from firewall" -f -a "log" -d 'Read node firewall log entries (`GET /nodes/{node}/firewall/log`)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from sdn" -f -a "zones" -d 'List, create, or delete SDN zones'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from sdn" -f -a "vnets" -d 'List, create, or delete SDN virtual networks (vnets)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from sdn" -f -a "apply" -d 'Apply pending SDN configuration across the cluster (`PUT /cluster/sdn`)'

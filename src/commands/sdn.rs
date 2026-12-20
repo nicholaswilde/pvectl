@@ -4,11 +4,14 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::cli::{
-    SdnArgs, SdnCommands, SdnVnetCreateArgs, SdnVnetsCommands, SdnZoneCreateArgs, SdnZonesCommands,
+    AllClustersArgs, SdnArgs, SdnCommands, SdnVnetCreateArgs, SdnVnetsCommands, SdnZoneCreateArgs,
+    SdnZonesCommands,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text};
 use crate::commands::tasks::parse_upid_node;
-use crate::commands::{run_cluster_op, run_cluster_write_op, run_cluster_write_op_with_client};
+use crate::commands::{
+    run_cluster_list_op, run_cluster_write_op, run_cluster_write_op_with_client,
+};
 use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::write_output;
@@ -17,16 +20,58 @@ use crate::pve::MultiNodeCoordinator;
 /// Dispatch `pvectl sdn` subcommands.
 pub async fn run(args: SdnArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     match args.command {
-        SdnCommands::Zones(z_args) => match z_args.command.unwrap_or(SdnZonesCommands::Ls) {
-            SdnZonesCommands::Ls => run_zones_ls(cfg, out).await,
-            SdnZonesCommands::Create(create_args) => run_zones_create(create_args, cfg, out).await,
-            SdnZonesCommands::Rm { zone } => run_zones_rm(&zone, cfg, out).await,
-        },
-        SdnCommands::Vnets(v_args) => match v_args.command.unwrap_or(SdnVnetsCommands::Ls) {
-            SdnVnetsCommands::Ls => run_vnets_ls(cfg, out).await,
-            SdnVnetsCommands::Create(create_args) => run_vnets_create(create_args, cfg, out).await,
-            SdnVnetsCommands::Rm { vnet } => run_vnets_rm(&vnet, cfg, out).await,
-        },
+        SdnCommands::Zones(z_args) => {
+            match z_args
+                .command
+                .unwrap_or_else(|| SdnZonesCommands::Ls(AllClustersArgs::default()))
+            {
+                SdnZonesCommands::Ls(ls_args) => {
+                    run_zones_ls(z_args.all || ls_args.all, cfg, out).await
+                }
+                SdnZonesCommands::Create(create_args) => {
+                    if z_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `sdn zones ls`".to_string(),
+                        ));
+                    }
+                    run_zones_create(create_args, cfg, out).await
+                }
+                SdnZonesCommands::Rm { zone } => {
+                    if z_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `sdn zones ls`".to_string(),
+                        ));
+                    }
+                    run_zones_rm(&zone, cfg, out).await
+                }
+            }
+        }
+        SdnCommands::Vnets(v_args) => {
+            match v_args
+                .command
+                .unwrap_or_else(|| SdnVnetsCommands::Ls(AllClustersArgs::default()))
+            {
+                SdnVnetsCommands::Ls(ls_args) => {
+                    run_vnets_ls(v_args.all || ls_args.all, cfg, out).await
+                }
+                SdnVnetsCommands::Create(create_args) => {
+                    if v_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `sdn vnets ls`".to_string(),
+                        ));
+                    }
+                    run_vnets_create(create_args, cfg, out).await
+                }
+                SdnVnetsCommands::Rm { vnet } => {
+                    if v_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `sdn vnets ls`".to_string(),
+                        ));
+                    }
+                    run_vnets_rm(&vnet, cfg, out).await
+                }
+            }
+        }
         SdnCommands::Apply { wait } => run_apply(wait, cfg, out).await,
     }
 }
@@ -68,14 +113,20 @@ fn render_sdn_action(
     )
 }
 
-async fn run_zones_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let mut zones =
-        run_cluster_op(cfg, |client| async move { client.get_sdn_zones().await }).await?;
-    zones.sort_by(|a, b| a.zone.cmp(&b.zone));
+async fn run_zones_ls(all: bool, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let mut zones = run_cluster_list_op(
+        all,
+        cfg,
+        |client| async move { client.get_sdn_zones().await },
+        |z| z.zone.clone(),
+        |z, label| z.cluster = Some(label),
+    )
+    .await?;
+    zones.sort_by(|a, b| a.cluster.cmp(&b.cluster).then_with(|| a.zone.cmp(&b.zone)));
     let rows: Vec<Vec<String>> = zones
         .iter()
         .map(|z| {
-            vec![
+            let mut row = vec![
                 z.zone.clone(),
                 opt_text(z.zone_type.as_deref()),
                 opt_text(z.bridge.as_deref()),
@@ -84,16 +135,19 @@ async fn run_zones_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
                     .unwrap_or_else(|| "-".to_string()),
                 opt_text(z.nodes.as_deref()),
                 opt_text(z.state.as_deref()),
-            ]
+            ];
+            if all {
+                row.insert(0, opt_text(z.cluster.as_deref()));
+            }
+            row
         })
         .collect();
-    write_output(
-        out,
-        cfg.output,
-        &["ZONE", "TYPE", "BRIDGE", "MTU", "NODES", "STATE"],
-        rows,
-        &zones,
-    )
+    let headers: &[&str] = if all {
+        &["CLUSTER", "ZONE", "TYPE", "BRIDGE", "MTU", "NODES", "STATE"]
+    } else {
+        &["ZONE", "TYPE", "BRIDGE", "MTU", "NODES", "STATE"]
+    };
+    write_output(out, cfg.output, headers, rows, &zones)
 }
 
 pub(crate) fn build_sdn_zone_create_payload(args: &SdnZoneCreateArgs) -> Result<Value> {
@@ -169,10 +223,16 @@ async fn run_zones_rm(zone: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> 
     render_sdn_action("sdn/zone", trimmed, "deleted", None, cfg.output, out)
 }
 
-async fn run_vnets_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let mut vnets =
-        run_cluster_op(cfg, |client| async move { client.get_sdn_vnets().await }).await?;
-    vnets.sort_by(|a, b| a.vnet.cmp(&b.vnet));
+async fn run_vnets_ls(all: bool, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let mut vnets = run_cluster_list_op(
+        all,
+        cfg,
+        |client| async move { client.get_sdn_vnets().await },
+        |v| v.vnet.clone(),
+        |v, label| v.cluster = Some(label),
+    )
+    .await?;
+    vnets.sort_by(|a, b| a.cluster.cmp(&b.cluster).then_with(|| a.vnet.cmp(&b.vnet)));
     let rows: Vec<Vec<String>> = vnets
         .iter()
         .map(|v| {
@@ -181,7 +241,7 @@ async fn run_vnets_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
                 Some(false) => "no".to_string(),
                 None => "-".to_string(),
             };
-            vec![
+            let mut row = vec![
                 v.vnet.clone(),
                 opt_text(v.zone.as_deref()),
                 opt_text(v.alias.as_deref()),
@@ -190,16 +250,27 @@ async fn run_vnets_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
                     .unwrap_or_else(|| "-".to_string()),
                 vlanaware,
                 opt_text(v.state.as_deref()),
-            ]
+            ];
+            if all {
+                row.insert(0, opt_text(v.cluster.as_deref()));
+            }
+            row
         })
         .collect();
-    write_output(
-        out,
-        cfg.output,
-        &["VNET", "ZONE", "ALIAS", "TAG", "VLANAWARE", "STATE"],
-        rows,
-        &vnets,
-    )
+    let headers: &[&str] = if all {
+        &[
+            "CLUSTER",
+            "VNET",
+            "ZONE",
+            "ALIAS",
+            "TAG",
+            "VLANAWARE",
+            "STATE",
+        ]
+    } else {
+        &["VNET", "ZONE", "ALIAS", "TAG", "VLANAWARE", "STATE"]
+    };
+    write_output(out, cfg.output, headers, rows, &vnets)
 }
 
 pub(crate) fn build_sdn_vnet_create_payload(args: &SdnVnetCreateArgs) -> Result<Value> {

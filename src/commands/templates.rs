@@ -1660,6 +1660,11 @@ async fn run_prune(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
+    if !args.dry_run && !args.force {
+        return Err(PvectlError::InvalidInput(
+            "templates prune requires --force/--yes (or --dry-run to preview)".to_string(),
+        ));
+    }
     let templates = fetch_templates(args.storage.clone(), cfg).await?;
     let plan = plan_template_prune(&templates, args.keep, args.match_pattern.as_deref())?;
 

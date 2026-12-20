@@ -9,10 +9,10 @@ use crate::cli::{
     AccessAclSetArgs, AccessAclsCommands, AccessArgs, AccessCommands, AccessDomainSyncArgs,
     AccessDomainsCommands, AccessGroupsCommands, AccessRoleCreateArgs, AccessRoleUpdateArgs,
     AccessRolesCommands, AccessTokenCommands, AccessTokenCreateArgs, AccessUserCreateArgs,
-    AccessUsersCommands,
+    AccessUsersCommands, AllClustersArgs,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text};
-use crate::commands::{resolve_secret_input, run_cluster_op, run_cluster_write_op};
+use crate::commands::{resolve_secret_input, run_cluster_list_op, run_cluster_write_op};
 use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
@@ -20,29 +20,86 @@ use crate::output::{style_status, write_output};
 /// Dispatch `pvectl access` subcommands.
 pub async fn run(args: AccessArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     match args.command {
-        AccessCommands::Users(u_args) => match u_args.command.unwrap_or(AccessUsersCommands::Ls) {
-            AccessUsersCommands::Ls => run_users_ls(cfg, out).await,
-            AccessUsersCommands::Create(create_args) => {
-                run_users_create(*create_args, cfg, out).await
+        AccessCommands::Users(u_args) => {
+            match u_args
+                .command
+                .unwrap_or_else(|| AccessUsersCommands::Ls(AllClustersArgs::default()))
+            {
+                AccessUsersCommands::Ls(ls_args) => {
+                    run_users_ls(u_args.all || ls_args.all, cfg, out).await
+                }
+                AccessUsersCommands::Create(create_args) => {
+                    if u_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `access users ls`".to_string(),
+                        ));
+                    }
+                    run_users_create(*create_args, cfg, out).await
+                }
+                AccessUsersCommands::Rm { userid } => {
+                    if u_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `access users ls`".to_string(),
+                        ));
+                    }
+                    run_users_rm(&userid, cfg, out).await
+                }
             }
-            AccessUsersCommands::Rm { userid } => run_users_rm(&userid, cfg, out).await,
-        },
-        AccessCommands::Roles(r_args) => match r_args.command.unwrap_or(AccessRolesCommands::Ls) {
-            AccessRolesCommands::Ls => run_roles_ls(cfg, out).await,
-            AccessRolesCommands::Create(create_args) => {
-                run_roles_create(create_args, cfg, out).await
+        }
+        AccessCommands::Roles(r_args) => {
+            match r_args
+                .command
+                .unwrap_or_else(|| AccessRolesCommands::Ls(AllClustersArgs::default()))
+            {
+                AccessRolesCommands::Ls(ls_args) => {
+                    run_roles_ls(r_args.all || ls_args.all, cfg, out).await
+                }
+                AccessRolesCommands::Create(create_args) => {
+                    if r_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `access roles ls`".to_string(),
+                        ));
+                    }
+                    run_roles_create(create_args, cfg, out).await
+                }
+                AccessRolesCommands::Update(update_args) => {
+                    if r_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `access roles ls`".to_string(),
+                        ));
+                    }
+                    run_roles_update(update_args, cfg, out).await
+                }
+                AccessRolesCommands::Rm { roleid } => {
+                    if r_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `access roles ls`".to_string(),
+                        ));
+                    }
+                    run_roles_rm(&roleid, cfg, out).await
+                }
             }
-            AccessRolesCommands::Update(update_args) => {
-                run_roles_update(update_args, cfg, out).await
+        }
+        AccessCommands::Acls(a_args) => {
+            match a_args
+                .command
+                .unwrap_or_else(|| AccessAclsCommands::Ls(AllClustersArgs::default()))
+            {
+                AccessAclsCommands::Ls(ls_args) => {
+                    run_acls_ls(a_args.all || ls_args.all, cfg, out).await
+                }
+                AccessAclsCommands::Set(set_args) => {
+                    if a_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `access acls ls`".to_string(),
+                        ));
+                    }
+                    run_acls_set(set_args, cfg, out).await
+                }
             }
-            AccessRolesCommands::Rm { roleid } => run_roles_rm(&roleid, cfg, out).await,
-        },
-        AccessCommands::Acls(a_args) => match a_args.command.unwrap_or(AccessAclsCommands::Ls) {
-            AccessAclsCommands::Ls => run_acls_ls(cfg, out).await,
-            AccessAclsCommands::Set(set_args) => run_acls_set(set_args, cfg, out).await,
-        },
+        }
         AccessCommands::Token(t_args) => match t_args.command {
-            AccessTokenCommands::Ls { userid } => run_token_ls(&userid, cfg, out).await,
+            AccessTokenCommands::Ls { userid, all } => run_token_ls(&userid, all, cfg, out).await,
             AccessTokenCommands::Create(create_args) => {
                 run_token_create(create_args, cfg, out).await
             }
@@ -51,21 +108,53 @@ pub async fn run(args: AccessArgs, cfg: &ResolvedConfig, out: &mut dyn Write) ->
             }
         },
         AccessCommands::Groups(g_args) => {
-            match g_args.command.unwrap_or(AccessGroupsCommands::Ls) {
-                AccessGroupsCommands::Ls => run_groups_ls(cfg, out).await,
+            match g_args
+                .command
+                .unwrap_or_else(|| AccessGroupsCommands::Ls(AllClustersArgs::default()))
+            {
+                AccessGroupsCommands::Ls(ls_args) => {
+                    run_groups_ls(g_args.all || ls_args.all, cfg, out).await
+                }
                 AccessGroupsCommands::Create { groupid, comment } => {
+                    if g_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `access groups ls`".to_string(),
+                        ));
+                    }
                     run_groups_create(&groupid, comment.as_deref(), cfg, out).await
                 }
                 AccessGroupsCommands::Update { groupid, comment } => {
+                    if g_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `access groups ls`".to_string(),
+                        ));
+                    }
                     run_groups_update(&groupid, comment.as_deref(), cfg, out).await
                 }
-                AccessGroupsCommands::Rm { groupid } => run_groups_rm(&groupid, cfg, out).await,
+                AccessGroupsCommands::Rm { groupid } => {
+                    if g_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `access groups ls`".to_string(),
+                        ));
+                    }
+                    run_groups_rm(&groupid, cfg, out).await
+                }
             }
         }
         AccessCommands::Domains(d_args) => {
-            match d_args.command.unwrap_or(AccessDomainsCommands::Ls) {
-                AccessDomainsCommands::Ls => run_domains_ls(cfg, out).await,
+            match d_args
+                .command
+                .unwrap_or_else(|| AccessDomainsCommands::Ls(AllClustersArgs::default()))
+            {
+                AccessDomainsCommands::Ls(ls_args) => {
+                    run_domains_ls(d_args.all || ls_args.all, cfg, out).await
+                }
                 AccessDomainsCommands::Sync(sync_args) => {
+                    if d_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for `access domains ls`".to_string(),
+                        ));
+                    }
                     run_domains_sync(sync_args, cfg, out).await
                 }
             }
@@ -110,9 +199,20 @@ fn render_access_action(
     )
 }
 
-async fn run_users_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let mut users = run_cluster_op(cfg, |client| async move { client.get_users().await }).await?;
-    users.sort_by(|a, b| a.userid.cmp(&b.userid));
+async fn run_users_ls(all: bool, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let mut users = run_cluster_list_op(
+        all,
+        cfg,
+        |client| async move { client.get_users().await },
+        |u| u.userid.clone(),
+        |u, label| u.cluster = Some(label),
+    )
+    .await?;
+    users.sort_by(|a, b| {
+        a.cluster
+            .cmp(&b.cluster)
+            .then_with(|| a.userid.cmp(&b.userid))
+    });
     let rows: Vec<Vec<String>> = users
         .iter()
         .map(|u| {
@@ -139,23 +239,28 @@ async fn run_users_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
                 (_, Some(l)) if !l.is_empty() => l.to_string(),
                 _ => "-".to_string(),
             };
-            vec![
+            let mut row = vec![
                 u.userid.clone(),
                 enable_col,
                 full_name,
                 opt_text(u.email.as_deref()),
                 opt_text(u.groups.as_deref()),
                 opt_text(u.comment.as_deref()),
-            ]
+            ];
+            if all {
+                row.insert(0, opt_text(u.cluster.as_deref()));
+            }
+            row
         })
         .collect();
-    write_output(
-        out,
-        cfg.output,
-        &["USERID", "ENABLE", "NAME", "EMAIL", "GROUPS", "COMMENT"],
-        rows,
-        &users,
-    )
+    let headers: &[&str] = if all {
+        &[
+            "CLUSTER", "USERID", "ENABLE", "NAME", "EMAIL", "GROUPS", "COMMENT",
+        ]
+    } else {
+        &["USERID", "ENABLE", "NAME", "EMAIL", "GROUPS", "COMMENT"]
+    };
+    write_output(out, cfg.output, headers, rows, &users)
 }
 
 pub(crate) fn build_user_create_payload(args: &AccessUserCreateArgs) -> Result<Value> {
@@ -230,9 +335,20 @@ async fn run_users_rm(userid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -
     render_access_action("user", trimmed, "deleted", None, cfg.output, out)
 }
 
-async fn run_roles_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let mut roles = run_cluster_op(cfg, |client| async move { client.get_roles().await }).await?;
-    roles.sort_by(|a, b| a.roleid.cmp(&b.roleid));
+async fn run_roles_ls(all: bool, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let mut roles = run_cluster_list_op(
+        all,
+        cfg,
+        |client| async move { client.get_roles().await },
+        |r| r.roleid.clone(),
+        |r, label| r.cluster = Some(label),
+    )
+    .await?;
+    roles.sort_by(|a, b| {
+        a.cluster
+            .cmp(&b.cluster)
+            .then_with(|| a.roleid.cmp(&b.roleid))
+    });
     let rows: Vec<Vec<String>> = roles
         .iter()
         .map(|r| {
@@ -241,16 +357,19 @@ async fn run_roles_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
                 Some(false) => "no".to_string(),
                 None => "-".to_string(),
             };
-            vec![r.roleid.clone(), special, opt_text(r.privs.as_deref())]
+            let mut row = vec![r.roleid.clone(), special, opt_text(r.privs.as_deref())];
+            if all {
+                row.insert(0, opt_text(r.cluster.as_deref()));
+            }
+            row
         })
         .collect();
-    write_output(
-        out,
-        cfg.output,
-        &["ROLEID", "SPECIAL", "PRIVS"],
-        rows,
-        &roles,
-    )
+    let headers: &[&str] = if all {
+        &["CLUSTER", "ROLEID", "SPECIAL", "PRIVS"]
+    } else {
+        &["ROLEID", "SPECIAL", "PRIVS"]
+    };
+    write_output(out, cfg.output, headers, rows, &roles)
 }
 
 async fn run_roles_create(
@@ -316,11 +435,26 @@ async fn run_roles_rm(roleid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -
     render_access_action("role", trimmed, "deleted", None, cfg.output, out)
 }
 
-async fn run_acls_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let mut acls = run_cluster_op(cfg, |client| async move { client.get_acls().await }).await?;
+async fn run_acls_ls(all: bool, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let mut acls = run_cluster_list_op(
+        all,
+        cfg,
+        |client| async move { client.get_acls().await },
+        |a| {
+            (
+                a.path.clone(),
+                a.acl_type.clone(),
+                a.ugid.clone(),
+                a.roleid.clone(),
+            )
+        },
+        |a, label| a.cluster = Some(label),
+    )
+    .await?;
     acls.sort_by(|a, b| {
-        a.path
-            .cmp(&b.path)
+        a.cluster
+            .cmp(&b.cluster)
+            .then_with(|| a.path.cmp(&b.path))
             .then_with(|| a.acl_type.cmp(&b.acl_type))
             .then_with(|| a.ugid.cmp(&b.ugid))
             .then_with(|| a.roleid.cmp(&b.roleid))
@@ -333,22 +467,25 @@ async fn run_acls_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
                 Some(false) => "no".to_string(),
                 None => "-".to_string(),
             };
-            vec![
+            let mut row = vec![
                 a.path.clone(),
                 a.acl_type.clone(),
                 a.ugid.clone(),
                 a.roleid.clone(),
                 prop,
-            ]
+            ];
+            if all {
+                row.insert(0, opt_text(a.cluster.as_deref()));
+            }
+            row
         })
         .collect();
-    write_output(
-        out,
-        cfg.output,
-        &["PATH", "TYPE", "UGID", "ROLEID", "PROPAGATE"],
-        rows,
-        &acls,
-    )
+    let headers: &[&str] = if all {
+        &["CLUSTER", "PATH", "TYPE", "UGID", "ROLEID", "PROPAGATE"]
+    } else {
+        &["PATH", "TYPE", "UGID", "ROLEID", "PROPAGATE"]
+    };
+    write_output(out, cfg.output, headers, rows, &acls)
 }
 
 pub(crate) fn build_acl_set_payload(args: &AccessAclSetArgs) -> Result<Value> {
@@ -413,7 +550,12 @@ async fn run_acls_set(
     )
 }
 
-async fn run_token_ls(userid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+async fn run_token_ls(
+    userid: &str,
+    all: bool,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
     let user = userid.trim();
     if user.is_empty() {
         return Err(PvectlError::InvalidInput(
@@ -421,12 +563,22 @@ async fn run_token_ls(userid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -
         ));
     }
     let user_owned = user.to_string();
-    let mut tokens = run_cluster_op(cfg, |client| {
-        let user_owned = user_owned.clone();
-        async move { client.get_user_tokens(&user_owned).await }
-    })
+    let mut tokens = run_cluster_list_op(
+        all,
+        cfg,
+        |client| {
+            let user_owned = user_owned.clone();
+            async move { client.get_user_tokens(&user_owned).await }
+        },
+        |t| t.tokenid.clone(),
+        |t, label| t.cluster = Some(label),
+    )
     .await?;
-    tokens.sort_by(|a, b| a.tokenid.cmp(&b.tokenid));
+    tokens.sort_by(|a, b| {
+        a.cluster
+            .cmp(&b.cluster)
+            .then_with(|| a.tokenid.cmp(&b.tokenid))
+    });
     let rows: Vec<Vec<String>> = tokens
         .iter()
         .map(|t| {
@@ -436,23 +588,26 @@ async fn run_token_ls(userid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -
                 .and_then(|ts| DateTime::from_timestamp(ts, 0))
                 .map(|dt| dt.format("%Y-%m-%d").to_string())
                 .unwrap_or_else(|| "never".to_string());
-            vec![
+            let mut row = vec![
                 format!("{user}!{}", t.tokenid),
                 t.privsep
                     .map(|b| if b { "yes" } else { "no" }.to_string())
                     .unwrap_or_else(|| "-".to_string()),
                 expire,
                 opt_text(t.comment.as_deref()),
-            ]
+            ];
+            if all {
+                row.insert(0, opt_text(t.cluster.as_deref()));
+            }
+            row
         })
         .collect();
-    write_output(
-        out,
-        cfg.output,
-        &["TOKENID", "PRIVSEP", "EXPIRE", "COMMENT"],
-        rows,
-        &tokens,
-    )
+    let headers: &[&str] = if all {
+        &["CLUSTER", "TOKENID", "PRIVSEP", "EXPIRE", "COMMENT"]
+    } else {
+        &["TOKENID", "PRIVSEP", "EXPIRE", "COMMENT"]
+    };
+    write_output(out, cfg.output, headers, rows, &tokens)
 }
 
 async fn run_token_create(
@@ -542,26 +697,40 @@ async fn run_token_rm(
     render_access_action("token", &full, "deleted", None, cfg.output, out)
 }
 
-async fn run_groups_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let mut groups = run_cluster_op(cfg, |client| async move { client.get_groups().await }).await?;
-    groups.sort_by(|a, b| a.groupid.cmp(&b.groupid));
+async fn run_groups_ls(all: bool, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let mut groups = run_cluster_list_op(
+        all,
+        cfg,
+        |client| async move { client.get_groups().await },
+        |g| g.groupid.clone(),
+        |g, label| g.cluster = Some(label),
+    )
+    .await?;
+    groups.sort_by(|a, b| {
+        a.cluster
+            .cmp(&b.cluster)
+            .then_with(|| a.groupid.cmp(&b.groupid))
+    });
     let rows: Vec<Vec<String>> = groups
         .iter()
         .map(|g| {
-            vec![
+            let mut row = vec![
                 g.groupid.clone(),
                 opt_text(g.users.as_deref()),
                 opt_text(g.comment.as_deref()),
-            ]
+            ];
+            if all {
+                row.insert(0, opt_text(g.cluster.as_deref()));
+            }
+            row
         })
         .collect();
-    write_output(
-        out,
-        cfg.output,
-        &["GROUPID", "USERS", "COMMENT"],
-        rows,
-        &groups,
-    )
+    let headers: &[&str] = if all {
+        &["CLUSTER", "GROUPID", "USERS", "COMMENT"]
+    } else {
+        &["GROUPID", "USERS", "COMMENT"]
+    };
+    write_output(out, cfg.output, headers, rows, &groups)
 }
 
 async fn run_groups_create(
@@ -638,14 +807,24 @@ async fn run_groups_rm(groupid: &str, cfg: &ResolvedConfig, out: &mut dyn Write)
     render_access_action("group", trimmed, "deleted", None, cfg.output, out)
 }
 
-async fn run_domains_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let mut domains =
-        run_cluster_op(cfg, |client| async move { client.get_domains().await }).await?;
-    domains.sort_by(|a, b| a.realm.cmp(&b.realm));
+async fn run_domains_ls(all: bool, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    let mut domains = run_cluster_list_op(
+        all,
+        cfg,
+        |client| async move { client.get_domains().await },
+        |d| d.realm.clone(),
+        |d, label| d.cluster = Some(label),
+    )
+    .await?;
+    domains.sort_by(|a, b| {
+        a.cluster
+            .cmp(&b.cluster)
+            .then_with(|| a.realm.cmp(&b.realm))
+    });
     let rows: Vec<Vec<String>> = domains
         .iter()
         .map(|d| {
-            vec![
+            let mut row = vec![
                 d.realm.clone(),
                 opt_text(d.domain_type.as_deref()),
                 opt_text(d.tfa.as_deref()),
@@ -653,16 +832,19 @@ async fn run_domains_ls(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()>
                     .map(|b| if b { "yes" } else { "no" }.to_string())
                     .unwrap_or_else(|| "no".to_string()),
                 opt_text(d.comment.as_deref()),
-            ]
+            ];
+            if all {
+                row.insert(0, opt_text(d.cluster.as_deref()));
+            }
+            row
         })
         .collect();
-    write_output(
-        out,
-        cfg.output,
-        &["REALM", "TYPE", "TFA", "DEFAULT", "COMMENT"],
-        rows,
-        &domains,
-    )
+    let headers: &[&str] = if all {
+        &["CLUSTER", "REALM", "TYPE", "TFA", "DEFAULT", "COMMENT"]
+    } else {
+        &["REALM", "TYPE", "TFA", "DEFAULT", "COMMENT"]
+    };
+    write_output(out, cfg.output, headers, rows, &domains)
 }
 
 pub(crate) fn build_domain_sync_payload(args: &AccessDomainSyncArgs) -> Result<Value> {

@@ -35,6 +35,53 @@ pub(crate) fn emit_warnings(warnings: &[String]) {
     }
 }
 
+/// Ensure `--all` is not combined with `-n/--node`.
+pub(crate) fn ensure_all_compatible(all: bool, cfg: &ResolvedConfig) -> Result<()> {
+    if all && cfg.default_node.is_some() {
+        return Err(PvectlError::InvalidInput(
+            "cannot specify both --node and --all".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// Run a cluster-scoped list operation either once with failover or fanned out across
+/// all discovered clusters/standalone nodes when `all` is true.
+pub(crate) async fn run_cluster_list_op<T, K, F, Fut, KeyFn, SetClusterFn>(
+    all: bool,
+    cfg: &ResolvedConfig,
+    op: F,
+    key_fn: KeyFn,
+    set_cluster: SetClusterFn,
+) -> Result<Vec<T>>
+where
+    K: Eq + std::hash::Hash,
+    F: Fn(ProxmoxClient) -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<T>>>,
+    KeyFn: Fn(&T) -> K,
+    SetClusterFn: Fn(&mut T, String),
+{
+    ensure_all_compatible(all, cfg)?;
+    if all {
+        let coord = MultiNodeCoordinator::from_config(cfg);
+        let (batches, warnings) = coord.fanout_clusters(cfg, |client, _| op(client)).await?;
+        emit_warnings(&warnings);
+        let mut seen = std::collections::HashSet::new();
+        let mut merged = Vec::new();
+        for (target, batch) in batches {
+            for mut item in batch {
+                if seen.insert((target.key.clone(), key_fn(&item))) {
+                    set_cluster(&mut item, target.label.clone());
+                    merged.push(item);
+                }
+            }
+        }
+        Ok(merged)
+    } else {
+        run_cluster_op(cfg, op).await
+    }
+}
+
 /// Run a cluster-scoped operation with sequential failover across configured nodes
 /// (or pinned to `-n/--node` when set), returning the result alongside the node and client used.
 pub(crate) async fn run_cluster_op_with_client<T, F, Fut>(

@@ -9,51 +9,52 @@ use pvectl::cli::{
     AccessDomainSyncArgs, AccessDomainsArgs, AccessDomainsCommands, AccessGroupsArgs,
     AccessGroupsCommands, AccessRoleCreateArgs, AccessRoleUpdateArgs, AccessRolesArgs,
     AccessRolesCommands, AccessTokenArgs, AccessTokenCommands, AccessTokenCreateArgs,
-    AccessUserCreateArgs, AccessUsersArgs, AccessUsersCommands, AuthArgs, AuthCommands, BackupMode,
-    CephArgs, CephCommands, CephNodeTargetArgs, CephPoolCreateArgs, CephPoolRmArgs, CephPoolsArgs,
-    CephPoolsCommands, Cli, CloudinitDumpType, ClusterArgs, ClusterBackupCreateArgs,
-    ClusterBackupLsArgs, ClusterBackupScheduleArgs, ClusterBackupScheduleCommands,
-    ClusterBackupUpdateArgs, ClusterCommands, ClusterCreateArgs, ClusterHaAddArgs, ClusterHaArgs,
-    ClusterHaCommands, ClusterHaUpdateArgs, ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs,
-    ClusterMappingCommands, ClusterMappingKind, ClusterMappingKindArgs, ClusterMappingSetArgs,
-    ClusterMetricCreateArgs, ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands,
-    ClusterNotificationsArgs, ClusterNotificationsCommands, ClusterOptionsArgs,
-    ClusterOptionsCommands, ClusterOptionsSetArgs, ClusterPoolArgs, ClusterPoolCommands,
-    ClusterPoolUpdateArgs, ClusterReplicationArgs, ClusterReplicationCommands,
-    ClusterReplicationCreateArgs, ClusterReplicationUpdateArgs, ClusterResourceType,
-    ClusterResourcesArgs, Commands, ConsoleType, CtArgs, CtBackupArgs, CtCommands, CtConvertArgs,
-    CtCreateArgs, CtExportArgs, CtMountAddArgs, CtMountArgs, CtMountCommands, CtMoveVolumeArgs,
-    CtRestoreArgs, ExecArgs, ExportCompress, FirewallAliasCreateArgs, FirewallAliasRmArgs,
-    FirewallAliasUpdateArgs, FirewallAliasesArgs, FirewallAliasesCommands, FirewallArgs,
-    FirewallCommands, FirewallGroupRulesArgs, FirewallGroupRulesCommands, FirewallGroupsArgs,
-    FirewallGroupsCommands, FirewallIpsetAddEntryArgs, FirewallIpsetArgs, FirewallIpsetCommands,
-    FirewallIpsetCreateArgs, FirewallIpsetEntriesArgs, FirewallIpsetRmArgs,
-    FirewallIpsetRmEntryArgs, FirewallOptionsArgs, FirewallOptionsCommands, FirewallOptionsSetArgs,
-    FirewallRuleAddArgs, FirewallRulePayloadArgs, FirewallRuleRmArgs, FirewallRulesArgs,
-    FirewallRulesCommands, FirewallScope, FirewallTargetArgs, GuestBackupArgs, GuestCloneArgs,
-    GuestConsoleArgs, GuestMigrateArgs, GuestNetAddArgs, GuestNetArgs, GuestNetCommands,
-    GuestPendingArgs, GuestPowerArgs, GuestResizeArgs, GuestRmArgs, GuestSetArgs, GuestStatsArgs,
-    GuestTagArgs, GuestTagCommands, GuestTypeFilter, GuestWaitArgs, IpArgs, LogLevel, LogsArgs,
-    LsArgs, NodeAptArgs, NodeAptCommands, NodeArgs, NodeCertArgs, NodeCertCommands,
-    NodeCertUploadArgs, NodeCommands, NodeDisksArgs, NodeDisksCommands, NodeDisksLsArgs,
-    NodeDisksSmartArgs, NodeDisksWipeArgs, NodeDisksZfsArgs, NodeDisksZfsCommands,
-    NodeDisksZfsCreateArgs, NodeDnsArgs, NodeDnsCommands, NodeDnsSetArgs, NodeExecArgs,
-    NodeHostsArgs, NodeHostsCommands, NodeHostsSetArgs, NodeJournalArgs, NodeNetArgs,
-    NodeNetBondArgs, NodeNetBridgeArgs, NodeNetCommands, NodeNetUpdateArgs, NodePciArgs,
-    NodePowerArgs, NodePowerCommands, NodePullArgs, NodePushArgs, NodeRepoArgs, NodeRepoCommands,
-    NodeServiceActionArgs, NodeServicesArgs, NodeServicesCommands, NodeStatsArgs,
-    NodeSubscriptionArgs, NodeSubscriptionCommands, NodeTimeArgs, NodeTimeCommands, NodeUsbArgs,
-    PullArgs, PushArgs, ResolveArgs, ResourceTypeFilter, RrdTimeframe, SdnArgs, SdnCommands,
-    SdnVnetCreateArgs, SdnVnetsArgs, SdnVnetsCommands, SdnZoneCreateArgs, SdnZonesArgs,
-    SdnZonesCommands, SnapArgs, SnapCommands, StatusFilter, StorageArgs, StorageCommands,
-    StorageContentArgs, StorageDefAddArgs, StorageDefUpdateArgs, StorageDefsArgs,
-    StorageDownloadArgs, StoragePruneBackupsArgs, StorageRmArgs, StorageScanArgs, StorageScanType,
-    StorageUploadArgs, StorageUploadContent, TaskStatusFilter, TasksArgs, TasksCommands,
-    TemplatesArgs, TemplatesCommands, TemplatesPruneArgs, TemplatesRefreshArgs,
-    TemplatesUploadArgs, VmAgentArgs, VmAgentCommands, VmAgentSetPasswordArgs, VmArgs,
-    VmCloudinitArgs, VmCloudinitCommands, VmCloudinitSetArgs, VmCommands, VmCreateArgs,
-    VmDiskAddArgs, VmDiskArgs, VmDiskCommands, VmMoveDiskArgs, VmPciAddArgs, VmPciArgs,
-    VmPciCommands, VmRestoreArgs, VmUsbAddArgs, VmUsbArgs, VmUsbCommands, WakeArgs,
+    AccessUserCreateArgs, AccessUsersArgs, AccessUsersCommands, AllClustersArgs, AuthArgs,
+    AuthCommands, BackupMode, CephArgs, CephCommands, CephNodeTargetArgs, CephPoolCreateArgs,
+    CephPoolRmArgs, CephPoolsArgs, CephPoolsCommands, Cli, CloudinitDumpType, ClusterArgs,
+    ClusterBackupCreateArgs, ClusterBackupLsArgs, ClusterBackupScheduleArgs,
+    ClusterBackupScheduleCommands, ClusterBackupUpdateArgs, ClusterCommands, ClusterCreateArgs,
+    ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands, ClusterHaUpdateArgs, ClusterJoinArgs,
+    ClusterLogArgs, ClusterMappingArgs, ClusterMappingCommands, ClusterMappingKind,
+    ClusterMappingKindArgs, ClusterMappingSetArgs, ClusterMetricCreateArgs,
+    ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands, ClusterNotificationsArgs,
+    ClusterNotificationsCommands, ClusterOptionsArgs, ClusterOptionsCommands,
+    ClusterOptionsSetArgs, ClusterPoolArgs, ClusterPoolCommands, ClusterPoolUpdateArgs,
+    ClusterReplicationArgs, ClusterReplicationCommands, ClusterReplicationCreateArgs,
+    ClusterReplicationUpdateArgs, ClusterResourceType, ClusterResourcesArgs, Commands, ConsoleType,
+    CtArgs, CtBackupArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtExportArgs, CtMountAddArgs,
+    CtMountArgs, CtMountCommands, CtMoveVolumeArgs, CtRestoreArgs, ExecArgs, ExportCompress,
+    FirewallAliasCreateArgs, FirewallAliasRmArgs, FirewallAliasUpdateArgs, FirewallAliasesArgs,
+    FirewallAliasesCommands, FirewallArgs, FirewallCommands, FirewallGroupRulesArgs,
+    FirewallGroupRulesCommands, FirewallGroupsArgs, FirewallGroupsCommands,
+    FirewallIpsetAddEntryArgs, FirewallIpsetArgs, FirewallIpsetCommands, FirewallIpsetCreateArgs,
+    FirewallIpsetEntriesArgs, FirewallIpsetRmArgs, FirewallIpsetRmEntryArgs, FirewallLogArgs,
+    FirewallOptionsArgs, FirewallOptionsCommands, FirewallOptionsSetArgs, FirewallRuleAddArgs,
+    FirewallRulePayloadArgs, FirewallRuleRmArgs, FirewallRulesArgs, FirewallRulesCommands,
+    FirewallScope, FirewallTargetArgs, GuestBackupArgs, GuestCloneArgs, GuestConsoleArgs,
+    GuestMigrateArgs, GuestNetAddArgs, GuestNetArgs, GuestNetCommands, GuestPendingArgs,
+    GuestPowerArgs, GuestResizeArgs, GuestRmArgs, GuestSetArgs, GuestStatsArgs, GuestTagArgs,
+    GuestTagCommands, GuestTypeFilter, GuestWaitArgs, IpArgs, LogLevel, LogsArgs, LsArgs,
+    NodeAptArgs, NodeAptCommands, NodeArgs, NodeCertArgs, NodeCertCommands, NodeCertUploadArgs,
+    NodeCommands, NodeDisksArgs, NodeDisksCommands, NodeDisksLsArgs, NodeDisksSmartArgs,
+    NodeDisksWipeArgs, NodeDisksZfsArgs, NodeDisksZfsCommands, NodeDisksZfsCreateArgs, NodeDnsArgs,
+    NodeDnsCommands, NodeDnsSetArgs, NodeExecArgs, NodeHostsArgs, NodeHostsCommands,
+    NodeHostsSetArgs, NodeJournalArgs, NodeNetArgs, NodeNetBondArgs, NodeNetBridgeArgs,
+    NodeNetCommands, NodeNetUpdateArgs, NodePciArgs, NodePowerArgs, NodePowerCommands,
+    NodePullArgs, NodePushArgs, NodeRepoArgs, NodeRepoCommands, NodeServiceActionArgs,
+    NodeServicesArgs, NodeServicesCommands, NodeStatsArgs, NodeSubscriptionArgs,
+    NodeSubscriptionCommands, NodeTimeArgs, NodeTimeCommands, NodeUsbArgs, PullArgs, PushArgs,
+    ResolveArgs, ResourceTypeFilter, RrdTimeframe, SdnArgs, SdnCommands, SdnVnetCreateArgs,
+    SdnVnetsArgs, SdnVnetsCommands, SdnZoneCreateArgs, SdnZonesArgs, SdnZonesCommands, SnapArgs,
+    SnapCommands, StatusFilter, StorageArgs, StorageCommands, StorageContentArgs,
+    StorageDefAddArgs, StorageDefUpdateArgs, StorageDefsArgs, StorageDownloadArgs,
+    StoragePruneBackupsArgs, StorageRmArgs, StorageScanArgs, StorageScanType, StorageUploadArgs,
+    StorageUploadContent, TaskStatusFilter, TasksArgs, TasksCommands, TemplatesArgs,
+    TemplatesCommands, TemplatesPruneArgs, TemplatesRefreshArgs, TemplatesUploadArgs, VmAgentArgs,
+    VmAgentCommands, VmAgentSetPasswordArgs, VmArgs, VmCloudinitArgs, VmCloudinitCommands,
+    VmCloudinitSetArgs, VmCommands, VmCreateArgs, VmDiskAddArgs, VmDiskArgs, VmDiskCommands,
+    VmMoveDiskArgs, VmPciAddArgs, VmPciArgs, VmPciCommands, VmRestoreArgs, VmUsbAddArgs, VmUsbArgs,
+    VmUsbCommands, WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, normalize_api_token_with_id,
@@ -4260,7 +4261,7 @@ async fn test_exec_ip_running_fuzzy_and_cluster_status() {
         pvectl::run(
             sample_cli(
                 Commands::Cluster(ClusterArgs {
-                    command: ClusterCommands::Status,
+                    command: ClusterCommands::Status(AllClustersArgs::default()),
                 }),
                 cfg_path.clone(),
                 Some(fmt),
@@ -6476,6 +6477,7 @@ insecure = true
                     match_pattern: Some("debian-13-*".into()),
                     storage: Some("local".into()),
                     dry_run: true,
+                    force: false,
                 })),
             }),
             cfg_path.clone(),
@@ -6494,6 +6496,33 @@ insecure = true
     );
     assert_eq!(prune_dry["pruned"].as_array().unwrap().len(), 2);
     assert_eq!(prune_dry["pruned"][0]["status"], "dry-run");
+
+    // 4b. live prune without --force/--yes is rejected before making any DELETE requests
+    let mut out = Vec::new();
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Templates(TemplatesArgs {
+                storage: None,
+                command: Some(TemplatesCommands::Prune(TemplatesPruneArgs {
+                    keep: 1,
+                    match_pattern: Some("debian-13-*".into()),
+                    storage: Some("local".into()),
+                    dry_run: false,
+                    force: false,
+                })),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(err, PvectlError::InvalidInput(ref msg) if msg.contains("--force/--yes")),
+        "got {err:?}"
+    );
 
     // 5. live prune deletes older 2 templates and keeps newest
     Mock::given(method("DELETE"))
@@ -6532,6 +6561,7 @@ insecure = true
                     match_pattern: Some("debian-13-*".into()),
                     storage: Some("local".into()),
                     dry_run: false,
+                    force: true,
                 })),
             }),
             cfg_path.clone(),
@@ -11775,7 +11805,9 @@ async fn test_tier2_hardware_mappings_and_guest_helpers() {
         sample_cli(
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Mapping(ClusterMappingArgs {
+                    all: false,
                     kind: ClusterMappingKind::Pci(ClusterMappingKindArgs {
+                        all: false,
                         command: Some(ClusterMappingCommands::Set(ClusterMappingSetArgs {
                             id: "gpu0".into(),
                             map: vec!["node=pve04,path=0000:01:00.0".into()],
@@ -11801,7 +11833,9 @@ async fn test_tier2_hardware_mappings_and_guest_helpers() {
         sample_cli(
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Mapping(ClusterMappingArgs {
+                    all: false,
                     kind: ClusterMappingKind::Usb(ClusterMappingKindArgs {
+                        all: false,
                         command: Some(ClusterMappingCommands::Set(ClusterMappingSetArgs {
                             id: "zigbee".into(),
                             map: vec!["node=pve04,id=10c4:ea61".into()],
@@ -11828,7 +11862,11 @@ async fn test_tier2_hardware_mappings_and_guest_helpers() {
         sample_cli(
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Mapping(ClusterMappingArgs {
-                    kind: ClusterMappingKind::Usb(ClusterMappingKindArgs { command: None }),
+                    all: false,
+                    kind: ClusterMappingKind::Usb(ClusterMappingKindArgs {
+                        all: false,
+                        command: None,
+                    }),
                 }),
             }),
             cfg_path.clone(),
@@ -11846,7 +11884,9 @@ async fn test_tier2_hardware_mappings_and_guest_helpers() {
         sample_cli(
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Mapping(ClusterMappingArgs {
+                    all: false,
                     kind: ClusterMappingKind::Usb(ClusterMappingKindArgs {
+                        all: false,
                         command: Some(ClusterMappingCommands::Rm {
                             id: "zigbee".into(),
                         }),
@@ -12895,11 +12935,16 @@ async fn test_tier2_cluster_day2() {
                 id: "backup-1".into(),
             }),
         }),
-        ClusterCommands::Ha(ClusterHaArgs { command: None }),
         ClusterCommands::Ha(ClusterHaArgs {
-            command: Some(ClusterHaCommands::Groups),
+            all: false,
+            command: None,
         }),
         ClusterCommands::Ha(ClusterHaArgs {
+            all: false,
+            command: Some(ClusterHaCommands::Groups(AllClustersArgs::default())),
+        }),
+        ClusterCommands::Ha(ClusterHaArgs {
+            all: false,
             command: Some(ClusterHaCommands::Add(ClusterHaAddArgs {
                 sid: "vm:201".into(),
                 state: Some("started".into()),
@@ -12911,6 +12956,7 @@ async fn test_tier2_cluster_day2() {
             })),
         }),
         ClusterCommands::Ha(ClusterHaArgs {
+            all: false,
             command: Some(ClusterHaCommands::Update(ClusterHaUpdateArgs {
                 sid: "vm:201".into(),
                 state: Some("stopped".into()),
@@ -12923,23 +12969,31 @@ async fn test_tier2_cluster_day2() {
             })),
         }),
         ClusterCommands::Ha(ClusterHaArgs {
+            all: false,
             command: Some(ClusterHaCommands::Rm {
                 sid: "vm:201".into(),
             }),
         }),
-        ClusterCommands::Pool(ClusterPoolArgs { command: None }),
         ClusterCommands::Pool(ClusterPoolArgs {
+            all: false,
+            command: None,
+        }),
+        ClusterCommands::Pool(ClusterPoolArgs {
+            all: false,
             command: Some(ClusterPoolCommands::Show {
                 poolid: "prod".into(),
+                all: false,
             }),
         }),
         ClusterCommands::Pool(ClusterPoolArgs {
+            all: false,
             command: Some(ClusterPoolCommands::Create {
                 poolid: "dev".into(),
                 comment: Some("Dev".into()),
             }),
         }),
         ClusterCommands::Pool(ClusterPoolArgs {
+            all: false,
             command: Some(ClusterPoolCommands::Update(ClusterPoolUpdateArgs {
                 poolid: "prod".into(),
                 comment: None,
@@ -12950,12 +13004,17 @@ async fn test_tier2_cluster_day2() {
             })),
         }),
         ClusterCommands::Pool(ClusterPoolArgs {
+            all: false,
             command: Some(ClusterPoolCommands::Rm {
                 poolid: "prod".into(),
             }),
         }),
-        ClusterCommands::Replication(ClusterReplicationArgs { command: None }),
         ClusterCommands::Replication(ClusterReplicationArgs {
+            all: false,
+            command: None,
+        }),
+        ClusterCommands::Replication(ClusterReplicationArgs {
+            all: false,
             command: Some(ClusterReplicationCommands::Create(
                 ClusterReplicationCreateArgs {
                     id: "101-0".into(),
@@ -12970,6 +13029,7 @@ async fn test_tier2_cluster_day2() {
             )),
         }),
         ClusterCommands::Replication(ClusterReplicationArgs {
+            all: false,
             command: Some(ClusterReplicationCommands::Update(
                 ClusterReplicationUpdateArgs {
                     id: "101-0".into(),
@@ -12983,6 +13043,7 @@ async fn test_tier2_cluster_day2() {
             )),
         }),
         ClusterCommands::Replication(ClusterReplicationArgs {
+            all: false,
             command: Some(ClusterReplicationCommands::Rm {
                 id: "101-0".into(),
                 force: false,
@@ -13010,8 +13071,10 @@ async fn test_tier2_cluster_day2() {
         sample_cli(
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Pool(ClusterPoolArgs {
+                    all: false,
                     command: Some(ClusterPoolCommands::Show {
                         poolid: "prod".into(),
+                        all: false,
                     }),
                 }),
             }),
@@ -13596,8 +13659,12 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         .await;
 
     for cmd in [
-        SdnCommands::Zones(SdnZonesArgs { command: None }),
         SdnCommands::Zones(SdnZonesArgs {
+            all: false,
+            command: None,
+        }),
+        SdnCommands::Zones(SdnZonesArgs {
+            all: false,
             command: Some(SdnZonesCommands::Create(SdnZoneCreateArgs {
                 zone: "z1".into(),
                 zone_type: "vlan".into(),
@@ -13611,8 +13678,12 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
                 extra: vec![],
             })),
         }),
-        SdnCommands::Vnets(SdnVnetsArgs { command: None }),
         SdnCommands::Vnets(SdnVnetsArgs {
+            all: false,
+            command: None,
+        }),
+        SdnCommands::Vnets(SdnVnetsArgs {
+            all: false,
             command: Some(SdnVnetsCommands::Create(SdnVnetCreateArgs {
                 vnet: "vn10".into(),
                 zone: "z1".into(),
@@ -13624,11 +13695,13 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         }),
         SdnCommands::Apply { wait: true },
         SdnCommands::Vnets(SdnVnetsArgs {
+            all: false,
             command: Some(SdnVnetsCommands::Rm {
                 vnet: "vn10".into(),
             }),
         }),
         SdnCommands::Zones(SdnZonesArgs {
+            all: false,
             command: Some(SdnZonesCommands::Rm { zone: "z1".into() }),
         }),
     ] {
@@ -13704,8 +13777,12 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         .await;
 
     for cmd in [
-        AccessCommands::Users(AccessUsersArgs { command: None }),
         AccessCommands::Users(AccessUsersArgs {
+            all: false,
+            command: None,
+        }),
+        AccessCommands::Users(AccessUsersArgs {
+            all: false,
             command: Some(AccessUsersCommands::Create(Box::new(
                 AccessUserCreateArgs {
                     userid: "alice@pve".into(),
@@ -13724,18 +13801,24 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
             ))),
         }),
         AccessCommands::Users(AccessUsersArgs {
+            all: false,
             command: Some(AccessUsersCommands::Rm {
                 userid: "alice@pve".into(),
             }),
         }),
-        AccessCommands::Roles(AccessRolesArgs { command: None }),
         AccessCommands::Roles(AccessRolesArgs {
+            all: false,
+            command: None,
+        }),
+        AccessCommands::Roles(AccessRolesArgs {
+            all: false,
             command: Some(AccessRolesCommands::Create(AccessRoleCreateArgs {
                 roleid: "AuditorPlus".into(),
                 privs: "VM.Audit".into(),
             })),
         }),
         AccessCommands::Roles(AccessRolesArgs {
+            all: false,
             command: Some(AccessRolesCommands::Update(AccessRoleUpdateArgs {
                 roleid: "AuditorPlus".into(),
                 privs: "Datastore.Audit".into(),
@@ -13743,12 +13826,17 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
             })),
         }),
         AccessCommands::Roles(AccessRolesArgs {
+            all: false,
             command: Some(AccessRolesCommands::Rm {
                 roleid: "AuditorPlus".into(),
             }),
         }),
-        AccessCommands::Acls(AccessAclsArgs { command: None }),
         AccessCommands::Acls(AccessAclsArgs {
+            all: false,
+            command: None,
+        }),
+        AccessCommands::Acls(AccessAclsArgs {
+            all: false,
             command: Some(AccessAclsCommands::Set(AccessAclSetArgs {
                 path: "/".into(),
                 roles: "PVEAuditor".into(),
@@ -13861,13 +13949,19 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         .await;
 
     for cmd in [
-        ClusterCommands::Metrics(ClusterMetricsArgs { command: None }),
         ClusterCommands::Metrics(ClusterMetricsArgs {
+            all: false,
+            command: None,
+        }),
+        ClusterCommands::Metrics(ClusterMetricsArgs {
+            all: false,
             command: Some(ClusterMetricsCommands::Show {
                 id: "influx1".into(),
+                all: false,
             }),
         }),
         ClusterCommands::Metrics(ClusterMetricsArgs {
+            all: false,
             command: Some(ClusterMetricsCommands::Create(ClusterMetricCreateArgs {
                 id: "influx1".into(),
                 server_type: "influxdb".into(),
@@ -13888,6 +13982,7 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
             })),
         }),
         ClusterCommands::Metrics(ClusterMetricsArgs {
+            all: false,
             command: Some(ClusterMetricsCommands::Update(ClusterMetricUpdateArgs {
                 id: "influx1".into(),
                 server: None,
@@ -13908,6 +14003,7 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
             })),
         }),
         ClusterCommands::Metrics(ClusterMetricsArgs {
+            all: false,
             command: Some(ClusterMetricsCommands::Rm {
                 id: "influx1".into(),
             }),
@@ -15069,6 +15165,7 @@ async fn test_tier4_commands_end_to_end() {
         sample_cli(
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Notifications(ClusterNotificationsArgs {
+                    all: false,
                     command: Some(ClusterNotificationsCommands::Test {
                         target: "mail-default".into(),
                     }),
@@ -15278,11 +15375,13 @@ async fn test_tier4_commands_end_to_end() {
         }),
         Commands::Access(AccessArgs {
             command: AccessCommands::Groups(AccessGroupsArgs {
-                command: Some(AccessGroupsCommands::Ls),
+                all: false,
+                command: Some(AccessGroupsCommands::Ls(AllClustersArgs::default())),
             }),
         }),
         Commands::Access(AccessArgs {
             command: AccessCommands::Domains(AccessDomainsArgs {
+                all: false,
                 command: Some(AccessDomainsCommands::Sync(AccessDomainSyncArgs {
                     realm: "ldap".into(),
                     dry_run: true,
@@ -15296,7 +15395,8 @@ async fn test_tier4_commands_end_to_end() {
         }),
         Commands::Cluster(ClusterArgs {
             command: ClusterCommands::Options(ClusterOptionsArgs {
-                command: Some(ClusterOptionsCommands::Get),
+                all: false,
+                command: Some(ClusterOptionsCommands::Get(AllClustersArgs::default())),
             }),
         }),
     ] {
@@ -15384,6 +15484,7 @@ async fn test_tier4_commands_end_to_end() {
         sample_cli(
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Options(ClusterOptionsArgs {
+                    all: false,
                     command: Some(ClusterOptionsCommands::Set(
                         Box::<ClusterOptionsSetArgs>::default(),
                     )),
@@ -15759,7 +15860,10 @@ token_env = "{env_name}"
             }),
         }),
         Commands::Cluster(ClusterArgs {
-            command: ClusterCommands::Options(ClusterOptionsArgs { command: None }),
+            command: ClusterCommands::Options(ClusterOptionsArgs {
+                all: false,
+                command: None,
+            }),
         }),
         Commands::Cluster(ClusterArgs {
             command: ClusterCommands::Log(ClusterLogArgs {
@@ -15774,7 +15878,10 @@ token_env = "{env_name}"
             }),
         }),
         Commands::Access(AccessArgs {
-            command: AccessCommands::Users(AccessUsersArgs { command: None }),
+            command: AccessCommands::Users(AccessUsersArgs {
+                all: false,
+                command: None,
+            }),
         }),
         Commands::Firewall(FirewallArgs {
             command: FirewallCommands::Rules(FirewallRulesArgs { command: None }),
@@ -15783,7 +15890,10 @@ token_env = "{env_name}"
             command: FirewallCommands::Groups(FirewallGroupsArgs { command: None }),
         }),
         Commands::Sdn(SdnArgs {
-            command: SdnCommands::Zones(SdnZonesArgs { command: None }),
+            command: SdnCommands::Zones(SdnZonesArgs {
+                all: false,
+                command: None,
+            }),
         }),
         Commands::Storage(StorageArgs {
             content: None,
@@ -15810,7 +15920,10 @@ token_env = "{env_name}"
     let err = pvectl::run(
         sample_cli(
             Commands::Cluster(ClusterArgs {
-                command: ClusterCommands::Options(ClusterOptionsArgs { command: None }),
+                command: ClusterCommands::Options(ClusterOptionsArgs {
+                    all: false,
+                    command: None,
+                }),
             }),
             cfg_path,
             Some(OutputFormat::Json),
@@ -15862,7 +15975,10 @@ token_env = "{env_name}"
         let res = pvectl::run(
             sample_cli(
                 Commands::Cluster(ClusterArgs {
-                    command: ClusterCommands::Options(ClusterOptionsArgs { command: None }),
+                    command: ClusterCommands::Options(ClusterOptionsArgs {
+                        all: false,
+                        command: None,
+                    }),
                 }),
                 err_cfg,
                 Some(OutputFormat::Json),
@@ -17211,6 +17327,502 @@ token_env = "{env_name}"
     ])
     .unwrap();
     pvectl::run(pure_cli, &mut Vec::new()).await.unwrap();
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_firewall_log_outputs_pagination_and_validation() {
+    let env_name = "PVECTL_TEST_FW_LOG_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let pve01 = MockServer::start().await;
+    let pve02 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .and(query_param("limit", "15"))
+        .and(query_param("start", "5"))
+        .and(query_param("since", "1700000000"))
+        .and(query_param("until", "1700003600"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "n": 5, "t": "0 5 - 10/Dec/2026:10:00:00 +0000 policy DROP: IN=vmbr0" },
+                { "n": 6, "t": "0 5 - 10/Dec/2026:10:00:01 +0000 policy ACCEPT: IN=vmbr0" }
+            ]
+        })))
+        .expect(3) // json + plain + table
+        .mount(&pve01)
+        .await;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cfg_path = tmp.path().join("config.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "{u1}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve02"
+api_url = "{u2}"
+token_env = "{env_name}"
+"#,
+            u1 = pve01.uri(),
+            u2 = pve02.uri(),
+        ),
+    )
+    .unwrap();
+
+    // JSON
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Log(FirewallLogArgs {
+                    node: None,
+                    limit: 15,
+                    start: Some(5),
+                    since: Some("1700000000".into()),
+                    until: Some("1700003600".into()),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve01"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(parsed.as_array().unwrap().len(), 2);
+    assert_eq!(parsed[0]["node"], "pve01");
+    assert_eq!(parsed[0]["n"], 5);
+    assert!(parsed[0]["t"].as_str().unwrap().contains("policy DROP"));
+
+    // Plain
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Log(FirewallLogArgs {
+                    node: Some("pve01".into()),
+                    limit: 15,
+                    start: Some(5),
+                    since: Some("1700000000".into()),
+                    until: Some("1700003600".into()),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let plain = String::from_utf8(out).unwrap();
+    assert!(plain.contains("pve01\t5\t"));
+    assert!(plain.contains("policy DROP"));
+
+    // Table
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Log(FirewallLogArgs {
+                    node: None,
+                    limit: 15,
+                    start: Some(5),
+                    since: Some("1700000000".into()),
+                    until: Some("1700003600".into()),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            Some("pve01"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let table = String::from_utf8(out).unwrap();
+    assert!(table.contains("NODE") && table.contains("LINE") && table.contains("MESSAGE"));
+    assert!(table.contains("policy DROP"));
+
+    // --since > --until rejected
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Log(FirewallLogArgs {
+                    node: None,
+                    limit: 50,
+                    start: None,
+                    since: Some("1700003600".into()),
+                    until: Some("1700000000".into()),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve01"),
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(ref m) if m.contains("--since")));
+
+    // invalid --since rejected
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Log(FirewallLogArgs {
+                    node: None,
+                    limit: 50,
+                    start: None,
+                    since: Some("not-a-time".into()),
+                    until: None,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve01"),
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(ref m) if m.contains("--since")));
+
+    // multi-node without -n rejected
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Log(FirewallLogArgs {
+                    node: None,
+                    limit: 50,
+                    start: None,
+                    since: None,
+                    until: None,
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(ref m) if m.contains("multiple nodes")));
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_multi_cluster_all_fanout_remaining_views() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_ALL_REMAINING_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let cluster_status_body = json!({
+        "data": [
+            { "id": "cluster", "type": "cluster", "name": "homelab", "quorate": 1, "nodes": 2 },
+            { "id": "node/pve01", "type": "node", "name": "pve01", "nodeid": 1, "online": 1, "local": 1, "ip": "10.0.0.1" },
+            { "id": "node/pve03", "type": "node", "name": "pve03", "nodeid": 2, "online": 1, "local": 0, "ip": "10.0.0.3" }
+        ]
+    });
+    let standalone_status_body = json!({
+        "data": [
+            { "id": "node/pve04", "type": "node", "name": "pve04", "online": 1, "local": 1, "ip": "10.0.0.4" }
+        ]
+    });
+
+    async fn mount_read_mocks(srv: &MockServer, tag: &str, status_body: &serde_json::Value) {
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/status"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(status_body))
+            .mount(srv)
+            .await;
+
+        let endpoints: Vec<(&str, serde_json::Value, u64)> = vec![
+            (
+                "/api2/json/cluster/ha/resources",
+                json!([{ "sid": format!("ct:100-{tag}"), "type": "ct", "state": "started" }]),
+                1,
+            ),
+            (
+                "/api2/json/cluster/ha/groups",
+                json!([{ "group": format!("grp-{tag}"), "nodes": "pve01" }]),
+                1,
+            ),
+            (
+                "/api2/json/pools",
+                json!([{ "poolid": format!("pool-{tag}"), "comment": "c" }]),
+                1,
+            ),
+            (
+                "/api2/json/pools/prod",
+                json!({ "poolid": "prod", "members": [{ "id": "lxc/100", "type": "lxc", "node": tag, "vmid": 100, "status": "running" }] }),
+                1,
+            ),
+            (
+                "/api2/json/cluster/mapping/pci",
+                json!([{ "id": format!("gpu-{tag}"), "map": ["node=pve01,path=0000:01:00.0"] }]),
+                1,
+            ),
+            (
+                "/api2/json/cluster/mapping/usb",
+                json!([{ "id": format!("zigbee-{tag}"), "map": ["node=pve01,id=1a86:7523"] }]),
+                1,
+            ),
+            (
+                "/api2/json/cluster/replication",
+                json!([{ "id": format!("100-{tag}"), "guest": 100, "target": "pve03" }]),
+                1,
+            ),
+            (
+                "/api2/json/cluster/metrics/server",
+                json!([{ "id": format!("influx-{tag}"), "type": "influxdb", "server": "10.0.0.9" }]),
+                1,
+            ),
+            (
+                "/api2/json/cluster/metrics/server/influx",
+                json!({ "type": "influxdb", "server": format!("metrics-{tag}") }),
+                1,
+            ),
+            (
+                "/api2/json/cluster/options",
+                json!({ "keyboard": "en-us", "tag": tag }),
+                1,
+            ),
+            (
+                "/api2/json/cluster/notifications/targets",
+                json!([{ "name": format!("mail-{tag}"), "type": "sendmail" }]),
+                1,
+            ),
+            (
+                "/api2/json/cluster/notifications/matchers",
+                json!([{ "name": format!("m-{tag}"), "mode": "all" }]),
+                1,
+            ),
+            (
+                "/api2/json/access/users",
+                json!([{ "userid": format!("ops-{tag}@pve"), "enable": 1 }]),
+                1,
+            ),
+            (
+                "/api2/json/access/roles",
+                json!([{ "roleid": format!("Role-{tag}"), "privs": "VM.Audit" }]),
+                1,
+            ),
+            (
+                "/api2/json/access/acl",
+                json!([{ "path": "/", "type": "user", "ugid": format!("ops-{tag}@pve"), "roleid": "PVEAuditor", "propagate": 1 }]),
+                1,
+            ),
+            (
+                "/api2/json/access/users/root@pam/token",
+                json!([{ "tokenid": format!("ci-{tag}"), "privsep": 0 }]),
+                1,
+            ),
+            (
+                "/api2/json/access/groups",
+                json!([{ "groupid": format!("admins-{tag}") }]),
+                1,
+            ),
+            (
+                "/api2/json/access/domains",
+                json!([{ "realm": format!("pam-{tag}"), "type": "pam" }]),
+                1,
+            ),
+            (
+                "/api2/json/cluster/sdn/zones",
+                json!([{ "zone": format!("z-{tag}"), "type": "simple" }]),
+                1,
+            ),
+            (
+                "/api2/json/cluster/sdn/vnets",
+                json!([{ "vnet": format!("v-{tag}"), "zone": format!("z-{tag}") }]),
+                1,
+            ),
+        ];
+
+        for (ep, data, expected) in endpoints {
+            Mock::given(method("GET"))
+                .and(path(ep))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": data })))
+                .expect(expected)
+                .mount(srv)
+                .await;
+        }
+    }
+
+    let pve01 = MockServer::start().await;
+    let pve03 = MockServer::start().await;
+    let pve04 = MockServer::start().await;
+
+    // pve01 handles cluster "homelab"; pve03 is same cluster and must NOT receive list requests.
+    mount_read_mocks(&pve01, "homelab", &cluster_status_body).await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&cluster_status_body))
+        .mount(&pve03)
+        .await;
+    mount_read_mocks(&pve04, "pve04", &standalone_status_body).await;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cfg_path = tmp.path().join("config.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "{u1}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve03"
+api_url = "{u3}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve04"
+api_url = "{u4}"
+token_env = "{env_name}"
+"#,
+            u1 = pve01.uri(),
+            u3 = pve03.uri(),
+            u4 = pve04.uri(),
+        ),
+    )
+    .unwrap();
+    let cfg_s = cfg_path.to_string_lossy().into_owned();
+
+    // Helper: run CLI with JSON output and verify both clusters appear with "cluster" field.
+    let json_cmds: Vec<Vec<&str>> = vec![
+        vec!["cluster", "status", "--all"],
+        vec!["cluster", "ha", "--all"],
+        vec!["cluster", "ha", "groups", "--all"],
+        vec!["cluster", "pool", "--all"],
+        vec!["cluster", "pool", "show", "prod", "--all"],
+        vec!["cluster", "mapping", "pci", "--all"],
+        vec!["cluster", "mapping", "usb", "ls", "--all"],
+        vec!["cluster", "replication", "--all"],
+        vec!["cluster", "metrics", "--all"],
+        vec!["cluster", "metrics", "show", "influx", "--all"],
+        vec!["cluster", "options", "--all"],
+        vec!["cluster", "notifications", "targets", "--all"],
+        vec!["cluster", "notifications", "matchers", "--all"],
+        vec!["access", "users", "--all"],
+        vec!["access", "roles", "--all"],
+        vec!["access", "acls", "--all"],
+        vec!["access", "token", "ls", "root@pam", "--all"],
+        vec!["access", "groups", "--all"],
+        vec!["access", "domains", "--all"],
+        vec!["sdn", "zones", "--all"],
+        vec!["sdn", "vnets", "--all"],
+    ];
+
+    for sub in &json_cmds {
+        let mut argv = vec!["pvectl", "--config", &cfg_s, "-o", "json"];
+        argv.extend_from_slice(sub);
+        let cli = Cli::try_parse_from(&argv).unwrap();
+        let mut out = Vec::new();
+        pvectl::run(cli, &mut out).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        let arr = val
+            .as_array()
+            .unwrap_or_else(|| panic!("expected JSON array for {sub:?}: {val}"));
+        let clusters: Vec<&str> = arr
+            .iter()
+            .filter_map(|item| item["cluster"].as_str())
+            .collect();
+        assert!(
+            clusters.contains(&"homelab") && clusters.contains(&"pve04"),
+            "missing clusters for {sub:?}: {val}"
+        );
+    }
+
+    // Verify table/plain headers include CLUSTER for cluster status --all
+    for fmt in ["plain", "table"] {
+        let cli = Cli::try_parse_from([
+            "pvectl", "--config", &cfg_s, "-o", fmt, "cluster", "status", "--all",
+        ])
+        .unwrap();
+        let mut out = Vec::new();
+        pvectl::run(cli, &mut out).await.unwrap();
+        let text = String::from_utf8(out).unwrap();
+        if fmt == "table" {
+            assert!(
+                text.contains("CLUSTER"),
+                "missing CLUSTER header in {fmt}: {text}"
+            );
+        }
+        assert!(
+            text.contains("homelab") && text.contains("pve04"),
+            "missing cluster names in {fmt}: {text}"
+        );
+    }
+
+    // -n/--node combined with --all is rejected
+    let conflict_cases: &[&[&str]] = &[
+        &["cluster", "status", "--all"],
+        &["cluster", "ha", "--all"],
+        &["cluster", "pool", "--all"],
+        &["cluster", "options", "--all"],
+        &["access", "users", "--all"],
+        &["sdn", "zones", "--all"],
+    ];
+    for sub in conflict_cases {
+        let mut argv = vec!["pvectl", "--config", &cfg_s, "-n", "pve01"];
+        argv.extend_from_slice(sub);
+        let cli = Cli::try_parse_from(&argv).unwrap();
+        let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+        assert!(
+            matches!(err, PvectlError::InvalidInput(ref m) if m.contains("cannot specify both --node and --all")),
+            "expected conflict error for {sub:?}, got {err:?}"
+        );
+    }
+
+    // --all on write subcommands is rejected
+    let write_cases: &[&[&str]] = &[
+        &["cluster", "ha", "--all", "rm", "ct:100"],
+        &["cluster", "pool", "--all", "rm", "prod"],
+        &["cluster", "mapping", "--all", "pci", "rm", "gpu"],
+        &["cluster", "replication", "--all", "rm", "100-0"],
+        &["cluster", "metrics", "--all", "rm", "influx"],
+        &["cluster", "options", "--all", "set", "--keyboard", "en-us"],
+        &["cluster", "notifications", "--all", "test", "mail"],
+        &["access", "users", "--all", "rm", "ops@pve"],
+        &["access", "roles", "--all", "rm", "Role"],
+        &["access", "groups", "--all", "rm", "admins"],
+        &["access", "domains", "--all", "sync", "ldap"],
+        &["sdn", "zones", "--all", "rm", "z1"],
+        &["sdn", "vnets", "--all", "rm", "v1"],
+    ];
+    for sub in write_cases {
+        let mut argv = vec!["pvectl", "--config", &cfg_s];
+        argv.extend_from_slice(sub);
+        let cli = Cli::try_parse_from(&argv).unwrap();
+        let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+        assert!(
+            matches!(err, PvectlError::InvalidInput(ref m) if m.contains("--all is only supported")),
+            "expected --all rejection for {sub:?}, got {err:?}"
+        );
+    }
 
     unsafe {
         std::env::remove_var(env_name);

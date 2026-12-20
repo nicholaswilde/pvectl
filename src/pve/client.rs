@@ -2386,6 +2386,19 @@ impl ProxmoxClient {
         self.request(Method::DELETE, &path, None).await
     }
 
+    /// Read node firewall log entries (`GET /nodes/{node}/firewall/log`).
+    pub async fn get_firewall_log(
+        &self,
+        node: &str,
+        params: &[(&str, String)],
+    ) -> Result<Vec<LogEntry>> {
+        let mut path = format!("nodes/{}/firewall/log", encode_path_segment(node));
+        for (k, v) in params {
+            append_query_param(&mut path, k, v);
+        }
+        self.request(Method::GET, &path, None).await
+    }
+
     /// List user API tokens (`GET /access/users/{userid}/token`).
     pub async fn get_user_tokens(&self, userid: &str) -> Result<Vec<AccessToken>> {
         let path = format!("access/users/{}/token", encode_path_segment(userid));

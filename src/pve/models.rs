@@ -893,6 +893,8 @@ impl PciDevice {
 /// Cluster PCI/USB hardware mapping returned by `/cluster/mapping/{pci,usb}`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ClusterMapping {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub id: String,
     #[serde(default)]
@@ -1145,6 +1147,8 @@ pub struct BackupSchedule {
 /// Cluster HA resource returned by `/cluster/ha/resources`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HaResource {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub sid: String,
     #[serde(rename = "type", default)]
@@ -1164,6 +1168,8 @@ pub struct HaResource {
 /// Cluster HA group returned by `/cluster/ha/groups`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HaGroup {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub group: String,
     #[serde(default)]
@@ -1179,6 +1185,8 @@ pub struct HaGroup {
 /// Resource pool summary returned by `GET /pools`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PoolSummary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub poolid: String,
     #[serde(default)]
@@ -1207,6 +1215,8 @@ pub struct PoolMember {
 /// Resource pool detail returned by `GET /pools/{poolid}`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PoolDetails {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub poolid: String,
     #[serde(default)]
@@ -1218,6 +1228,8 @@ pub struct PoolDetails {
 /// Cluster replication job returned by `/cluster/replication`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ReplicationJob {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub id: String,
     #[serde(rename = "type", default)]
@@ -1372,6 +1384,8 @@ pub struct FirewallSecurityGroup {
 /// Proxmox SDN zone entry returned by `GET /cluster/sdn/zones`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SdnZone {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub zone: String,
     #[serde(rename = "type", default)]
@@ -1391,6 +1405,8 @@ pub struct SdnZone {
 /// Proxmox SDN vnet entry returned by `GET /cluster/sdn/vnets`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SdnVnet {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub vnet: String,
     #[serde(default)]
@@ -1408,6 +1424,8 @@ pub struct SdnVnet {
 /// Proxmox RBAC user entry returned by `GET /access/users`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AccessUser {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub userid: String,
     #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
@@ -1429,6 +1447,8 @@ pub struct AccessUser {
 /// Proxmox RBAC role entry returned by `GET /access/roles`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AccessRole {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub roleid: String,
     #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
@@ -1440,6 +1460,8 @@ pub struct AccessRole {
 /// Proxmox RBAC ACL entry returned by `GET /access/acl`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AccessAcl {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub path: String,
     #[serde(rename = "type", default)]
@@ -1455,6 +1477,8 @@ pub struct AccessAcl {
 /// Proxmox external metric server entry returned by `GET /cluster/metrics/server`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MetricServer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub id: String,
     #[serde(rename = "type", default)]
@@ -1700,6 +1724,8 @@ pub struct FirewallIpSetEntry {
 /// User API token entry returned by `GET /access/users/{userid}/token`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AccessToken {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub tokenid: String,
     #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
@@ -1724,6 +1750,8 @@ pub struct AccessTokenCreateResponse {
 /// Proxmox RBAC group entry returned by `GET /access/groups`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AccessGroup {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub groupid: String,
     #[serde(default)]
@@ -1735,6 +1763,8 @@ pub struct AccessGroup {
 /// Proxmox authentication realm entry returned by `GET /access/domains`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AccessDomain {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub realm: String,
     #[serde(rename = "type", default)]
@@ -1791,6 +1821,8 @@ pub struct ClusterResource {
 /// Notification target entry returned by `GET /cluster/notifications/targets`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NotificationTarget {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub name: String,
     #[serde(rename = "type", default)]
@@ -1806,6 +1838,8 @@ pub struct NotificationTarget {
 /// Notification matcher entry returned by `GET /cluster/notifications/matchers`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NotificationMatcher {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub name: String,
     #[serde(default)]

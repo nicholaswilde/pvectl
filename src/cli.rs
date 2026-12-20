@@ -1068,10 +1068,18 @@ pub struct ClusterArgs {
     pub command: ClusterCommands,
 }
 
+/// Shared `--all` flag for multi-cluster/standalone fan-out reads.
+#[derive(Args, Debug, Clone, Default)]
+pub struct AllClustersArgs {
+    /// Aggregate results across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+}
+
 #[derive(Subcommand, Debug, Clone)]
 pub enum ClusterCommands {
     /// Show cluster quorum state and member votes
-    Status,
+    Status(AllClustersArgs),
     /// Manage cluster PCI/USB hardware mappings
     Mapping(ClusterMappingArgs),
     /// Read cluster event log
@@ -1602,6 +1610,10 @@ pub struct NodeNetUpdateArgs {
 /// Arguments for `pvectl cluster mapping`.
 #[derive(Args, Debug, Clone)]
 pub struct ClusterMappingArgs {
+    /// Aggregate device mappings across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub kind: ClusterMappingKind,
 }
@@ -1616,6 +1628,10 @@ pub enum ClusterMappingKind {
 
 #[derive(Args, Debug, Clone)]
 pub struct ClusterMappingKindArgs {
+    /// Aggregate device mappings across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<ClusterMappingCommands>,
 }
@@ -1624,7 +1640,7 @@ pub struct ClusterMappingKindArgs {
 pub enum ClusterMappingCommands {
     /// List cluster hardware mappings
     #[command(alias = "list")]
-    Ls,
+    Ls(AllClustersArgs),
     /// Create or update a cluster hardware mapping
     Set(ClusterMappingSetArgs),
     /// Remove a cluster hardware mapping
@@ -1800,6 +1816,10 @@ pub struct ClusterBackupUpdateArgs {
 /// Arguments for `pvectl cluster ha`.
 #[derive(Args, Debug, Clone)]
 pub struct ClusterHaArgs {
+    /// Aggregate HA resources or groups across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<ClusterHaCommands>,
 }
@@ -1808,9 +1828,9 @@ pub struct ClusterHaArgs {
 pub enum ClusterHaCommands {
     /// List HA managed resources
     #[command(alias = "list")]
-    Ls,
+    Ls(AllClustersArgs),
     /// List HA failover groups
-    Groups,
+    Groups(AllClustersArgs),
     /// Add a guest to HA management
     Add(ClusterHaAddArgs),
     /// Update an HA managed resource
@@ -1892,6 +1912,10 @@ pub struct ClusterHaUpdateArgs {
 /// Arguments for `pvectl cluster pool`.
 #[derive(Args, Debug, Clone)]
 pub struct ClusterPoolArgs {
+    /// Aggregate resource pools across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<ClusterPoolCommands>,
 }
@@ -1900,11 +1924,14 @@ pub struct ClusterPoolArgs {
 pub enum ClusterPoolCommands {
     /// List resource pools
     #[command(alias = "list")]
-    Ls,
+    Ls(AllClustersArgs),
     /// Show details and members of a resource pool
     Show {
         /// Pool ID
         poolid: String,
+        /// Query this pool across all independent clusters and standalone nodes
+        #[arg(long)]
+        all: bool,
     },
     /// Create a resource pool
     Create {
@@ -1954,6 +1981,10 @@ pub struct ClusterPoolUpdateArgs {
 /// Arguments for `pvectl cluster replication`.
 #[derive(Args, Debug, Clone)]
 pub struct ClusterReplicationArgs {
+    /// Aggregate replication jobs across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<ClusterReplicationCommands>,
 }
@@ -1962,7 +1993,7 @@ pub struct ClusterReplicationArgs {
 pub enum ClusterReplicationCommands {
     /// List cluster replication jobs
     #[command(alias = "list")]
-    Ls,
+    Ls(AllClustersArgs),
     /// Create a cluster replication job
     Create(ClusterReplicationCreateArgs),
     /// Update a cluster replication job
@@ -2867,6 +2898,10 @@ pub struct TemplatesPruneArgs {
     /// Preview templates that would be deleted without removing them
     #[arg(long)]
     pub dry_run: bool,
+
+    /// Confirm destructive template pruning (required unless --dry-run is set)
+    #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+    pub force: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -3281,6 +3316,33 @@ pub enum FirewallCommands {
     /// Manage firewall IP sets and CIDR entries across cluster, node, or guest scope
     #[command(alias = "ipsets")]
     Ipset(FirewallIpsetArgs),
+    /// Read node firewall log entries (`GET /nodes/{node}/firewall/log`)
+    #[command(alias = "logs")]
+    Log(FirewallLogArgs),
+}
+
+/// Arguments for `pvectl firewall log`.
+#[derive(Args, Debug, Clone)]
+pub struct FirewallLogArgs {
+    /// Optional configured Proxmox node name (overrides default node)
+    #[arg(id = "target_node", value_name = "NODE")]
+    pub node: Option<String>,
+
+    /// Maximum log entries to return
+    #[arg(long, default_value_t = 50)]
+    pub limit: usize,
+
+    /// Starting line offset for pagination
+    #[arg(long)]
+    pub start: Option<u64>,
+
+    /// Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
+    #[arg(long)]
+    pub since: Option<String>,
+
+    /// End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
+    #[arg(long)]
+    pub until: Option<String>,
 }
 
 /// Arguments for `pvectl firewall rules`.
@@ -3479,6 +3541,10 @@ pub enum SdnCommands {
 /// Arguments for `pvectl sdn zones`.
 #[derive(Args, Debug, Clone)]
 pub struct SdnZonesArgs {
+    /// Aggregate SDN zones across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<SdnZonesCommands>,
 }
@@ -3487,7 +3553,7 @@ pub struct SdnZonesArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum SdnZonesCommands {
     /// List SDN zones
-    Ls,
+    Ls(AllClustersArgs),
     /// Create an SDN zone
     #[command(alias = "add")]
     Create(SdnZoneCreateArgs),
@@ -3545,6 +3611,10 @@ pub struct SdnZoneCreateArgs {
 /// Arguments for `pvectl sdn vnets`.
 #[derive(Args, Debug, Clone)]
 pub struct SdnVnetsArgs {
+    /// Aggregate SDN vnets across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<SdnVnetsCommands>,
 }
@@ -3553,7 +3623,7 @@ pub struct SdnVnetsArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum SdnVnetsCommands {
     /// List SDN vnets
-    Ls,
+    Ls(AllClustersArgs),
     /// Create an SDN vnet
     #[command(alias = "add")]
     Create(SdnVnetCreateArgs),
@@ -3627,6 +3697,10 @@ pub enum AccessCommands {
 /// Arguments for `pvectl access users`.
 #[derive(Args, Debug, Clone)]
 pub struct AccessUsersArgs {
+    /// Aggregate users across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<AccessUsersCommands>,
 }
@@ -3635,7 +3709,7 @@ pub struct AccessUsersArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum AccessUsersCommands {
     /// List RBAC users
-    Ls,
+    Ls(AllClustersArgs),
     /// Create an RBAC user
     #[command(alias = "add")]
     Create(Box<AccessUserCreateArgs>),
@@ -3701,6 +3775,10 @@ pub struct AccessUserCreateArgs {
 /// Arguments for `pvectl access roles`.
 #[derive(Args, Debug, Clone)]
 pub struct AccessRolesArgs {
+    /// Aggregate roles across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<AccessRolesCommands>,
 }
@@ -3709,7 +3787,7 @@ pub struct AccessRolesArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum AccessRolesCommands {
     /// List RBAC roles
-    Ls,
+    Ls(AllClustersArgs),
     /// Create an RBAC role
     #[command(alias = "add")]
     Create(AccessRoleCreateArgs),
@@ -3753,6 +3831,10 @@ pub struct AccessRoleUpdateArgs {
 /// Arguments for `pvectl access acls`.
 #[derive(Args, Debug, Clone)]
 pub struct AccessAclsArgs {
+    /// Aggregate ACL entries across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<AccessAclsCommands>,
 }
@@ -3761,7 +3843,7 @@ pub struct AccessAclsArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum AccessAclsCommands {
     /// List RBAC ACL entries
-    Ls,
+    Ls(AllClustersArgs),
     /// Create, update, or remove an RBAC ACL entry
     #[command(alias = "update")]
     Set(AccessAclSetArgs),
@@ -3807,6 +3889,10 @@ pub struct AccessAclSetArgs {
 /// Arguments for `pvectl cluster metrics`.
 #[derive(Args, Debug, Clone)]
 pub struct ClusterMetricsArgs {
+    /// Aggregate metric servers across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<ClusterMetricsCommands>,
 }
@@ -3815,12 +3901,15 @@ pub struct ClusterMetricsArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum ClusterMetricsCommands {
     /// List external metric servers
-    Ls,
+    Ls(AllClustersArgs),
     /// Show detailed configuration of a metric server
     #[command(alias = "get")]
     Show {
         /// Metric server ID
         id: String,
+        /// Query this metric server across all independent clusters and standalone nodes
+        #[arg(long)]
+        all: bool,
     },
     /// Create an external metric server
     #[command(alias = "add")]
@@ -4869,6 +4958,9 @@ pub enum AccessTokenCommands {
     Ls {
         /// Proxmox user ID (e.g. `root@pam`)
         userid: String,
+        /// Aggregate tokens across all independent clusters and standalone nodes
+        #[arg(long)]
+        all: bool,
     },
     /// Create a user API token (prints secret once)
     #[command(alias = "add")]
@@ -4908,6 +5000,10 @@ pub struct AccessTokenCreateArgs {
 /// Arguments for `pvectl access groups`.
 #[derive(Args, Debug, Clone)]
 pub struct AccessGroupsArgs {
+    /// Aggregate access groups across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<AccessGroupsCommands>,
 }
@@ -4916,7 +5012,7 @@ pub struct AccessGroupsArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum AccessGroupsCommands {
     /// List RBAC groups
-    Ls,
+    Ls(AllClustersArgs),
     /// Create an RBAC group
     #[command(alias = "add")]
     Create {
@@ -4945,6 +5041,10 @@ pub enum AccessGroupsCommands {
 /// Arguments for `pvectl access domains`.
 #[derive(Args, Debug, Clone)]
 pub struct AccessDomainsArgs {
+    /// Aggregate authentication realms/domains across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<AccessDomainsCommands>,
 }
@@ -4953,7 +5053,7 @@ pub struct AccessDomainsArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum AccessDomainsCommands {
     /// List authentication realms/domains
-    Ls,
+    Ls(AllClustersArgs),
     /// Sync users and groups from an authentication realm
     Sync(AccessDomainSyncArgs),
 }
@@ -5024,6 +5124,10 @@ pub struct ClusterResourcesArgs {
 /// Arguments for `pvectl cluster options`.
 #[derive(Args, Debug, Clone)]
 pub struct ClusterOptionsArgs {
+    /// Aggregate cluster options across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<ClusterOptionsCommands>,
 }
@@ -5032,7 +5136,7 @@ pub struct ClusterOptionsArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum ClusterOptionsCommands {
     /// Read cluster-wide options
-    Get,
+    Get(AllClustersArgs),
     /// Update cluster-wide options
     Set(Box<ClusterOptionsSetArgs>),
 }
@@ -5080,6 +5184,10 @@ pub struct ClusterOptionsSetArgs {
 /// Arguments for `pvectl cluster notifications`.
 #[derive(Args, Debug, Clone)]
 pub struct ClusterNotificationsArgs {
+    /// Aggregate notification targets or matchers across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<ClusterNotificationsCommands>,
 }
@@ -5088,9 +5196,9 @@ pub struct ClusterNotificationsArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum ClusterNotificationsCommands {
     /// List configured notification targets
-    Targets,
+    Targets(AllClustersArgs),
     /// List configured notification matchers
-    Matchers,
+    Matchers(AllClustersArgs),
     /// Send a test notification to a target
     Test {
         /// Notification target name
@@ -5708,8 +5816,20 @@ mod tests {
                 assert_eq!(p.keep, 2);
                 assert_eq!(p.match_pattern.as_deref(), Some("debian-13-*"));
                 assert!(p.dry_run);
+                assert!(!p.force);
             }
             _ => panic!("expected templates prune"),
+        }
+        for flag in ["--force", "--yes", "-f", "-y"] {
+            let tpl_prune_force =
+                Cli::try_parse_from(["pvectl", "templates", "prune", "--keep", "1", flag]).unwrap();
+            match tpl_prune_force.command {
+                Commands::Templates(TemplatesArgs {
+                    command: Some(TemplatesCommands::Prune(p)),
+                    ..
+                }) => assert!(p.force, "expected force=true for {flag}"),
+                _ => panic!("expected templates prune"),
+            }
         }
 
         let ct_backup = Cli::try_parse_from([
@@ -6557,7 +6677,7 @@ mod tests {
         assert!(matches!(
             cluster.command,
             Commands::Cluster(ClusterArgs {
-                command: ClusterCommands::Status
+                command: ClusterCommands::Status(AllClustersArgs { all: false })
             })
         ));
     }
@@ -7374,8 +7494,10 @@ mod tests {
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Mapping(ClusterMappingArgs {
                     kind: ClusterMappingKind::Pci(ClusterMappingKindArgs {
-                        command: Some(ClusterMappingCommands::Set(_))
-                    })
+                        command: Some(ClusterMappingCommands::Set(_)),
+                        ..
+                    }),
+                    ..
                 })
             })
         ));
@@ -7658,7 +7780,8 @@ mod tests {
                 .command,
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Ha(ClusterHaArgs {
-                    command: Some(ClusterHaCommands::Add(_))
+                    command: Some(ClusterHaCommands::Add(_)),
+                    ..
                 })
             })
         ));
@@ -7668,7 +7791,8 @@ mod tests {
                 .command,
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Pool(ClusterPoolArgs {
-                    command: Some(ClusterPoolCommands::Show { .. })
+                    command: Some(ClusterPoolCommands::Show { .. }),
+                    ..
                 })
             })
         ));
@@ -7688,7 +7812,8 @@ mod tests {
             .command,
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Replication(ClusterReplicationArgs {
-                    command: Some(ClusterReplicationCommands::Create(_))
+                    command: Some(ClusterReplicationCommands::Create(_)),
+                    ..
                 })
             })
         ));
@@ -7811,7 +7936,8 @@ mod tests {
             .command,
             Commands::Sdn(SdnArgs {
                 command: SdnCommands::Zones(SdnZonesArgs {
-                    command: Some(SdnZonesCommands::Create(_))
+                    command: Some(SdnZonesCommands::Create(_)),
+                    ..
                 })
             })
         ));
@@ -7839,7 +7965,8 @@ mod tests {
             .command,
             Commands::Access(AccessArgs {
                 command: AccessCommands::Users(AccessUsersArgs {
-                    command: Some(AccessUsersCommands::Create(_))
+                    command: Some(AccessUsersCommands::Create(_)),
+                    ..
                 })
             })
         ));
@@ -7858,7 +7985,8 @@ mod tests {
             .command,
             Commands::Access(AccessArgs {
                 command: AccessCommands::Roles(AccessRolesArgs {
-                    command: Some(AccessRolesCommands::Update(_))
+                    command: Some(AccessRolesCommands::Update(_)),
+                    ..
                 })
             })
         ));
@@ -7878,7 +8006,8 @@ mod tests {
             .command,
             Commands::Access(AccessArgs {
                 command: AccessCommands::Acls(AccessAclsArgs {
-                    command: Some(AccessAclsCommands::Set(_))
+                    command: Some(AccessAclsCommands::Set(_)),
+                    ..
                 })
             })
         ));
@@ -7904,7 +8033,8 @@ mod tests {
             .command,
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Metrics(ClusterMetricsArgs {
-                    command: Some(ClusterMetricsCommands::Create(_))
+                    command: Some(ClusterMetricsCommands::Create(_)),
+                    ..
                 })
             })
         ));
@@ -8481,6 +8611,52 @@ mod tests {
             })
         ));
 
+        for sub in ["log", "logs"] {
+            assert!(matches!(
+                Cli::try_parse_from(["pvectl", "firewall", sub])
+                    .unwrap()
+                    .command,
+                Commands::Firewall(FirewallArgs {
+                    command: FirewallCommands::Log(FirewallLogArgs {
+                        node: None,
+                        limit: 50,
+                        start: None,
+                        since: None,
+                        until: None,
+                    })
+                })
+            ));
+        }
+        let fw_log = Cli::try_parse_from([
+            "pvectl",
+            "-n",
+            "pve04",
+            "firewall",
+            "log",
+            "--limit",
+            "20",
+            "--start",
+            "10",
+            "--since",
+            "1h",
+            "--until",
+            "1700000000",
+        ])
+        .unwrap();
+        assert_eq!(fw_log.node.as_deref(), Some("pve04"));
+        assert!(matches!(
+            fw_log.command,
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Log(FirewallLogArgs {
+                    node: None,
+                    limit: 20,
+                    start: Some(10),
+                    since: Some(ref s),
+                    until: Some(ref u),
+                })
+            }) if s == "1h" && u == "1700000000"
+        ));
+
         // #72 access & cluster
         assert!(matches!(
             Cli::try_parse_from([
@@ -8507,7 +8683,8 @@ mod tests {
                 .command,
             Commands::Access(AccessArgs {
                 command: AccessCommands::Groups(AccessGroupsArgs {
-                    command: Some(AccessGroupsCommands::Create { .. })
+                    command: Some(AccessGroupsCommands::Create { .. }),
+                    ..
                 })
             })
         ));
@@ -8517,7 +8694,8 @@ mod tests {
                 .command,
             Commands::Access(AccessArgs {
                 command: AccessCommands::Domains(AccessDomainsArgs {
-                    command: Some(AccessDomainsCommands::Sync(_))
+                    command: Some(AccessDomainsCommands::Sync(_)),
+                    ..
                 })
             })
         ));
@@ -8549,7 +8727,8 @@ mod tests {
                 .command,
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Options(ClusterOptionsArgs {
-                    command: Some(ClusterOptionsCommands::Set(_))
+                    command: Some(ClusterOptionsCommands::Set(_)),
+                    ..
                 })
             })
         ));
@@ -8559,9 +8738,58 @@ mod tests {
                 .command,
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Notifications(ClusterNotificationsArgs {
-                    command: Some(ClusterNotificationsCommands::Test { .. })
+                    command: Some(ClusterNotificationsCommands::Test { .. }),
+                    ..
                 })
             })
         ));
+    }
+
+    #[test]
+    fn parses_all_flag_on_cluster_access_and_sdn_reads() {
+        let cases: &[&[&str]] = &[
+            &["pvectl", "cluster", "status", "--all"],
+            &["pvectl", "cluster", "mapping", "--all", "pci"],
+            &["pvectl", "cluster", "mapping", "pci", "--all"],
+            &["pvectl", "cluster", "mapping", "pci", "ls", "--all"],
+            &["pvectl", "cluster", "mapping", "usb", "ls", "--all"],
+            &["pvectl", "cluster", "ha", "--all"],
+            &["pvectl", "cluster", "ha", "ls", "--all"],
+            &["pvectl", "cluster", "ha", "groups", "--all"],
+            &["pvectl", "cluster", "pool", "--all"],
+            &["pvectl", "cluster", "pool", "ls", "--all"],
+            &["pvectl", "cluster", "pool", "show", "prod", "--all"],
+            &["pvectl", "cluster", "replication", "--all"],
+            &["pvectl", "cluster", "replication", "ls", "--all"],
+            &["pvectl", "cluster", "metrics", "--all"],
+            &["pvectl", "cluster", "metrics", "ls", "--all"],
+            &["pvectl", "cluster", "metrics", "show", "influx", "--all"],
+            &["pvectl", "cluster", "options", "--all"],
+            &["pvectl", "cluster", "options", "get", "--all"],
+            &["pvectl", "cluster", "notifications", "--all"],
+            &["pvectl", "cluster", "notifications", "targets", "--all"],
+            &["pvectl", "cluster", "notifications", "matchers", "--all"],
+            &["pvectl", "access", "users", "--all"],
+            &["pvectl", "access", "users", "ls", "--all"],
+            &["pvectl", "access", "roles", "--all"],
+            &["pvectl", "access", "roles", "ls", "--all"],
+            &["pvectl", "access", "acls", "--all"],
+            &["pvectl", "access", "acls", "ls", "--all"],
+            &["pvectl", "access", "token", "ls", "root@pam", "--all"],
+            &["pvectl", "access", "groups", "--all"],
+            &["pvectl", "access", "groups", "ls", "--all"],
+            &["pvectl", "access", "domains", "--all"],
+            &["pvectl", "access", "domains", "ls", "--all"],
+            &["pvectl", "sdn", "zones", "--all"],
+            &["pvectl", "sdn", "zones", "ls", "--all"],
+            &["pvectl", "sdn", "vnets", "--all"],
+            &["pvectl", "sdn", "vnets", "ls", "--all"],
+        ];
+        for argv in cases {
+            assert!(
+                Cli::try_parse_from(*argv).is_ok(),
+                "failed to parse {argv:?}"
+            );
+        }
     }
 }
