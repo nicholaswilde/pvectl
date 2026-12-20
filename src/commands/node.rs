@@ -2692,37 +2692,62 @@ async fn run_journal(
         ));
     }
     let now = Local::now();
+    let since_ts = args
+        .since
+        .as_deref()
+        .map(|s| resolve_journal_timestamp("--since", s, now))
+        .transpose()?;
+    let until_ts = args
+        .until
+        .as_deref()
+        .map(|s| resolve_journal_timestamp("--until", s, now))
+        .transpose()?;
+    if let (Some(s), Some(u)) = (since_ts, until_ts) {
+        if s > u {
+            return Err(PvectlError::InvalidInput(
+                "--since must not be after --until".to_string(),
+            ));
+        }
+    }
+    let startcursor = match args.startcursor.as_deref() {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "--startcursor must not be empty".to_string(),
+                ));
+            }
+            Some(trimmed.to_string())
+        }
+        None => None,
+    };
+    let endcursor = match args.endcursor.as_deref() {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "--endcursor must not be empty".to_string(),
+                ));
+            }
+            Some(trimmed.to_string())
+        }
+        None => None,
+    };
     let mut params = Vec::new();
     if let Some(n) = args.lastentries {
         params.push(("lastentries", n.to_string()));
     }
-    if let Some(since) = args.since.as_deref() {
-        params.push((
-            "since",
-            resolve_journal_timestamp("--since", since, now)?.to_string(),
-        ));
+    if let Some(s) = since_ts {
+        params.push(("since", s.to_string()));
     }
-    if let Some(until) = args.until.as_deref() {
-        params.push((
-            "until",
-            resolve_journal_timestamp("--until", until, now)?.to_string(),
-        ));
+    if let Some(u) = until_ts {
+        params.push(("until", u.to_string()));
     }
-    if let Some(c) = args
-        .startcursor
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        params.push(("startcursor", c.to_string()));
+    if let Some(c) = startcursor {
+        params.push(("startcursor", c));
     }
-    if let Some(c) = args
-        .endcursor
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        params.push(("endcursor", c.to_string()));
+    if let Some(c) = endcursor {
+        params.push(("endcursor", c));
     }
 
     let (node_cfg, client) = resolve_single_node(cfg, args.node.as_deref())?;

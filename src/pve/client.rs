@@ -582,6 +582,16 @@ impl ProxmoxClient {
         self.request(Method::DELETE, &path, None).await
     }
 
+    fn parse_log_page(val: Value) -> Result<(Vec<LogEntry>, Option<u64>)> {
+        let total = val.get("total").and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+        });
+        let inner = val.get("data").cloned().unwrap_or(val);
+        let entries: Vec<LogEntry> = serde_json::from_value(inner).map_err(PvectlError::Json)?;
+        Ok((entries, total))
+    }
+
     async fn get_syslog_page(
         &self,
         node: &str,
@@ -598,16 +608,8 @@ impl ProxmoxClient {
             path.push_str(&s.replace(' ', "%20"));
         }
         let val = self.request_raw(Method::GET, &path, None).await?;
-        let total = val
-            .get("total")
-            .and_then(|v| {
-                v.as_u64()
-                    .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
-            })
-            .and_then(|n| usize::try_from(n).ok());
-        let inner = val.get("data").cloned().unwrap_or(val);
-        let entries: Vec<LogEntry> = serde_json::from_value(inner).map_err(PvectlError::Json)?;
-        Ok((entries, total))
+        let (entries, total) = Self::parse_log_page(val)?;
+        Ok((entries, total.and_then(|n| usize::try_from(n).ok())))
     }
 
     /// Fetch node syslog entries, preferring tail-first pagination when Proxmox reports `total > limit`.
@@ -2386,17 +2388,44 @@ impl ProxmoxClient {
         self.request(Method::DELETE, &path, None).await
     }
 
-    /// Read node firewall log entries (`GET /nodes/{node}/firewall/log`).
+    async fn get_firewall_log_page(
+        &self,
+        node: &str,
+        params: &[(&str, String)],
+    ) -> Result<(Vec<LogEntry>, Option<u64>)> {
+        let mut path = format!("nodes/{}/firewall/log", encode_path_segment(node));
+        for (k, v) in params {
+            append_query_param(&mut path, k, v);
+        }
+        let val = self.request_raw(Method::GET, &path, None).await?;
+        Self::parse_log_page(val)
+    }
+
+    /// Read node firewall log entries (`GET /nodes/{node}/firewall/log`), preferring tail-first pagination when `start` is omitted and Proxmox reports `total > limit`.
     pub async fn get_firewall_log(
         &self,
         node: &str,
         params: &[(&str, String)],
     ) -> Result<Vec<LogEntry>> {
-        let mut path = format!("nodes/{}/firewall/log", encode_path_segment(node));
-        for (k, v) in params {
-            append_query_param(&mut path, k, v);
+        let (entries, total) = self.get_firewall_log_page(node, params).await?;
+        let has_start = params.iter().any(|(k, _)| *k == "start");
+        let limit = params
+            .iter()
+            .rev()
+            .find(|(k, _)| *k == "limit")
+            .and_then(|(_, v)| v.parse::<u64>().ok());
+        if !has_start {
+            if let (Some(total), Some(limit)) = (total, limit) {
+                if limit > 0 && total > limit {
+                    let tail_start = total - limit;
+                    let mut tail_params = params.to_vec();
+                    tail_params.push(("start", tail_start.to_string()));
+                    let (tail, _) = self.get_firewall_log_page(node, &tail_params).await?;
+                    return Ok(tail);
+                }
+            }
         }
-        self.request(Method::GET, &path, None).await
+        Ok(entries)
     }
 
     /// List user API tokens (`GET /access/users/{userid}/token`).

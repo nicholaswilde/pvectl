@@ -8084,7 +8084,11 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
-'--force[Force removal even if referenced by rules]' \
+'-f[Confirm destructive IP set deletion (required safety guard)]' \
+'-y[Confirm destructive IP set deletion (required safety guard)]' \
+'--force[Confirm destructive IP set deletion (required safety guard)]' \
+'--yes[Confirm destructive IP set deletion (required safety guard)]' \
+'--force-referenced[Pass \`force=1\` to Proxmox to remove the IP set even if non-empty or referenced by rules]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -8226,7 +8230,7 @@ _arguments "${_arguments_options[@]}" : \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::target_node -- Optional configured Proxmox node name (overrides default node):_default' \
+'::target_node -- Optional configured Proxmox node name (defaults to -n/--node or sole configured node; conflicts with a different -n/--node):_default' \
 && ret=0
 ;;
 (help)

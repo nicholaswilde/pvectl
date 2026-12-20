@@ -3172,3 +3172,161 @@ async fn test_tier4_proxmox_client_apis() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn test_firewall_log_tail_first_pagination() {
+    // 1. Numeric `total` > `limit` with `since`/`until` and omitted `start` fetches tail page `start = total - limit`.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .and(query_param("limit", "5"))
+        .and(query_param("since", "1700000000"))
+        .and(query_param("until", "1700003600"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 100,
+            "data": [
+                {"n": 1, "t": "head entry 1"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .and(query_param("limit", "5"))
+        .and(query_param("since", "1700000000"))
+        .and(query_param("until", "1700003600"))
+        .and(query_param("start", "95"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 100,
+            "data": [
+                {"n": 96, "t": "tail entry 96"},
+                {"n": 100, "t": "tail entry 100"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let client = ProxmoxClient::new("pve01", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let tail = client
+        .get_firewall_log(
+            "pve01",
+            &[
+                ("limit", "5".to_string()),
+                ("since", "1700000000".to_string()),
+                ("until", "1700003600".to_string()),
+            ],
+        )
+        .await
+        .unwrap();
+    assert_eq!(tail.len(), 2);
+    assert_eq!(tail[0].n, 96);
+    assert_eq!(tail[1].t, "tail entry 100");
+
+    // 2. Stringified `total` ("120") > `limit` (5) triggers tail page `start = 115`.
+    let server_str = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .and(query_param("limit", "5"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": "120",
+            "data": [{"n": 1, "t": "head"}]
+        })))
+        .expect(1)
+        .mount(&server_str)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .and(query_param("limit", "5"))
+        .and(query_param("start", "115"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": "120",
+            "data": [{"n": 116, "t": "tail str"}]
+        })))
+        .expect(1)
+        .mount(&server_str)
+        .await;
+    let client_str = ProxmoxClient::new("pve01", &server_str.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let tail_str = client_str
+        .get_firewall_log("pve01", &[("limit", "5".to_string())])
+        .await
+        .unwrap();
+    assert_eq!(tail_str.len(), 1);
+    assert_eq!(tail_str[0].n, 116);
+
+    // 3. Explicit `start` makes only 1 GET even when `total > limit`.
+    let server_explicit = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .and(query_param("limit", "5"))
+        .and(query_param("start", "10"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 100,
+            "data": [{"n": 10, "t": "explicit"}]
+        })))
+        .expect(1)
+        .mount(&server_explicit)
+        .await;
+    let client_explicit = ProxmoxClient::new("pve01", &server_explicit.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let explicit = client_explicit
+        .get_firewall_log(
+            "pve01",
+            &[("limit", "5".to_string()), ("start", "10".to_string())],
+        )
+        .await
+        .unwrap();
+    assert_eq!(explicit.len(), 1);
+    assert_eq!(explicit[0].n, 10);
+
+    // 4. `total <= limit` makes only 1 GET.
+    let server_small = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .and(query_param("limit", "50"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 2,
+            "data": [{"n": 1, "t": "a"}, {"n": 2, "t": "b"}]
+        })))
+        .expect(1)
+        .mount(&server_small)
+        .await;
+    let client_small = ProxmoxClient::new("pve01", &server_small.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let small = client_small
+        .get_firewall_log("pve01", &[("limit", "50".to_string())])
+        .await
+        .unwrap();
+    assert_eq!(small.len(), 2);
+
+    // 5. `limit == 0` makes only 1 GET.
+    let server_zero = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .and(query_param("limit", "0"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 50,
+            "data": []
+        })))
+        .expect(1)
+        .mount(&server_zero)
+        .await;
+    let client_zero = ProxmoxClient::new("pve01", &server_zero.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let zero = client_zero
+        .get_firewall_log("pve01", &[("limit", "0".to_string())])
+        .await
+        .unwrap();
+    assert!(zero.is_empty());
+}

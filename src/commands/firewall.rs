@@ -922,16 +922,21 @@ async fn run_ipset_rm(
             "IP set name must not be empty".to_string(),
         ));
     }
+    if !args.force {
+        return Err(PvectlError::InvalidInput(
+            "firewall ipset rm requires --force/--yes to confirm deletion".to_string(),
+        ));
+    }
     let target = resolve_firewall_target(&args.target, cfg, Some("ipset")).await?;
     let name_owned = name.to_string();
-    let force = args.force;
+    let force_referenced = args.force_referenced;
     target
         .run_write(cfg, |client| {
             let base_path = target.base_path.clone();
             let name_owned = name_owned.clone();
             async move {
                 client
-                    .delete_firewall_ipset(&base_path, &name_owned, force)
+                    .delete_firewall_ipset(&base_path, &name_owned, force_referenced)
                     .await
             }
         })

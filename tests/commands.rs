@@ -15369,7 +15369,8 @@ async fn test_tier4_commands_end_to_end() {
                         guest_type: None,
                     },
                     name: "allowlist".into(),
-                    force: false,
+                    force: true,
+                    force_referenced: false,
                 })),
             }),
         }),
@@ -15529,7 +15530,7 @@ async fn test_node_journal_separates_cursors_and_parses_durations() {
 
     Mock::given(method("GET"))
         .and(path("/api2/json/nodes/pve04/journal"))
-        .and(query_param("until", "1700000000"))
+        .and(query_param("until", "4102444800"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "data": [start_cursor, line1, line2, end_cursor]
         })))
@@ -15540,7 +15541,7 @@ async fn test_node_journal_separates_cursors_and_parses_durations() {
         node: Some("pve04".into()),
         lastentries: None,
         since: Some("1h".into()),
-        until: Some("1700000000".into()),
+        until: Some("4102444800".into()),
         startcursor: None,
         endcursor: None,
     };
@@ -16854,7 +16855,8 @@ insecure = true
             command: Some(FirewallIpsetCommands::Rm(FirewallIpsetRmArgs {
                 target: FirewallTargetArgs::default(),
                 name: "allowlist".into(),
-                force: false,
+                force: true,
+                force_referenced: false,
             })),
         }),
         // Guest alias still targets guest firewall.
@@ -17823,6 +17825,485 @@ token_env = "{env_name}"
             "expected --all rejection for {sub:?}, got {err:?}"
         );
     }
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_firewall_ipset_rm_guard_and_force_referenced() {
+    let env_name = "PVECTL_TEST_IPSET_RM_GUARD_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let server = MockServer::start().await;
+    let tmp = tempdir().unwrap();
+    let cfg_path = tmp.path().join("config.toml");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "{url}"
+token_env = "{env_name}"
+"#,
+            url = server.uri(),
+        ),
+    )
+    .unwrap();
+
+    // Missing --force/--yes fails locally with zero HTTP calls (even if --force-referenced is set).
+    for force_referenced in [false, true] {
+        let err = pvectl::run(
+            sample_cli(
+                Commands::Firewall(FirewallArgs {
+                    command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                        command: Some(FirewallIpsetCommands::Rm(FirewallIpsetRmArgs {
+                            target: FirewallTargetArgs {
+                                scope: Some(FirewallScope::Cluster),
+                                guest: None,
+                                guest_type: None,
+                            },
+                            name: "allowlist".into(),
+                            force: false,
+                            force_referenced,
+                        })),
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, PvectlError::InvalidInput(ref m) if m.contains("--force/--yes")),
+            "expected confirmation guard error, got {err:?}"
+        );
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+
+    // --force without --force-referenced must NOT send `force=1` to Proxmox.
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/firewall/ipset/allowlist"))
+        .and(query_param_is_missing("force"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    pvectl::run(
+        sample_cli(
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                    command: Some(FirewallIpsetCommands::Rm(FirewallIpsetRmArgs {
+                        target: FirewallTargetArgs {
+                            scope: Some(FirewallScope::Cluster),
+                            guest: None,
+                            guest_type: None,
+                        },
+                        name: "allowlist".into(),
+                        force: true,
+                        force_referenced: false,
+                    })),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    // --force with --force-referenced sends `force=1` to Proxmox.
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/firewall/ipset/allowlist-ref"))
+        .and(query_param("force", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    pvectl::run(
+        sample_cli(
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                    command: Some(FirewallIpsetCommands::Rm(FirewallIpsetRmArgs {
+                        target: FirewallTargetArgs {
+                            scope: Some(FirewallScope::Cluster),
+                            guest: None,
+                            guest_type: None,
+                        },
+                        name: "allowlist-ref".into(),
+                        force: true,
+                        force_referenced: true,
+                    })),
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_node_journal_since_until_and_empty_cursor_validation() {
+    let env_name = "PVECTL_TEST_NODE_JOURNAL_VAL_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let server = MockServer::start().await;
+    let tmp = tempdir().unwrap();
+    let cfg_path = tmp.path().join("config.toml");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "{url}"
+token_env = "{env_name}"
+"#,
+            url = server.uri(),
+        ),
+    )
+    .unwrap();
+
+    let invalid_cases = [
+        (
+            NodeJournalArgs {
+                node: Some("pve01".into()),
+                since: Some("10m".into()),
+                until: Some("1h".into()),
+                ..Default::default()
+            },
+            "--since",
+        ),
+        (
+            NodeJournalArgs {
+                node: Some("pve01".into()),
+                since: Some("1700003600".into()),
+                until: Some("1700000000".into()),
+                ..Default::default()
+            },
+            "--since",
+        ),
+        (
+            NodeJournalArgs {
+                node: Some("pve01".into()),
+                startcursor: Some("".into()),
+                ..Default::default()
+            },
+            "--startcursor",
+        ),
+        (
+            NodeJournalArgs {
+                node: Some("pve01".into()),
+                startcursor: Some("   ".into()),
+                ..Default::default()
+            },
+            "--startcursor",
+        ),
+        (
+            NodeJournalArgs {
+                node: Some("pve01".into()),
+                endcursor: Some("".into()),
+                ..Default::default()
+            },
+            "--endcursor",
+        ),
+        (
+            NodeJournalArgs {
+                node: Some("pve01".into()),
+                endcursor: Some("   ".into()),
+                ..Default::default()
+            },
+            "--endcursor",
+        ),
+    ];
+
+    for (args, expected) in invalid_cases {
+        let err = pvectl::run(
+            sample_cli(
+                Commands::Node(NodeArgs {
+                    command: NodeCommands::Journal(args),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, PvectlError::InvalidInput(ref m) if m.contains(expected)),
+            "expected InvalidInput containing '{expected}', got {err:?}"
+        );
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+
+    // Equal timestamps succeed.
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/journal"))
+        .and(query_param("since", "1700000000"))
+        .and(query_param("until", "1700000000"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    pvectl::run(
+        sample_cli(
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Journal(NodeJournalArgs {
+                    node: Some("pve01".into()),
+                    since: Some("1700000000".into()),
+                    until: Some("1700000000".into()),
+                    ..Default::default()
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_cluster_rm_rejects_empty_ids() {
+    let env_name = "PVECTL_TEST_CLUSTER_RM_EMPTY_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let server = MockServer::start().await;
+    let tmp = tempdir().unwrap();
+    let cfg_path = tmp.path().join("config.toml");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "{url}"
+token_env = "{env_name}"
+"#,
+            url = server.uri(),
+        ),
+    )
+    .unwrap();
+
+    for empty_id in ["", "   "] {
+        let cases: Vec<(ClusterCommands, &str)> = vec![
+            (
+                ClusterCommands::Mapping(ClusterMappingArgs {
+                    all: false,
+                    kind: ClusterMappingKind::Pci(ClusterMappingKindArgs {
+                        all: false,
+                        command: Some(ClusterMappingCommands::Rm {
+                            id: empty_id.into(),
+                        }),
+                    }),
+                }),
+                "mapping id must not be empty",
+            ),
+            (
+                ClusterCommands::Mapping(ClusterMappingArgs {
+                    all: false,
+                    kind: ClusterMappingKind::Usb(ClusterMappingKindArgs {
+                        all: false,
+                        command: Some(ClusterMappingCommands::Rm {
+                            id: empty_id.into(),
+                        }),
+                    }),
+                }),
+                "mapping id must not be empty",
+            ),
+            (
+                ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+                    all: false,
+                    command: Some(ClusterBackupScheduleCommands::Rm {
+                        id: empty_id.into(),
+                    }),
+                }),
+                "backup schedule id must not be empty",
+            ),
+            (
+                ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Rm {
+                        sid: empty_id.into(),
+                    }),
+                }),
+                "HA resource SID must not be empty",
+            ),
+            (
+                ClusterCommands::Pool(ClusterPoolArgs {
+                    all: false,
+                    command: Some(ClusterPoolCommands::Rm {
+                        poolid: empty_id.into(),
+                    }),
+                }),
+                "poolid must not be empty",
+            ),
+            (
+                ClusterCommands::Replication(ClusterReplicationArgs {
+                    all: false,
+                    command: Some(ClusterReplicationCommands::Rm {
+                        id: empty_id.into(),
+                        force: false,
+                        keep: false,
+                    }),
+                }),
+                "replication job id must not be empty",
+            ),
+            (
+                ClusterCommands::Metrics(ClusterMetricsArgs {
+                    all: false,
+                    command: Some(ClusterMetricsCommands::Rm {
+                        id: empty_id.into(),
+                    }),
+                }),
+                "metric server id must not be empty",
+            ),
+        ];
+
+        for (cmd, expected) in cases {
+            let err = pvectl::run(
+                sample_cli(
+                    Commands::Cluster(ClusterArgs { command: cmd }),
+                    cfg_path.clone(),
+                    Some(OutputFormat::Json),
+                    None,
+                ),
+                &mut Vec::new(),
+            )
+            .await
+            .unwrap_err();
+            assert!(
+                matches!(err, PvectlError::InvalidInput(ref m) if m == expected),
+                "expected '{expected}' for id {empty_id:?}, got {err:?}"
+            );
+        }
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_firewall_log_command_tail_first_and_help_text() {
+    use clap::CommandFactory;
+
+    // Verify help text matches conflict-rejection behavior.
+    let mut cmd = Cli::command();
+    let fw = cmd.find_subcommand_mut("firewall").unwrap();
+    let log = fw.find_subcommand_mut("log").unwrap();
+    let help = log.render_help().to_string();
+    assert!(
+        !help.contains("overrides default node"),
+        "stale help text still present:\n{help}"
+    );
+    assert!(
+        help.contains("-n/--node") && help.contains("conflicts"),
+        "expected updated help text mentioning -n/--node and conflicts:\n{help}"
+    );
+
+    let env_name = "PVECTL_TEST_FW_LOG_TAIL_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .and(query_param("limit", "2"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 10,
+            "data": [{ "n": 1, "t": "oldest" }]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .and(query_param("limit", "2"))
+        .and(query_param("start", "8"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 10,
+            "data": [
+                { "n": 9, "t": "latest 9" },
+                { "n": 10, "t": "latest 10" }
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let tmp = tempdir().unwrap();
+    let cfg_path = tmp.path().join("config.toml");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "{url}"
+token_env = "{env_name}"
+"#,
+            url = server.uri(),
+        ),
+    )
+    .unwrap();
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Log(FirewallLogArgs {
+                    node: Some("pve01".into()),
+                    limit: 2,
+                    start: None,
+                    since: None,
+                    until: None,
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(parsed.as_array().unwrap().len(), 2);
+    assert_eq!(parsed[0]["n"], 9);
+    assert_eq!(parsed[1]["t"], "latest 10");
 
     unsafe {
         std::env::remove_var(env_name);

@@ -182,7 +182,7 @@ Cluster-scoped commands automatically fail over across configured nodes with std
   - `pvectl firewall aliases ls` / `create <NAME> <CIDR> [--comment]` / `update <NAME> <CIDR> [--comment] [--rename]` / `rm <NAME>`.
   - `pvectl firewall groups ls` / `create <NAME> [--comment]` / `rm <NAME>` and `groups rules <GROUP> ls|add|rm`.
   - `pvectl firewall options get` / `set [--enable] [--policy-in] [--policy-out] [--policy-forward] [--log-ratelimit] [--log-level-in] [--log-level-out] [--dhcp] [--ndp] [--radv] [--macfilter] [--ipfilter] [--ebtables] [--delete] [--set]`.
-  - `pvectl firewall ipset ls` / `create <NAME> [--comment]` / `rm <NAME> -f|--force|--yes` / `entries <NAME>` / `add-entry <NAME> <CIDR> [--nomatch] [--comment]` / `rm-entry <NAME> <CIDR>`.
+  - `pvectl firewall ipset ls` / `create <NAME> [--comment]` / `rm <NAME> -f|--force|--yes [--force-referenced]` / `entries <NAME>` / `add-entry <NAME> <CIDR> [--nomatch] [--comment]` / `rm-entry <NAME> <CIDR>`.
   - `pvectl firewall log [NODE] [--limit <N>] [--start <N>] [--since <TIME>] [--until <TIME>]`: Read node firewall log entries (`GET /nodes/{node}/firewall/log`; alias `logs`).
 - **SDN (`sdn`)**:
   - `pvectl sdn zones ls [--all]` / `create <ZONE> --type <TYPE> [--bridge] [--mtu] [--nodes] [--tag] [--ipam] [--dns] [--dnszone] [--extra]` / `rm <ZONE>`.

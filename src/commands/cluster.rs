@@ -412,6 +412,11 @@ async fn run_mapping(
                 )));
             }
             let trimmed = id.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "mapping id must not be empty".to_string(),
+                ));
+            }
             let id_owned = trimmed.to_string();
             run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
@@ -730,20 +735,19 @@ async fn run_backup_schedule(
                     "--all is only supported for `cluster backup-schedule ls`".to_string(),
                 ));
             }
-            let id_owned = id.trim().to_string();
+            let trimmed = id.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "backup schedule id must not be empty".to_string(),
+                ));
+            }
+            let id_owned = trimmed.to_string();
             run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
                 async move { client.delete_backup_schedule(&id_owned).await }
             })
             .await?;
-            render_cluster_action(
-                "backup-schedule",
-                id.trim(),
-                "deleted",
-                None,
-                cfg.output,
-                out,
-            )
+            render_cluster_action("backup-schedule", trimmed, "deleted", None, cfg.output, out)
         }
     }
 }
@@ -975,13 +979,19 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
                         .to_string(),
                 ));
             }
-            let sid_owned = sid.trim().to_string();
+            let trimmed = sid.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "HA resource SID must not be empty".to_string(),
+                ));
+            }
+            let sid_owned = trimmed.to_string();
             run_cluster_write_op(cfg, |client| {
                 let sid_owned = sid_owned.clone();
                 async move { client.delete_ha_resource(&sid_owned).await }
             })
             .await?;
-            render_cluster_action("ha", sid.trim(), "deleted", None, cfg.output, out)
+            render_cluster_action("ha", trimmed, "deleted", None, cfg.output, out)
         }
     }
 }
@@ -1222,13 +1232,19 @@ async fn run_pool(args: ClusterPoolArgs, cfg: &ResolvedConfig, out: &mut dyn Wri
                         .to_string(),
                 ));
             }
-            let pool_owned = poolid.trim().to_string();
+            let trimmed = poolid.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "poolid must not be empty".to_string(),
+                ));
+            }
+            let pool_owned = trimmed.to_string();
             run_cluster_write_op(cfg, |client| {
                 let pool_owned = pool_owned.clone();
                 async move { client.delete_pool(&pool_owned).await }
             })
             .await?;
-            render_cluster_action("pool", poolid.trim(), "deleted", None, cfg.output, out)
+            render_cluster_action("pool", trimmed, "deleted", None, cfg.output, out)
         }
     }
 }
@@ -1409,13 +1425,19 @@ async fn run_replication(
                     "--all is only supported for `cluster replication ls`".to_string(),
                 ));
             }
-            let id_owned = id.trim().to_string();
+            let trimmed = id.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "replication job id must not be empty".to_string(),
+                ));
+            }
+            let id_owned = trimmed.to_string();
             run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
                 async move { client.delete_replication_job(&id_owned, force, keep).await }
             })
             .await?;
-            render_cluster_action("replication", id.trim(), "deleted", None, cfg.output, out)
+            render_cluster_action("replication", trimmed, "deleted", None, cfg.output, out)
         }
     }
 }
@@ -1663,6 +1685,11 @@ async fn run_metrics(
                 ));
             }
             let trimmed = id.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "metric server id must not be empty".to_string(),
+                ));
+            }
             let id_owned = trimmed.to_string();
             run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();

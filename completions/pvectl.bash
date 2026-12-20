@@ -15999,7 +15999,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__ipset__subcmd__rm)
-            opts="-C -n -o -t -k -h --scope --guest --guest-type --force --config --node --output --concurrency --timeout --insecure --help"
+            opts="-y -f -C -n -o -t -k -h --scope --guest --guest-type --yes --force --force-referenced --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

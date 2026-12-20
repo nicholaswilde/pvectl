@@ -3324,7 +3324,7 @@ pub enum FirewallCommands {
 /// Arguments for `pvectl firewall log`.
 #[derive(Args, Debug, Clone)]
 pub struct FirewallLogArgs {
-    /// Optional configured Proxmox node name (overrides default node)
+    /// Optional configured Proxmox node name (defaults to -n/--node or sole configured node; conflicts with a different -n/--node)
     #[arg(id = "target_node", value_name = "NODE")]
     pub node: Option<String>,
 
@@ -4895,9 +4895,13 @@ pub struct FirewallIpsetRmArgs {
     /// IP set name
     pub name: String,
 
-    /// Force removal even if referenced by rules
-    #[arg(long)]
+    /// Confirm destructive IP set deletion (required safety guard)
+    #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
     pub force: bool,
+
+    /// Pass `force=1` to Proxmox to remove the IP set even if non-empty or referenced by rules
+    #[arg(long)]
+    pub force_referenced: bool,
 }
 
 /// Arguments for `pvectl firewall ipset entries`.
@@ -8790,6 +8794,52 @@ mod tests {
                 Cli::try_parse_from(*argv).is_ok(),
                 "failed to parse {argv:?}"
             );
+        }
+    }
+
+    #[test]
+    fn test_firewall_ipset_rm_flags_parsing() {
+        for flag in ["-f", "--force", "-y", "--yes"] {
+            let cli = Cli::try_parse_from(["pvectl", "firewall", "ipset", "rm", "allowlist", flag])
+                .unwrap();
+            match cli.command {
+                Commands::Firewall(FirewallArgs {
+                    command:
+                        FirewallCommands::Ipset(FirewallIpsetArgs {
+                            command: Some(FirewallIpsetCommands::Rm(args)),
+                        }),
+                }) => {
+                    assert!(args.force, "expected force=true for {flag}");
+                    assert!(
+                        !args.force_referenced,
+                        "expected force_referenced=false for {flag}"
+                    );
+                }
+                other => panic!("unexpected command for {flag}: {other:?}"),
+            }
+        }
+
+        let cli = Cli::try_parse_from([
+            "pvectl",
+            "firewall",
+            "ipset",
+            "rm",
+            "allowlist",
+            "--yes",
+            "--force-referenced",
+        ])
+        .unwrap();
+        match cli.command {
+            Commands::Firewall(FirewallArgs {
+                command:
+                    FirewallCommands::Ipset(FirewallIpsetArgs {
+                        command: Some(FirewallIpsetCommands::Rm(args)),
+                    }),
+            }) => {
+                assert!(args.force);
+                assert!(args.force_referenced);
+            }
+            other => panic!("unexpected command: {other:?}"),
         }
     }
 }
