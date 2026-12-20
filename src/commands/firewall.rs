@@ -136,6 +136,7 @@ impl FirewallTarget {
 async fn resolve_firewall_target(
     target: &FirewallTargetArgs,
     cfg: &ResolvedConfig,
+    unsupported_node_resource: Option<&str>,
 ) -> Result<FirewallTarget> {
     if let Some(guest_target) = target.guest.as_deref() {
         if target.scope.is_some() {
@@ -192,10 +193,19 @@ async fn resolve_firewall_target(
         ));
     }
 
-    let scope = match target.scope {
-        Some(s) => s,
-        None if cfg.default_node.is_some() => FirewallScope::Node,
-        None => FirewallScope::Cluster,
+    let scope = if let Some(resource) = unsupported_node_resource {
+        if target.scope == Some(FirewallScope::Node) {
+            return Err(PvectlError::InvalidInput(format!(
+                "firewall {resource} does not support --scope node; use --scope cluster or --guest <TARGET>"
+            )));
+        }
+        FirewallScope::Cluster
+    } else {
+        match target.scope {
+            Some(s) => s,
+            None if cfg.default_node.is_some() => FirewallScope::Node,
+            None => FirewallScope::Cluster,
+        }
     };
 
     match scope {
@@ -364,7 +374,7 @@ async fn run_rules_ls(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let target = resolve_firewall_target(&target, cfg).await?;
+    let target = resolve_firewall_target(&target, cfg, None).await?;
     let mut rules = target
         .run(cfg, |client| {
             let base_path = target.base_path.clone();
@@ -380,7 +390,7 @@ async fn run_rules_add(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg, None).await?;
     let payload = build_firewall_rule_payload(&args.rule)?;
     target
         .run_write(cfg, |client| {
@@ -398,7 +408,7 @@ async fn run_rules_rm(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg, None).await?;
     let pos = args.pos;
     target
         .run_write(cfg, |client| {
@@ -421,7 +431,7 @@ async fn run_aliases_ls(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let target = resolve_firewall_target(&target, cfg).await?;
+    let target = resolve_firewall_target(&target, cfg, Some("aliases")).await?;
     let mut aliases = target
         .run(cfg, |client| {
             let base_path = target.base_path.clone();
@@ -460,7 +470,7 @@ async fn run_aliases_create(
             "alias name and CIDR must not be empty".to_string(),
         ));
     }
-    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg, Some("aliases")).await?;
     let mut map = Map::new();
     map.insert("name".to_string(), Value::String(name.to_string()));
     map.insert("cidr".to_string(), Value::String(cidr.to_string()));
@@ -490,7 +500,7 @@ async fn run_aliases_update(
             "alias name and CIDR must not be empty".to_string(),
         ));
     }
-    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg, Some("aliases")).await?;
     let mut map = Map::new();
     map.insert("cidr".to_string(), Value::String(cidr.to_string()));
     if let Some(c) = &args.comment {
@@ -527,7 +537,7 @@ async fn run_aliases_rm(
             "alias name must not be empty".to_string(),
         ));
     }
-    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg, Some("aliases")).await?;
     let name_owned = name.to_string();
     target
         .run_write(cfg, |client| {
@@ -652,7 +662,7 @@ async fn run_options_get(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let target = resolve_firewall_target(&target, cfg).await?;
+    let target = resolve_firewall_target(&target, cfg, None).await?;
     let opts = target
         .run(cfg, |client| {
             let base_path = target.base_path.clone();
@@ -769,7 +779,7 @@ async fn run_options_set(
     out: &mut dyn Write,
 ) -> Result<()> {
     let payload = build_firewall_options_payload(&args)?;
-    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg, None).await?;
     target
         .run_write(cfg, |client| {
             let base_path = target.base_path.clone();
@@ -792,7 +802,7 @@ async fn run_ipset_ls(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let target = resolve_firewall_target(&target, cfg).await?;
+    let target = resolve_firewall_target(&target, cfg, Some("ipset")).await?;
     let mut sets = target
         .run(cfg, |client| {
             let base_path = target.base_path.clone();
@@ -824,7 +834,7 @@ async fn run_ipset_create(
             "IP set name must not be empty".to_string(),
         ));
     }
-    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg, Some("ipset")).await?;
     let mut map = Map::new();
     map.insert("name".to_string(), Value::String(name.to_string()));
     if let Some(c) = args.comment {
@@ -852,7 +862,7 @@ async fn run_ipset_rm(
             "IP set name must not be empty".to_string(),
         ));
     }
-    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg, Some("ipset")).await?;
     let name_owned = name.to_string();
     let force = args.force;
     target
@@ -880,7 +890,7 @@ async fn run_ipset_entries(
             "IP set name must not be empty".to_string(),
         ));
     }
-    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg, Some("ipset")).await?;
     let name_owned = name.to_string();
     let mut entries = target
         .run(cfg, |client| {
@@ -927,7 +937,7 @@ async fn run_ipset_add_entry(
             "IP set name and CIDR must not be empty".to_string(),
         ));
     }
-    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg, Some("ipset")).await?;
     let mut map = Map::new();
     map.insert("cidr".to_string(), Value::String(cidr.to_string()));
     if args.nomatch {
@@ -973,7 +983,7 @@ async fn run_ipset_rm_entry(
             "IP set name and CIDR must not be empty".to_string(),
         ));
     }
-    let target = resolve_firewall_target(&args.target, cfg).await?;
+    let target = resolve_firewall_target(&args.target, cfg, Some("ipset")).await?;
     let name_owned = name.to_string();
     let cidr_owned = cidr.to_string();
     target

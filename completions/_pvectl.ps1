@@ -5789,7 +5789,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;rules;ls' {
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -5808,7 +5808,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;rules;add' {
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('--direction', '--direction', [CompletionResultType]::ParameterName, 'Rule direction/type (`in`, `out`, `forward`, or `group`)')
@@ -5841,7 +5841,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;rules;rm' {
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -5900,7 +5900,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;aliases;ls' {
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -5920,7 +5920,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         }
         'pvectl;firewall;aliases;create' {
             [CompletionResult]::new('--comment', '--comment', [CompletionResultType]::ParameterName, 'Optional alias comment')
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -5941,7 +5941,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;firewall;aliases;update' {
             [CompletionResult]::new('--comment', '--comment', [CompletionResultType]::ParameterName, 'Optional alias comment')
             [CompletionResult]::new('--rename', '--rename', [CompletionResultType]::ParameterName, 'Rename the alias')
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -5960,7 +5960,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;aliases;rm' {
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -6227,7 +6227,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;options;get' {
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -6246,7 +6246,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;options;set' {
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('--enable', '--enable', [CompletionResultType]::ParameterName, 'Enable or disable firewall (`true`/`false`)')
@@ -6318,7 +6318,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;ipset;ls' {
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -6337,7 +6337,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;ipset;create' {
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('--comment', '--comment', [CompletionResultType]::ParameterName, 'Optional comment')
@@ -6357,7 +6357,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;ipset;rm' {
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -6377,7 +6377,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;ipset;entries' {
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -6396,7 +6396,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;ipset;add-entry' {
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('--comment', '--comment', [CompletionResultType]::ParameterName, 'Optional comment')
@@ -6417,7 +6417,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;firewall;ipset;rm-entry' {
-            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)')
+            [CompletionResult]::new('--scope', '--scope', [CompletionResultType]::ParameterName, 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)')
             [CompletionResult]::new('--guest', '--guest', [CompletionResultType]::ParameterName, 'Guest hostname, VMID, or alias (targets guest firewall)')
             [CompletionResult]::new('--guest-type', '--guest-type', [CompletionResultType]::ParameterName, 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')

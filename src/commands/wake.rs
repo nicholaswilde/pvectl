@@ -5,6 +5,7 @@ use serde::Serialize;
 use url::Url;
 
 use crate::cli::WakeArgs;
+use crate::commands::node::resolve_node_filter;
 use crate::config::{NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::write_output;
@@ -28,12 +29,18 @@ struct WakeReport {
 }
 
 pub async fn run(args: WakeArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    if args.check_only && (args.force || args.wait) {
+        return Err(PvectlError::InvalidInput(
+            "--check-only cannot be combined with --force or --wait".to_string(),
+        ));
+    }
+    let target_node = resolve_node_filter(cfg, Some(&args.node))?.unwrap_or(&args.node);
     let node_cfg = cfg
         .nodes
         .iter()
-        .find(|n| n.name == args.node)
+        .find(|n| n.name == target_node)
         .ok_or_else(|| PvectlError::NotFound {
-            target: format!("node '{}' in config", args.node),
+            target: format!("node '{target_node}' in config"),
         })?;
 
     let host = extract_host(&node_cfg.api_url)?;

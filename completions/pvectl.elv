@@ -5171,7 +5171,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;firewall;rules;ls'= {
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand -C 'Explicit configuration file path'
@@ -5189,7 +5189,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;firewall;rules;add'= {
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand --direction 'Rule direction/type (`in`, `out`, `forward`, or `group`)'
@@ -5221,7 +5221,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;firewall;rules;rm'= {
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand -C 'Explicit configuration file path'
@@ -5273,7 +5273,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;firewall;aliases;ls'= {
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand -C 'Explicit configuration file path'
@@ -5292,7 +5292,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;firewall;aliases;create'= {
             cand --comment 'Optional alias comment'
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand -C 'Explicit configuration file path'
@@ -5312,7 +5312,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;firewall;aliases;update'= {
             cand --comment 'Optional alias comment'
             cand --rename 'Rename the alias'
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand -C 'Explicit configuration file path'
@@ -5330,7 +5330,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;firewall;aliases;rm'= {
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand -C 'Explicit configuration file path'
@@ -5567,7 +5567,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;firewall;options;get'= {
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand -C 'Explicit configuration file path'
@@ -5585,7 +5585,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;firewall;options;set'= {
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand --enable 'Enable or disable firewall (`true`/`false`)'
@@ -5651,7 +5651,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;firewall;ipset;ls'= {
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand -C 'Explicit configuration file path'
@@ -5669,7 +5669,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;firewall;ipset;create'= {
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand --comment 'Optional comment'
@@ -5688,7 +5688,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;firewall;ipset;rm'= {
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand -C 'Explicit configuration file path'
@@ -5707,7 +5707,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;firewall;ipset;entries'= {
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand -C 'Explicit configuration file path'
@@ -5725,7 +5725,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;firewall;ipset;add-entry'= {
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand --comment 'Optional comment'
@@ -5745,7 +5745,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;firewall;ipset;rm-entry'= {
-            cand --scope 'Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)'
+            cand --scope 'Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)'
             cand --guest 'Guest hostname, VMID, or alias (targets guest firewall)'
             cand --guest-type 'Guest type hint (`lxc` or `vm`) for zero-discovery fast-path with --guest'
             cand -C 'Explicit configuration file path'

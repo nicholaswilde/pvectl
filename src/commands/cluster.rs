@@ -52,9 +52,7 @@ async fn run_status(cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     let (status, warnings) = coord
         .get_cluster_status(cfg, cfg.default_node.as_deref())
         .await?;
-    for warn in warnings {
-        eprintln!("warning: {warn}");
-    }
+    emit_warnings(&warnings);
     render_cluster_status(&status, cfg.output, out)
 }
 

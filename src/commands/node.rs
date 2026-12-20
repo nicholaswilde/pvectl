@@ -2677,6 +2677,16 @@ async fn run_journal(
                 .to_string(),
         ));
     }
+    if args.since.is_some() && args.startcursor.is_some() {
+        return Err(PvectlError::InvalidInput(
+            "--since cannot be combined with --startcursor".to_string(),
+        ));
+    }
+    if args.until.is_some() && args.endcursor.is_some() {
+        return Err(PvectlError::InvalidInput(
+            "--until cannot be combined with --endcursor".to_string(),
+        ));
+    }
     let now = Local::now();
     let mut params = Vec::new();
     if let Some(n) = args.lastentries {

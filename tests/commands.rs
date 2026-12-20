@@ -16469,6 +16469,499 @@ token_env = "{env_name}"
 }
 
 #[tokio::test]
+async fn test_issue_85_86_87_88_bug_fixes() {
+    use pvectl::cli::{
+        AuthArgs, AuthCommands, FirewallAliasCreateArgs, FirewallAliasRmArgs,
+        FirewallAliasUpdateArgs, FirewallAliasesArgs, FirewallAliasesCommands, FirewallArgs,
+        FirewallCommands, FirewallIpsetAddEntryArgs, FirewallIpsetArgs, FirewallIpsetCommands,
+        FirewallIpsetCreateArgs, FirewallIpsetEntriesArgs, FirewallIpsetRmArgs,
+        FirewallIpsetRmEntryArgs, FirewallOptionsArgs, FirewallOptionsCommands, FirewallRulesArgs,
+        FirewallRulesCommands, FirewallScope, FirewallTargetArgs, NodeArgs, NodeCommands,
+        NodeJournalArgs, TasksArgs, TasksCommands, WakeArgs,
+    };
+    use pvectl::pve::MultiNodeCoordinator;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let srv1 = MockServer::start().await;
+    let srv3 = MockServer::start().await;
+    let srv4 = MockServer::start().await;
+
+    // #88: pve01 + pve03 belong to cluster pxe01; pve04 is standalone.
+    let cluster_pxe01 = json!({
+        "data": [
+            { "type": "cluster", "id": "cluster", "name": "pxe01", "version": 5, "nodes": 2, "quorate": 1 },
+            { "type": "node", "id": "node/pve01", "name": "pve01", "nodeid": 1, "online": 1, "local": 1, "ip": "192.0.2.11" },
+            { "type": "node", "id": "node/pve03", "name": "pve03", "nodeid": 2, "online": 1, "local": 0, "ip": "192.0.2.13" }
+        ]
+    });
+    let standalone_pve04 = json!({
+        "data": [
+            { "type": "node", "id": "node/pve04", "name": "pve04", "online": 1, "local": 1, "ip": "192.0.2.14" }
+        ]
+    });
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(cluster_pxe01.clone()))
+        .mount(&srv1)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(cluster_pxe01))
+        .mount(&srv3)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(standalone_pve04))
+        .mount(&srv4)
+        .await;
+
+    // #85: aliases & ipset with -n pve04 hit cluster/firewall/* on pve04.
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/aliases"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/aliases"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/firewall/aliases/lan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/firewall/aliases/lan"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/ipset"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/ipset"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/firewall/ipset/allowlist"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/firewall/ipset/allowlist"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/ipset/allowlist"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(
+            "/api2/json/cluster/firewall/ipset/allowlist/10.0.0.0%2F24",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .mount(&srv4)
+        .await;
+    // Guest firewall alias target still works.
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "vmid": 101, "name": "app", "status": "running" }]
+        })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc/101/firewall/aliases"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv4)
+        .await;
+    // Node-scoped rules and options still default to /nodes/pve04/firewall/*.
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/firewall/rules"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&srv4)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/firewall/options"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": {} })))
+        .mount(&srv4)
+        .await;
+
+    // #86: valid journal cross-pairs succeed.
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/journal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": ["ok"] })))
+        .mount(&srv4)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    let env_name = "PVECTL_TEST_TOKEN_ISSUES_85_88";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!pvectl=secret");
+    }
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "json"
+concurrency = 4
+timeout_secs = 5
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+
+[[nodes]]
+name = "pve03"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+"#,
+            srv1.uri(),
+            srv3.uri(),
+            srv4.uri()
+        ),
+    )
+    .unwrap();
+
+    let node_scope_target = FirewallTargetArgs {
+        scope: Some(FirewallScope::Node),
+        ..Default::default()
+    };
+
+    // #85: --scope node rejected for aliases and ipset.
+    for cmd in [
+        FirewallCommands::Aliases(FirewallAliasesArgs {
+            command: Some(FirewallAliasesCommands::Ls(node_scope_target.clone())),
+        }),
+        FirewallCommands::Ipset(FirewallIpsetArgs {
+            command: Some(FirewallIpsetCommands::Ls(node_scope_target)),
+        }),
+    ] {
+        let err = pvectl::run(
+            sample_cli(
+                Commands::Firewall(FirewallArgs { command: cmd }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::InvalidInput(_)));
+    }
+
+    // #85: aliases & ipset with -n pve04 route to cluster/firewall/* on pve04.
+    for cmd in [
+        FirewallCommands::Aliases(FirewallAliasesArgs {
+            command: Some(FirewallAliasesCommands::Ls(FirewallTargetArgs::default())),
+        }),
+        FirewallCommands::Aliases(FirewallAliasesArgs {
+            command: Some(FirewallAliasesCommands::Create(FirewallAliasCreateArgs {
+                target: FirewallTargetArgs::default(),
+                name: "lan".into(),
+                cidr: "10.0.0.0/24".into(),
+                comment: None,
+            })),
+        }),
+        FirewallCommands::Aliases(FirewallAliasesArgs {
+            command: Some(FirewallAliasesCommands::Update(FirewallAliasUpdateArgs {
+                target: FirewallTargetArgs::default(),
+                name: "lan".into(),
+                cidr: "10.0.1.0/24".into(),
+                comment: None,
+                rename: None,
+            })),
+        }),
+        FirewallCommands::Aliases(FirewallAliasesArgs {
+            command: Some(FirewallAliasesCommands::Rm(FirewallAliasRmArgs {
+                target: FirewallTargetArgs::default(),
+                name: "lan".into(),
+            })),
+        }),
+        FirewallCommands::Ipset(FirewallIpsetArgs {
+            command: Some(FirewallIpsetCommands::Ls(FirewallTargetArgs::default())),
+        }),
+        FirewallCommands::Ipset(FirewallIpsetArgs {
+            command: Some(FirewallIpsetCommands::Create(FirewallIpsetCreateArgs {
+                target: FirewallTargetArgs::default(),
+                name: "allowlist".into(),
+                comment: None,
+            })),
+        }),
+        FirewallCommands::Ipset(FirewallIpsetArgs {
+            command: Some(FirewallIpsetCommands::Entries(FirewallIpsetEntriesArgs {
+                target: FirewallTargetArgs::default(),
+                name: "allowlist".into(),
+            })),
+        }),
+        FirewallCommands::Ipset(FirewallIpsetArgs {
+            command: Some(FirewallIpsetCommands::AddEntry(FirewallIpsetAddEntryArgs {
+                target: FirewallTargetArgs::default(),
+                name: "allowlist".into(),
+                cidr: "10.0.0.0/24".into(),
+                nomatch: false,
+                comment: None,
+            })),
+        }),
+        FirewallCommands::Ipset(FirewallIpsetArgs {
+            command: Some(FirewallIpsetCommands::RmEntry(FirewallIpsetRmEntryArgs {
+                target: FirewallTargetArgs::default(),
+                name: "allowlist".into(),
+                cidr: "10.0.0.0/24".into(),
+            })),
+        }),
+        FirewallCommands::Ipset(FirewallIpsetArgs {
+            command: Some(FirewallIpsetCommands::Rm(FirewallIpsetRmArgs {
+                target: FirewallTargetArgs::default(),
+                name: "allowlist".into(),
+                force: false,
+            })),
+        }),
+        // Guest alias still targets guest firewall.
+        FirewallCommands::Aliases(FirewallAliasesArgs {
+            command: Some(FirewallAliasesCommands::Ls(FirewallTargetArgs {
+                guest: Some("101".into()),
+                ..Default::default()
+            })),
+        }),
+        // Rules and options with -n pve04 still target node firewall.
+        FirewallCommands::Rules(FirewallRulesArgs {
+            command: Some(FirewallRulesCommands::Ls(FirewallTargetArgs::default())),
+        }),
+        FirewallCommands::Options(FirewallOptionsArgs {
+            command: Some(FirewallOptionsCommands::Get(FirewallTargetArgs::default())),
+        }),
+    ] {
+        pvectl::run(
+            sample_cli(
+                Commands::Firewall(FirewallArgs { command: cmd }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                Some("pve04"),
+            ),
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap();
+    }
+
+    // #86: run_journal rejects --since/--startcursor and --until/--endcursor; cross-pairs succeed.
+    for bad in [
+        NodeJournalArgs {
+            node: Some("pve04".into()),
+            since: Some("1h".into()),
+            startcursor: Some("s=abc".into()),
+            ..Default::default()
+        },
+        NodeJournalArgs {
+            node: Some("pve04".into()),
+            until: Some("1700000000".into()),
+            endcursor: Some("s=def".into()),
+            ..Default::default()
+        },
+    ] {
+        let err = pvectl::run(
+            sample_cli(
+                Commands::Node(NodeArgs {
+                    command: NodeCommands::Journal(bad),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::InvalidInput(_)));
+    }
+    for ok in [
+        NodeJournalArgs {
+            node: Some("pve04".into()),
+            since: Some("1h".into()),
+            endcursor: Some("s=def".into()),
+            ..Default::default()
+        },
+        NodeJournalArgs {
+            node: Some("pve04".into()),
+            until: Some("1700000000".into()),
+            startcursor: Some("s=abc".into()),
+            ..Default::default()
+        },
+    ] {
+        pvectl::run(
+            sample_cli(
+                Commands::Node(NodeArgs {
+                    command: NodeCommands::Journal(ok),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap();
+    }
+
+    // #87: conflicting -n/--node rejected in wake, auth set|rm, tasks status|wait|log|stop;
+    // wake --check-only with --force or --wait rejected.
+    let wake_cases = [
+        (
+            Some("pve01"),
+            WakeArgs {
+                node: "pve04".into(),
+                via: None,
+                wait: false,
+                check_only: true,
+                force: false,
+            },
+        ),
+        (
+            None,
+            WakeArgs {
+                node: "pve04".into(),
+                via: None,
+                wait: false,
+                check_only: true,
+                force: true,
+            },
+        ),
+        (
+            None,
+            WakeArgs {
+                node: "pve04".into(),
+                via: None,
+                wait: true,
+                check_only: true,
+                force: false,
+            },
+        ),
+    ];
+    for (node_flag, wake_args) in wake_cases {
+        let err = pvectl::run(
+            sample_cli(
+                Commands::Wake(wake_args),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                node_flag,
+            ),
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::InvalidInput(_)));
+    }
+
+    for auth_cmd in [
+        AuthCommands::Set {
+            node: "pve04".into(),
+            stdin: true,
+        },
+        AuthCommands::Rm {
+            node: "pve04".into(),
+        },
+    ] {
+        let err = pvectl::run(
+            sample_cli(
+                Commands::Auth(AuthArgs { command: auth_cmd }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                Some("pve01"),
+            ),
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::InvalidInput(_)));
+    }
+
+    let upid = "UPID:pve04:00001001:00000001:67521000:vzstart:101:root@pam:".to_string();
+    for task_cmd in [
+        TasksCommands::Status { upid: upid.clone() },
+        TasksCommands::Wait {
+            upid: upid.clone(),
+            timeout: Some(5),
+        },
+        TasksCommands::Log {
+            upid: upid.clone(),
+            limit: None,
+        },
+        TasksCommands::Stop { upid },
+    ] {
+        let err = pvectl::run(
+            sample_cli(
+                Commands::Tasks(TasksArgs {
+                    limit: 50,
+                    status: None,
+                    errors: false,
+                    command: Some(task_cmd),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                Some("pve01"),
+            ),
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, PvectlError::InvalidInput(_)));
+    }
+
+    // #88: get_cluster_status warns when standalone pve04 is omitted from pxe01 view;
+    // pinning pve04 returns standalone status with no omission warning.
+    let cfg = load_config(&CliOverrides {
+        config_path: Some(cfg_path),
+        output: Some(OutputFormat::Json),
+        ..Default::default()
+    })
+    .unwrap();
+    let coord = MultiNodeCoordinator::from_config(&cfg);
+    let (mixed_status, mixed_warnings) = coord.get_cluster_status(&cfg, None).await.unwrap();
+    assert_eq!(mixed_status.cluster_name.as_deref(), Some("pxe01"));
+    assert!(
+        mixed_warnings
+            .iter()
+            .any(|w| w.contains("pxe01") && w.contains("pve04")),
+        "expected omission warning mentioning pxe01 and pve04, got: {mixed_warnings:?}"
+    );
+
+    let (solo_status, solo_warnings) = coord.get_cluster_status(&cfg, Some("pve04")).await.unwrap();
+    assert!(!solo_status.clustered);
+    assert_eq!(solo_status.members.len(), 1);
+    assert_eq!(solo_status.members[0].name, "pve04");
+    assert!(solo_warnings.is_empty(), "{solo_warnings:?}");
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
 async fn test_issue_83_mutating_cluster_ops_respect_cluster_boundaries() {
     use clap::Parser;
 

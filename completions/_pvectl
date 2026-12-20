@@ -4682,10 +4682,10 @@ esac
 (journal)
 _arguments "${_arguments_options[@]}" : \
 '(--since --until --startcursor --endcursor)--lastentries=[Limit to last N journal entries]:LASTENTRIES:_default' \
-'--since=[Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:SINCE:_default' \
-'--until=[End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:UNTIL:_default' \
-'--startcursor=[Journal start cursor]:STARTCURSOR:_default' \
-'--endcursor=[Journal end cursor]:ENDCURSOR:_default' \
+'(--startcursor)--since=[Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:SINCE:_default' \
+'(--endcursor)--until=[End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:UNTIL:_default' \
+'(--since)--startcursor=[Journal start cursor]:STARTCURSOR:_default' \
+'(--until)--endcursor=[Journal end cursor]:ENDCURSOR:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -7336,7 +7336,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (ls)
 _arguments "${_arguments_options[@]}" : \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -7356,7 +7356,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (add)
 _arguments "${_arguments_options[@]}" : \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '--direction=[Rule direction/type (\`in\`, \`out\`, \`forward\`, or \`group\`)]:DIR:_default' \
@@ -7390,7 +7390,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (rm)
 _arguments "${_arguments_options[@]}" : \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -7472,7 +7472,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (ls)
 _arguments "${_arguments_options[@]}" : \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -7493,7 +7493,7 @@ _arguments "${_arguments_options[@]}" : \
 (create)
 _arguments "${_arguments_options[@]}" : \
 '--comment=[Optional alias comment]:COMMENT:_default' \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -7517,7 +7517,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--comment=[Optional alias comment]:COMMENT:_default' \
 '--rename=[Rename the alias]:RENAME:_default' \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -7539,7 +7539,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (rm)
 _arguments "${_arguments_options[@]}" : \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -7896,7 +7896,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (get)
 _arguments "${_arguments_options[@]}" : \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -7916,7 +7916,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (set)
 _arguments "${_arguments_options[@]}" : \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '--enable=[Enable or disable firewall (\`true\`/\`false\`)]:ENABLE:(true false)' \
@@ -8008,7 +8008,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (ls)
 _arguments "${_arguments_options[@]}" : \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -8028,7 +8028,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (create)
 _arguments "${_arguments_options[@]}" : \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '--comment=[Optional comment]:COMMENT:_default' \
@@ -8050,7 +8050,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (rm)
 _arguments "${_arguments_options[@]}" : \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -8072,7 +8072,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (entries)
 _arguments "${_arguments_options[@]}" : \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -8093,7 +8093,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (add-entry)
 _arguments "${_arguments_options[@]}" : \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '--comment=[Optional comment]:COMMENT:_default' \
@@ -8117,7 +8117,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (rm-entry)
 _arguments "${_arguments_options[@]}" : \
-'--scope=[Firewall scope (\`cluster\` or \`node\`; defaults to \`cluster\`, or \`node\` when -n/--node is set without --scope)]:SCOPE:(cluster node)' \
+'--scope=[Firewall scope (\`cluster\` or \`node\`; \`rules\`/\`options\` default to \`node\` when -n/--node is set, \`aliases\`/\`ipset\` default to \`cluster\` and only support \`cluster\` or \`--guest\`)]:SCOPE:(cluster node)' \
 '--guest=[Guest hostname, VMID, or alias (targets guest firewall)]:TARGET:_default' \
 '--guest-type=[Guest type hint (\`lxc\` or \`vm\`) for zero-discovery fast-path with --guest]:GUEST_TYPE:(lxc vm)' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -10355,7 +10355,7 @@ _arguments "${_arguments_options[@]}" : \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait until TCP port 22 and Proxmox API port 8006 become reachable]' \
-'--check-only[Only check whether the node is already reachable without sending WoL]' \
+'(--force --wait)--check-only[Only check whether the node is already reachable without sending WoL]' \
 '--force[Send WoL packet even if node already appears reachable]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \

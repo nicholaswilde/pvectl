@@ -549,14 +549,16 @@ impl MultiNodeCoordinator {
         cfg: &ResolvedConfig,
         node_filter: Option<&str>,
     ) -> Result<(ClusterStatus, Vec<String>)> {
-        let (statuses, warnings) = self
+        let (statuses, mut warnings) = self
             .query_nodes_with(cfg, node_filter, |client, _| async move {
                 let entries = client.get_cluster_status().await?;
                 Ok(ClusterStatus::from_entries(&entries))
             })
             .await?;
 
-        Ok((merge_cluster_statuses(statuses), warnings))
+        let (merged, omit_warnings) = merge_cluster_statuses_with_warnings(statuses);
+        warnings.extend(omit_warnings);
+        Ok((merged, warnings))
     }
 
     async fn run_targets_with_failover<T, F, Fut>(
@@ -855,15 +857,117 @@ pub(crate) fn is_failover_error(err: &PvectlError) -> bool {
     }
 }
 
-/// Select the authoritative clustered status or merge standalone node statuses.
-pub fn merge_cluster_statuses(statuses: Vec<ClusterStatus>) -> ClusterStatus {
+fn is_same_cluster(best: &ClusterStatus, other: &ClusterStatus) -> bool {
+    if !other.clustered {
+        return false;
+    }
+    let b_name = best
+        .cluster_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let o_name = other
+        .cluster_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let shares_member = !best.members.is_empty()
+        && !other.members.is_empty()
+        && best
+            .members
+            .iter()
+            .any(|bm| other.members.iter().any(|om| om.name == bm.name));
+    match (b_name, o_name) {
+        (Some(a), Some(b)) if a != b => false,
+        (Some(_), Some(_)) => best.members.is_empty() || other.members.is_empty() || shares_member,
+        _ => (best.members.is_empty() && other.members.is_empty()) || shares_member,
+    }
+}
+
+/// Select the authoritative clustered status or merge standalone node statuses,
+/// returning warnings when standalone nodes or additional clusters are omitted.
+pub fn merge_cluster_statuses_with_warnings(
+    statuses: Vec<ClusterStatus>,
+) -> (ClusterStatus, Vec<String>) {
     if let Some(best_clustered) = statuses
         .iter()
         .filter(|s| s.clustered)
         .max_by_key(|s| (s.quorate == Some(true), s.nodes_online, s.total_votes))
         .cloned()
     {
-        return best_clustered;
+        let selected_label = best_clustered
+            .cluster_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("cluster");
+        let best_member_names: HashSet<&str> = best_clustered
+            .members
+            .iter()
+            .map(|m| m.name.as_str())
+            .collect();
+
+        let mut omitted_clusters: Vec<String> = Vec::new();
+        let mut omitted_standalone: Vec<String> = Vec::new();
+
+        for status in &statuses {
+            if is_same_cluster(&best_clustered, status) {
+                continue;
+            }
+            if status.clustered {
+                let name = status
+                    .cluster_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                let mut member_names: Vec<&str> =
+                    status.members.iter().map(|m| m.name.as_str()).collect();
+                member_names.sort();
+                member_names.dedup();
+                let label = match name {
+                    Some(n) if n == selected_label && !member_names.is_empty() => {
+                        format!("{n} ({})", member_names.join(","))
+                    }
+                    Some(n) => n.to_string(),
+                    None if !member_names.is_empty() => member_names.join(","),
+                    None => "cluster".to_string(),
+                };
+                omitted_clusters.push(label);
+            } else if status.members.is_empty() {
+                omitted_standalone.push("standalone".to_string());
+            } else {
+                for m in &status.members {
+                    if !best_member_names.contains(m.name.as_str()) {
+                        omitted_standalone.push(m.name.clone());
+                    }
+                }
+            }
+        }
+
+        omitted_clusters.sort();
+        omitted_clusters.dedup();
+        omitted_standalone.sort();
+        omitted_standalone.dedup();
+
+        let mut warnings = Vec::new();
+        if !omitted_clusters.is_empty() || !omitted_standalone.is_empty() {
+            let mut parts = Vec::new();
+            if !omitted_clusters.is_empty() {
+                parts.push(format!("cluster(s): {}", omitted_clusters.join(", ")));
+            }
+            if !omitted_standalone.is_empty() {
+                parts.push(format!(
+                    "standalone node(s): {}",
+                    omitted_standalone.join(", ")
+                ));
+            }
+            warnings.push(format!(
+                "cluster status showing '{selected_label}' only; omitted {} (use -n/--node <NODE> to inspect individually)",
+                parts.join(" and ")
+            ));
+        }
+
+        return (best_clustered, warnings);
     }
 
     let mut seen = HashSet::new();
@@ -887,17 +991,25 @@ pub fn merge_cluster_statuses(statuses: Vec<ClusterStatus>) -> ClusterStatus {
     let total_votes = members.iter().map(|m| m.votes).sum();
     let online_votes = members.iter().filter(|m| m.online).map(|m| m.votes).sum();
 
-    ClusterStatus {
-        cluster_name: None,
-        clustered: false,
-        quorate: None,
-        version: None,
-        nodes_total,
-        nodes_online,
-        total_votes,
-        online_votes,
-        members,
-    }
+    (
+        ClusterStatus {
+            cluster_name: None,
+            clustered: false,
+            quorate: None,
+            version: None,
+            nodes_total,
+            nodes_online,
+            total_votes,
+            online_votes,
+            members,
+        },
+        Vec::new(),
+    )
+}
+
+/// Select the authoritative clustered status or merge standalone node statuses.
+pub fn merge_cluster_statuses(statuses: Vec<ClusterStatus>) -> ClusterStatus {
+    merge_cluster_statuses_with_warnings(statuses).0
 }
 
 /// Options controlling guest target resolution.
@@ -1414,6 +1526,116 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["pve03", "pve04"]
         );
+    }
+
+    #[test]
+    fn test_merge_cluster_statuses_with_warnings() {
+        let member = |name: &str, online: bool| ClusterMember {
+            name: name.to_string(),
+            nodeid: None,
+            ip: None,
+            online,
+            local: false,
+            votes: 1,
+        };
+        let pxe01_degraded = ClusterStatus {
+            cluster_name: Some("pxe01".to_string()),
+            clustered: true,
+            quorate: Some(false),
+            version: Some(5),
+            nodes_total: 2,
+            nodes_online: 1,
+            total_votes: 2,
+            online_votes: 1,
+            members: vec![member("pve01", true), member("pve03", false)],
+        };
+        let pxe01_healthy = ClusterStatus {
+            cluster_name: Some("pxe01".to_string()),
+            clustered: true,
+            quorate: Some(true),
+            version: Some(5),
+            nodes_total: 2,
+            nodes_online: 2,
+            total_votes: 2,
+            online_votes: 2,
+            members: vec![member("pve01", true), member("pve03", true)],
+        };
+        let pxe02 = ClusterStatus {
+            cluster_name: Some("pxe02".to_string()),
+            clustered: true,
+            quorate: Some(true),
+            version: Some(3),
+            nodes_total: 1,
+            nodes_online: 1,
+            total_votes: 1,
+            online_votes: 1,
+            members: vec![member("pve05", true)],
+        };
+        let solo_pve04 = ClusterStatus {
+            cluster_name: None,
+            clustered: false,
+            quorate: None,
+            version: None,
+            nodes_total: 1,
+            nodes_online: 1,
+            total_votes: 1,
+            online_votes: 1,
+            members: vec![member("pve04", true)],
+        };
+        let solo_pve06 = ClusterStatus {
+            cluster_name: None,
+            clustered: false,
+            quorate: None,
+            version: None,
+            nodes_total: 1,
+            nodes_online: 1,
+            total_votes: 1,
+            online_votes: 1,
+            members: vec![member("pve06", true)],
+        };
+
+        // Same cluster (degraded + healthy) -> no warnings.
+        let (same, same_warn) =
+            merge_cluster_statuses_with_warnings(vec![pxe01_degraded, pxe01_healthy.clone()]);
+        assert_eq!(same.cluster_name.as_deref(), Some("pxe01"));
+        assert_eq!(same.quorate, Some(true));
+        assert!(same_warn.is_empty());
+
+        // Mixed cluster + standalone -> warning mentions selected cluster and omitted node.
+        let (mixed, mixed_warn) =
+            merge_cluster_statuses_with_warnings(vec![pxe01_healthy.clone(), solo_pve04.clone()]);
+        assert_eq!(mixed.cluster_name.as_deref(), Some("pxe01"));
+        assert_eq!(mixed_warn.len(), 1);
+        assert!(mixed_warn[0].contains("pxe01"));
+        assert!(mixed_warn[0].contains("pve04"));
+        assert!(!mixed_warn[0].contains("cluster(s):"));
+
+        // Two independent clusters + standalone -> warning mentions omitted cluster and standalone.
+        let (multi, multi_warn) =
+            merge_cluster_statuses_with_warnings(vec![pxe01_healthy, pxe02, solo_pve04]);
+        assert_eq!(multi.cluster_name.as_deref(), Some("pxe01"));
+        assert_eq!(multi_warn.len(), 1);
+        assert!(multi_warn[0].contains("pxe02"));
+        assert!(multi_warn[0].contains("pve04"));
+
+        // All standalone -> no warnings.
+        let (all_solo, solo_warn) = merge_cluster_statuses_with_warnings(vec![
+            solo_pve06,
+            ClusterStatus {
+                cluster_name: None,
+                clustered: false,
+                quorate: None,
+                version: None,
+                nodes_total: 1,
+                nodes_online: 1,
+                total_votes: 1,
+                online_votes: 1,
+                members: vec![member("pve04", true)],
+            },
+        ]);
+        assert!(!all_solo.clustered);
+        assert_eq!(all_solo.nodes_total, 2);
+        assert!(solo_warn.is_empty());
     }
 
     fn test_resolved_cfg(node_name: &str, api_url: &str, ttl: u64) -> ResolvedConfig {

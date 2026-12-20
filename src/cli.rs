@@ -2799,7 +2799,7 @@ pub struct WakeArgs {
     pub wait: bool,
 
     /// Only check whether the node is already reachable without sending WoL
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["force", "wait"])]
     pub check_only: bool,
 
     /// Send WoL packet even if node already appears reachable
@@ -3183,7 +3183,7 @@ pub enum FirewallScope {
 /// Shared firewall target selector (cluster, node, or guest).
 #[derive(Args, Debug, Clone, Default)]
 pub struct FirewallTargetArgs {
-    /// Firewall scope (`cluster` or `node`; defaults to `cluster`, or `node` when -n/--node is set without --scope)
+    /// Firewall scope (`cluster` or `node`; `rules`/`options` default to `node` when -n/--node is set, `aliases`/`ipset` default to `cluster` and only support `cluster` or `--guest`)
     #[arg(long, value_enum)]
     pub scope: Option<FirewallScope>,
 
@@ -4509,19 +4509,19 @@ pub struct NodeJournalArgs {
     pub lastentries: Option<usize>,
 
     /// Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
-    #[arg(long)]
+    #[arg(long, conflicts_with = "startcursor")]
     pub since: Option<String>,
 
     /// End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
-    #[arg(long)]
+    #[arg(long, conflicts_with = "endcursor")]
     pub until: Option<String>,
 
     /// Journal start cursor
-    #[arg(long)]
+    #[arg(long, conflicts_with = "since")]
     pub startcursor: Option<String>,
 
     /// Journal end cursor
-    #[arg(long)]
+    #[arg(long, conflicts_with = "until")]
     pub endcursor: Option<String>,
 }
 
@@ -8277,6 +8277,73 @@ mod tests {
                 );
             }
         }
+        // #86: --since/--startcursor and --until/--endcursor conflict locally; cross-pairs remain valid.
+        for (a, av, b, bv) in [
+            ("--since", "1h", "--startcursor", "s=abc"),
+            ("--until", "1700000000", "--endcursor", "s=def"),
+        ] {
+            assert!(
+                Cli::try_parse_from(["pvectl", "node", "journal", "pve04", a, av, b, bv]).is_err(),
+                "expected conflict between {a} and {b}"
+            );
+        }
+        for valid in [
+            vec![
+                "pvectl",
+                "node",
+                "journal",
+                "pve04",
+                "--since",
+                "1h",
+                "--endcursor",
+                "s=def",
+            ],
+            vec![
+                "pvectl",
+                "node",
+                "journal",
+                "pve04",
+                "--startcursor",
+                "s=abc",
+                "--until",
+                "1700000000",
+            ],
+            vec![
+                "pvectl",
+                "node",
+                "journal",
+                "pve04",
+                "--startcursor",
+                "s=abc",
+                "--endcursor",
+                "s=def",
+            ],
+        ] {
+            assert!(
+                Cli::try_parse_from(valid.clone()).is_ok(),
+                "expected valid journal args: {valid:?}"
+            );
+        }
+        // #87: wake --check-only conflicts with --force and --wait.
+        for bad in [
+            vec!["pvectl", "wake", "pve04", "--check-only", "--force"],
+            vec!["pvectl", "wake", "pve04", "--check-only", "--wait"],
+            vec![
+                "pvectl",
+                "wake",
+                "pve04",
+                "--check-only",
+                "--force",
+                "--wait",
+            ],
+        ] {
+            assert!(
+                Cli::try_parse_from(bad.clone()).is_err(),
+                "expected conflict for {bad:?}"
+            );
+        }
+        assert!(Cli::try_parse_from(["pvectl", "wake", "pve04", "--check-only"]).is_ok());
+        assert!(Cli::try_parse_from(["pvectl", "wake", "pve04", "--force", "--wait"]).is_ok());
 
         // #70 guest move, pending, cloudinit dump/regen, agent
         assert!(matches!(

@@ -38,12 +38,24 @@ pub fn parse_upid_node(upid: &str) -> Option<&str> {
 }
 
 fn resolve_task_node<'a>(cfg: &'a ResolvedConfig, upid: &str) -> Result<&'a NodeConfig> {
+    let flag_node = cfg
+        .default_node
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     if let Some(node_name) = parse_upid_node(upid) {
+        if let Some(flag) = flag_node {
+            if flag != node_name {
+                return Err(PvectlError::InvalidInput(format!(
+                    "conflicting node targets: -n/--node '{flag}' and UPID node '{node_name}'"
+                )));
+            }
+        }
         if let Some(found) = cfg.nodes.iter().find(|n| n.name == node_name) {
             return Ok(found);
         }
     }
-    if let Some(default_name) = cfg.default_node.as_deref() {
+    if let Some(default_name) = flag_node {
         return cfg
             .nodes
             .iter()
@@ -420,5 +432,56 @@ mod tests {
         assert_eq!(parse_upid_node("  UPID:pve03:1234  "), Some("pve03"));
         assert_eq!(parse_upid_node("UPID::1234"), None);
         assert_eq!(parse_upid_node("not-a-upid"), None);
+    }
+
+    #[test]
+    fn test_resolve_task_node_conflict_and_fallback() {
+        let mk_node = |name: &str| NodeConfig {
+            name: name.to_string(),
+            api_url: format!("https://{name}:8006"),
+            ssh_host: None,
+            token_id: None,
+            token_env: Some("TOK".to_string()),
+            token_cmd: None,
+            keyring_user: None,
+            insecure: Some(true),
+            mac: None,
+            broadcast: None,
+            wol_relay: None,
+        };
+        let base_cfg = |default_node: Option<&str>| ResolvedConfig {
+            output: OutputFormat::Json,
+            concurrency: 2,
+            timeout_secs: 5,
+            insecure: true,
+            logs_since: crate::config::DEFAULT_LOGS_SINCE.to_string(),
+            ssh_control_master: crate::config::DEFAULT_SSH_CONTROL_MASTER,
+            ssh_control_persist: crate::config::DEFAULT_SSH_CONTROL_PERSIST_SECS,
+            guest_cache_ttl: 0,
+            default_node: default_node.map(ToString::to_string),
+            default_token_id: None,
+            lxc_defaults: crate::config::ResolvedLxcDefaults::default(),
+            nodes: vec![mk_node("pve01"), mk_node("pve04")],
+            aliases: std::collections::BTreeMap::new(),
+            loaded_paths: vec![],
+        };
+        let upid = "UPID:pve04:00001001:00000001:67521000:vzstart:101:root@pam:";
+
+        let cfg_conflict = base_cfg(Some("pve01"));
+        assert!(matches!(
+            resolve_task_node(&cfg_conflict, upid),
+            Err(PvectlError::InvalidInput(_))
+        ));
+
+        let cfg_match = base_cfg(Some("pve04"));
+        assert_eq!(resolve_task_node(&cfg_match, upid).unwrap().name, "pve04");
+
+        let cfg_none = base_cfg(None);
+        assert_eq!(resolve_task_node(&cfg_none, upid).unwrap().name, "pve04");
+
+        assert_eq!(
+            resolve_task_node(&cfg_conflict, "not-a-upid").unwrap().name,
+            "pve01"
+        );
     }
 }

@@ -3,6 +3,7 @@ use std::io::{BufRead, Write};
 use serde::Serialize;
 
 use crate::cli::{AuthArgs, AuthCommands};
+use crate::commands::node::resolve_node_filter;
 use crate::config::{
     normalize_api_token_with_id, select_nodes, NodeConfig, OutputFormat, ResolvedConfig,
     KEYRING_SERVICE,
@@ -150,6 +151,7 @@ where
             stdin: use_stdin,
         } => {
             let node = validate_node_name(&node)?;
+            resolve_node_filter(cfg, Some(node))?;
             let account = resolve_account(cfg, node);
             let token_id = resolve_token_id(cfg, node);
             let raw = if use_stdin {
@@ -169,6 +171,7 @@ where
         }
         AuthCommands::Rm { node } => {
             let node = validate_node_name(&node)?;
+            resolve_node_filter(cfg, Some(node))?;
             let account = resolve_account(cfg, node);
             store.delete(account)?;
             let res = AuthActionResult {
@@ -1073,5 +1076,80 @@ mod tests {
             store.entries.borrow().get("pve-unconfigured").unwrap(),
             &format!("PVEAPIToken=root@pam!shared={uuid}")
         );
+    }
+
+    #[test]
+    fn test_auth_set_rm_node_conflict_validation() {
+        let uuid = "12345678-1234-1234-1234-123456789abc";
+        let store = MockKeyring::new();
+        let mut cfg = sample_cfg(
+            vec![node("pve01", None, None), node("pve04", None, None)],
+            OutputFormat::Json,
+        );
+        cfg.default_token_id = Some("root@pam!pvectl".to_string());
+        cfg.default_node = Some("pve01".to_string());
+
+        let set_err = run_with(
+            AuthArgs {
+                command: AuthCommands::Set {
+                    node: "pve04".to_string(),
+                    stdin: true,
+                },
+            },
+            &cfg,
+            &store,
+            &mut Cursor::new(format!("{uuid}\n").as_bytes()),
+            |_| panic!("prompt should not be called"),
+            |_| None,
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(matches!(set_err, PvectlError::InvalidInput(_)));
+
+        let rm_err = run_with(
+            AuthArgs {
+                command: AuthCommands::Rm {
+                    node: "pve04".to_string(),
+                },
+            },
+            &cfg,
+            &store,
+            &mut Cursor::new(&[]),
+            |_| panic!("prompt should not be called"),
+            |_| None,
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(matches!(rm_err, PvectlError::InvalidInput(_)));
+
+        run_with(
+            AuthArgs {
+                command: AuthCommands::Set {
+                    node: "pve01".to_string(),
+                    stdin: true,
+                },
+            },
+            &cfg,
+            &store,
+            &mut Cursor::new(format!("{uuid}\n").as_bytes()),
+            |_| panic!("prompt should not be called"),
+            |_| None,
+            &mut Vec::new(),
+        )
+        .unwrap();
+        run_with(
+            AuthArgs {
+                command: AuthCommands::Rm {
+                    node: "pve01".to_string(),
+                },
+            },
+            &cfg,
+            &store,
+            &mut Cursor::new(&[]),
+            |_| panic!("prompt should not be called"),
+            |_| None,
+            &mut Vec::new(),
+        )
+        .unwrap();
     }
 }
