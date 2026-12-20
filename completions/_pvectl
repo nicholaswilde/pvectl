@@ -4681,7 +4681,7 @@ esac
 ;;
 (journal)
 _arguments "${_arguments_options[@]}" : \
-'--lastentries=[Limit to last N journal entries]:LASTENTRIES:_default' \
+'(--since --until --startcursor --endcursor)--lastentries=[Limit to last N journal entries]:LASTENTRIES:_default' \
 '--since=[Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:SINCE:_default' \
 '--until=[End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:UNTIL:_default' \
 '--startcursor=[Journal start cursor]:STARTCURSOR:_default' \

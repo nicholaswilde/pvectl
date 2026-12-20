@@ -16291,3 +16291,435 @@ token_env = "{env_name}"
         std::env::remove_var(env_name);
     }
 }
+
+#[tokio::test]
+async fn test_issue_81_82_84_node_conflicts_and_journal_exclusion() {
+    let server = MockServer::start().await;
+    let dir = tempdir().unwrap();
+    let env_name = "PVECTL_TEST_ISSUES_81_82_84_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!pvectl=secret");
+    }
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "json"
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{uri}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve04"
+api_url = "{uri}"
+token_env = "{env_name}"
+"#,
+            uri = server.uri(),
+        ),
+    )
+    .unwrap();
+
+    // #81: ceph status/health reject conflicting -n/--node and positional <node>.
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/ceph/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": { "health": { "status": "HEALTH_OK" } }
+        })))
+        .mount(&server)
+        .await;
+    for cmd in [
+        Commands::Ceph(CephArgs {
+            command: CephCommands::Status(CephNodeTargetArgs {
+                node: Some("pve04".into()),
+            }),
+        }),
+        Commands::Ceph(CephArgs {
+            command: CephCommands::Health(CephNodeTargetArgs {
+                node: Some("pve04".into()),
+            }),
+        }),
+    ] {
+        let res = pvectl::run(
+            sample_cli(
+                cmd,
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                Some("pve01"),
+            ),
+            &mut Vec::new(),
+        )
+        .await;
+        assert!(matches!(res, Err(PvectlError::InvalidInput(_))));
+    }
+    // Matching -n pve04 and positional pve04 succeeds.
+    let mut ceph_out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Ceph(CephArgs {
+                command: CephCommands::Health(CephNodeTargetArgs {
+                    node: Some("pve04".into()),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve04"),
+        ),
+        &mut ceph_out,
+    )
+    .await
+    .unwrap();
+    let ceph_val: serde_json::Value = serde_json::from_slice(&ceph_out).unwrap();
+    assert_eq!(ceph_val["health"], "HEALTH_OK");
+
+    // #82: node push (non---all) and node pull (regular + --recursive) reject conflicting -n and <node>:<path>.
+    let src_file = dir.path().join("src.txt");
+    fs::write(&src_file, "hello").unwrap();
+    let dest_file = dir.path().join("dst.txt");
+    let dest_dir = dir.path().join("dst_dir");
+    for cmd in [
+        Commands::Node(NodeArgs {
+            command: NodeCommands::Push(NodePushArgs {
+                paths: vec![
+                    src_file.to_string_lossy().into_owned(),
+                    "pve04:/tmp/x".into(),
+                ],
+                mode: None,
+                recursive: false,
+                mkdir: false,
+                all: false,
+            }),
+        }),
+        Commands::Node(NodeArgs {
+            command: NodeCommands::Pull(NodePullArgs {
+                remote: "pve04:/tmp/x".into(),
+                local: dest_file,
+                recursive: false,
+            }),
+        }),
+        Commands::Node(NodeArgs {
+            command: NodeCommands::Pull(NodePullArgs {
+                remote: "pve04:/tmp/dir".into(),
+                local: dest_dir,
+                recursive: true,
+            }),
+        }),
+    ] {
+        let res = pvectl::run(
+            sample_cli(
+                cmd,
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                Some("pve01"),
+            ),
+            &mut Vec::new(),
+        )
+        .await;
+        assert!(matches!(res, Err(PvectlError::InvalidInput(_))));
+    }
+
+    // #84: programmatic run_journal rejects lastentries combined with since/until/startcursor/endcursor.
+    for args in [
+        NodeJournalArgs {
+            node: Some("pve04".into()),
+            lastentries: Some(10),
+            since: Some("1h".into()),
+            ..Default::default()
+        },
+        NodeJournalArgs {
+            node: Some("pve04".into()),
+            lastentries: Some(10),
+            until: Some("1700000000".into()),
+            ..Default::default()
+        },
+        NodeJournalArgs {
+            node: Some("pve04".into()),
+            lastentries: Some(10),
+            startcursor: Some("s=abc".into()),
+            ..Default::default()
+        },
+        NodeJournalArgs {
+            node: Some("pve04".into()),
+            lastentries: Some(10),
+            endcursor: Some("s=def".into()),
+            ..Default::default()
+        },
+    ] {
+        let res = pvectl::run(
+            sample_cli(
+                Commands::Node(NodeArgs {
+                    command: NodeCommands::Journal(args),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut Vec::new(),
+        )
+        .await;
+        assert!(matches!(res, Err(PvectlError::InvalidInput(_))));
+    }
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_issue_83_mutating_cluster_ops_respect_cluster_boundaries() {
+    use clap::Parser;
+
+    let env_name = "PVECTL_TEST_ISSUE_83_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!pvectl=secret");
+    }
+
+    let cluster_status = json!({
+        "data": [
+            { "id": "cluster", "type": "cluster", "name": "homelab", "quorate": 1, "nodes": 2 },
+            { "id": "node/pve01", "type": "node", "name": "pve01", "nodeid": 1, "online": 1 },
+            { "id": "node/pve03", "type": "node", "name": "pve03", "nodeid": 2, "online": 1 }
+        ]
+    });
+    let standalone_status = json!({
+        "data": [
+            { "id": "node/pve04", "type": "node", "name": "pve04", "online": 1 }
+        ]
+    });
+
+    let dead_uri = closed_loopback_uri();
+    let pve04 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&standalone_status))
+        .mount(&pve04)
+        .await;
+    // Must receive zero writes from unpinned mixed-config calls; pinned calls hit once each below.
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/backup"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "backup-1" })))
+        .expect(1)
+        .mount(&pve04)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/storage"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(0)
+        .mount(&pve04)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/access/users"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(0)
+        .mount(&pve04)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/firewall/groups"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(0)
+        .mount(&pve04)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/sdn/zones"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(0)
+        .mount(&pve04)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/mapping/pci"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .expect(0)
+        .mount(&pve04)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/mapping/pci"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(0)
+        .mount(&pve04)
+        .await;
+
+    let tmp = tempdir().unwrap();
+    let mixed_cfg = tmp.path().join("mixed.toml");
+    fs::write(
+        &mixed_cfg,
+        format!(
+            r#"[defaults]
+output = "json"
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{dead_uri}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve03"
+api_url = "{dead_uri}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve04"
+api_url = "{u4}"
+token_env = "{env_name}"
+"#,
+            u4 = pve04.uri(),
+        ),
+    )
+    .unwrap();
+    let cfg_s = mixed_cfg.to_string_lossy().into_owned();
+
+    let mutating_argvs: Vec<Vec<&str>> = vec![
+        vec![
+            "pvectl",
+            "--config",
+            &cfg_s,
+            "-o",
+            "json",
+            "cluster",
+            "backup-schedule",
+            "create",
+            "--schedule",
+            "daily",
+            "--storage",
+            "pbs",
+            "--all",
+        ],
+        vec![
+            "pvectl",
+            "--config",
+            &cfg_s,
+            "-o",
+            "json",
+            "storage",
+            "add",
+            "nas",
+            "--type",
+            "dir",
+            "--extra",
+            "path=/mnt/nas",
+        ],
+        vec![
+            "pvectl",
+            "--config",
+            &cfg_s,
+            "-o",
+            "json",
+            "access",
+            "users",
+            "create",
+            "alice@pve",
+        ],
+        vec![
+            "pvectl", "--config", &cfg_s, "-o", "json", "firewall", "groups", "create", "web",
+        ],
+        vec![
+            "pvectl", "--config", &cfg_s, "-o", "json", "sdn", "zones", "create", "localz",
+            "--type", "simple",
+        ],
+        vec![
+            "pvectl",
+            "--config",
+            &cfg_s,
+            "-o",
+            "json",
+            "cluster",
+            "mapping",
+            "pci",
+            "set",
+            "gpu0",
+            "--map",
+            "node=pve01,path=0000:01:00.0,id=10de:2684",
+        ],
+    ];
+    for argv in mutating_argvs {
+        let cli = Cli::try_parse_from(argv.clone()).unwrap();
+        let res = pvectl::run(cli, &mut Vec::new()).await;
+        assert!(
+            matches!(res, Err(PvectlError::InvalidInput(_))),
+            "expected InvalidInput for unpinned mutating command {argv:?}, got {res:?}"
+        );
+    }
+
+    // Pinned -n pve04 succeeds.
+    let pinned_cli = Cli::try_parse_from([
+        "pvectl",
+        "--config",
+        &cfg_s,
+        "-o",
+        "json",
+        "-n",
+        "pve04",
+        "cluster",
+        "backup-schedule",
+        "create",
+        "--schedule",
+        "daily",
+        "--storage",
+        "pbs",
+        "--all",
+    ])
+    .unwrap();
+    pvectl::run(pinned_cli, &mut Vec::new()).await.unwrap();
+
+    // Pure single-cluster config (pve01 offline, pve03 online) fails over cleanly.
+    let pve03 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&cluster_status))
+        .mount(&pve03)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/backup"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": "backup-2" })))
+        .expect(1)
+        .mount(&pve03)
+        .await;
+
+    let pure_cfg = tmp.path().join("pure.toml");
+    fs::write(
+        &pure_cfg,
+        format!(
+            r#"[defaults]
+output = "json"
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{dead_uri}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve03"
+api_url = "{u3}"
+token_env = "{env_name}"
+"#,
+            u3 = pve03.uri(),
+        ),
+    )
+    .unwrap();
+    let pure_s = pure_cfg.to_string_lossy().into_owned();
+    let pure_cli = Cli::try_parse_from([
+        "pvectl",
+        "--config",
+        &pure_s,
+        "-o",
+        "json",
+        "cluster",
+        "backup-schedule",
+        "create",
+        "--schedule",
+        "daily",
+        "--storage",
+        "pbs",
+        "--all",
+    ])
+    .unwrap();
+    pvectl::run(pure_cli, &mut Vec::new()).await.unwrap();
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}

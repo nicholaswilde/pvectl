@@ -409,7 +409,8 @@ async fn run_push(args: NodePushArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
         (selected, remote_spec)
     } else {
         let (node_name, rp) = parse_remote_spec(remote_spec)?;
-        let selected = select_nodes(cfg, Some(node_name))?
+        let effective_node = resolve_node_filter(cfg, Some(node_name))?;
+        let selected = select_nodes(cfg, effective_node)?
             .into_iter()
             .cloned()
             .collect();
@@ -476,6 +477,7 @@ async fn run_push(args: NodePushArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
 
 async fn run_pull(args: NodePullArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     let (node_name, remote_path) = parse_remote_spec(&args.remote)?;
+    let effective_node = resolve_node_filter(cfg, Some(node_name))?;
     let ssh_opts = SshOptions::from_config(cfg, cfg.timeout_secs, false);
 
     if args.recursive {
@@ -485,7 +487,7 @@ async fn run_pull(args: NodePullArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
                 args.local.display()
             )));
         }
-        let node_cfg = select_nodes(cfg, Some(node_name))?[0];
+        let node_cfg = select_nodes(cfg, effective_node)?[0];
         let ssh_host = node_cfg.effective_ssh_host();
         let remote_cmd = build_qemu_pull_recursive_remote_cmd(remote_path);
         let raw = run_ssh_raw(ssh_host, &remote_cmd, &ssh_opts).await?;
@@ -516,7 +518,7 @@ async fn run_pull(args: NodePullArgs, cfg: &ResolvedConfig, out: &mut dyn Write)
     }
 
     let dest_path = resolve_pull_dest(&args.local, remote_path)?;
-    let node_cfg = select_nodes(cfg, Some(node_name))?[0];
+    let node_cfg = select_nodes(cfg, effective_node)?[0];
     let ssh_host = node_cfg.effective_ssh_host();
     let remote_cmd = build_qemu_pull_remote_cmd(remote_path);
     let raw = run_ssh_raw(ssh_host, &remote_cmd, &ssh_opts).await?;
@@ -2664,6 +2666,17 @@ async fn run_journal(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
+    if args.lastentries.is_some()
+        && (args.since.is_some()
+            || args.until.is_some()
+            || args.startcursor.is_some()
+            || args.endcursor.is_some())
+    {
+        return Err(PvectlError::InvalidInput(
+            "--lastentries/--limit cannot be combined with --since, --until, --startcursor, or --endcursor"
+                .to_string(),
+        ));
+    }
     let now = Local::now();
     let mut params = Vec::new();
     if let Some(n) = args.lastentries {

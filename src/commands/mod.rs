@@ -62,6 +62,33 @@ where
     Ok(val)
 }
 
+/// Run a mutating cluster-scoped operation with cluster-boundary-safe failover
+/// (or pinned to `-n/--node` when set), returning the result alongside the node and client used.
+pub(crate) async fn run_cluster_write_op_with_client<T, F, Fut>(
+    cfg: &ResolvedConfig,
+    op: F,
+) -> Result<(T, NodeConfig, ProxmoxClient)>
+where
+    F: FnMut(ProxmoxClient, NodeConfig) -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (val, node_cfg, client, warnings) = coord.run_write_with_failover(cfg, None, op).await?;
+    emit_warnings(&warnings);
+    Ok((val, node_cfg, client))
+}
+
+/// Run a mutating cluster-scoped operation with cluster-boundary-safe failover
+/// (or pinned to `-n/--node` when set).
+pub(crate) async fn run_cluster_write_op<T, F, Fut>(cfg: &ResolvedConfig, mut op: F) -> Result<T>
+where
+    F: FnMut(ProxmoxClient) -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let (val, _, _) = run_cluster_write_op_with_client(cfg, |client, _| op(client)).await?;
+    Ok(val)
+}
+
 /// Resolve a secret (password or token) from a direct flag, an environment variable, or a shell command.
 /// Enforces mutual exclusion across the three sources and never echoes resolved secrets.
 pub(crate) fn resolve_secret_input(

@@ -4501,7 +4501,11 @@ pub struct NodeJournalArgs {
     pub node: Option<String>,
 
     /// Limit to last N journal entries
-    #[arg(long, alias = "limit")]
+    #[arg(
+        long,
+        alias = "limit",
+        conflicts_with_all = ["since", "until", "startcursor", "endcursor"]
+    )]
     pub lastentries: Option<usize>,
 
     /// Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
@@ -8232,8 +8236,6 @@ mod tests {
             "1h",
             "--until",
             "1700000000",
-            "--lastentries",
-            "25",
         ])
         .unwrap()
         .command
@@ -8243,9 +8245,37 @@ mod tests {
             }) => {
                 assert_eq!(j.since.as_deref(), Some("1h"));
                 assert_eq!(j.until.as_deref(), Some("1700000000"));
-                assert_eq!(j.lastentries, Some(25));
+                assert_eq!(j.lastentries, None);
             }
             _ => panic!("expected NodeCommands::Journal"),
+        }
+        for flag in ["--lastentries", "--limit"] {
+            match Cli::try_parse_from(["pvectl", "node", "journal", "pve04", flag, "25"])
+                .unwrap()
+                .command
+            {
+                Commands::Node(NodeArgs {
+                    command: NodeCommands::Journal(j),
+                }) => {
+                    assert_eq!(j.lastentries, Some(25));
+                }
+                _ => panic!("expected NodeCommands::Journal"),
+            }
+            for other in [
+                ["--since", "1h"],
+                ["--until", "1700000000"],
+                ["--startcursor", "s=abc"],
+                ["--endcursor", "s=def"],
+            ] {
+                assert!(
+                    Cli::try_parse_from([
+                        "pvectl", "node", "journal", "pve04", flag, "25", other[0], other[1],
+                    ])
+                    .is_err(),
+                    "expected conflict between {flag} and {}",
+                    other[0]
+                );
+            }
         }
 
         // #70 guest move, pending, cloudinit dump/regen, agent

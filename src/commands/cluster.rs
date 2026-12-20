@@ -18,7 +18,8 @@ use crate::cli::{
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text as opt_str, resolve_single_node};
 use crate::commands::{
-    emit_warnings, resolve_secret_input, run_cluster_op, run_cluster_op_with_client,
+    emit_warnings, resolve_secret_input, run_cluster_op, run_cluster_write_op,
+    run_cluster_write_op_with_client,
 };
 use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
@@ -244,10 +245,11 @@ async fn run_mapping(
                 ));
             }
             let payload_map = build_mapping_map(&set_args)?;
-            let (existing, _, client) = run_cluster_op_with_client(cfg, |client, _| async move {
-                client.get_cluster_mappings(kind).await
-            })
-            .await?;
+            let (existing, _, client) =
+                run_cluster_write_op_with_client(cfg, |client, _| async move {
+                    client.get_cluster_mappings(kind).await
+                })
+                .await?;
             let action = if existing.iter().any(|m| m.id == id) {
                 client
                     .update_cluster_mapping(kind, id, &Value::Object(payload_map))
@@ -274,7 +276,7 @@ async fn run_mapping(
         ClusterMappingCommands::Rm { id } => {
             let trimmed = id.trim();
             let id_owned = trimmed.to_string();
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
                 async move { client.delete_cluster_mapping(kind, &id_owned).await }
             })
@@ -544,7 +546,7 @@ async fn run_backup_schedule(
                 ));
             }
             let payload = build_backup_create_payload(&create_args)?;
-            let created = run_cluster_op(cfg, |client| {
+            let created = run_cluster_write_op(cfg, |client| {
                 let payload = payload.clone();
                 async move { client.create_backup_schedule(&payload).await }
             })
@@ -570,7 +572,7 @@ async fn run_backup_schedule(
             }
             let payload = build_backup_update_payload(&update_args)?;
             let id_owned = update_args.id.trim().to_string();
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
                 let payload = payload.clone();
                 async move { client.update_backup_schedule(&id_owned, &payload).await }
@@ -592,7 +594,7 @@ async fn run_backup_schedule(
                 ));
             }
             let id_owned = id.trim().to_string();
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
                 async move { client.delete_backup_schedule(&id_owned).await }
             })
@@ -743,7 +745,7 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
         }
         ClusterHaCommands::Add(add_args) => {
             let payload = build_ha_add_payload(&add_args)?;
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let payload = payload.clone();
                 async move { client.add_ha_resource(&payload).await }
             })
@@ -760,7 +762,7 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
         ClusterHaCommands::Update(update_args) => {
             let payload = build_ha_update_payload(&update_args)?;
             let sid_owned = update_args.sid.trim().to_string();
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let sid_owned = sid_owned.clone();
                 let payload = payload.clone();
                 async move { client.update_ha_resource(&sid_owned, &payload).await }
@@ -777,7 +779,7 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
         }
         ClusterHaCommands::Rm { sid } => {
             let sid_owned = sid.trim().to_string();
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let sid_owned = sid_owned.clone();
                 async move { client.delete_ha_resource(&sid_owned).await }
             })
@@ -875,7 +877,7 @@ async fn run_pool(args: ClusterPoolArgs, cfg: &ResolvedConfig, out: &mut dyn Wri
             }
             let id_owned = id.to_string();
             let comment_owned = comment.clone();
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
                 let comment_owned = comment_owned.clone();
                 async move {
@@ -890,7 +892,7 @@ async fn run_pool(args: ClusterPoolArgs, cfg: &ResolvedConfig, out: &mut dyn Wri
         ClusterPoolCommands::Update(update_args) => {
             let payload = build_pool_update_payload(&update_args)?;
             let pool_owned = update_args.poolid.trim().to_string();
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let pool_owned = pool_owned.clone();
                 let payload = payload.clone();
                 async move { client.update_pool(&pool_owned, &payload).await }
@@ -907,7 +909,7 @@ async fn run_pool(args: ClusterPoolArgs, cfg: &ResolvedConfig, out: &mut dyn Wri
         }
         ClusterPoolCommands::Rm { poolid } => {
             let pool_owned = poolid.trim().to_string();
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let pool_owned = pool_owned.clone();
                 async move { client.delete_pool(&pool_owned).await }
             })
@@ -1034,7 +1036,7 @@ async fn run_replication(
         }
         ClusterReplicationCommands::Create(create_args) => {
             let payload = build_replication_create_payload(&create_args)?;
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let payload = payload.clone();
                 async move { client.create_replication_job(&payload).await }
             })
@@ -1051,7 +1053,7 @@ async fn run_replication(
         ClusterReplicationCommands::Update(update_args) => {
             let payload = build_replication_update_payload(&update_args)?;
             let id_owned = update_args.id.trim().to_string();
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
                 let payload = payload.clone();
                 async move { client.update_replication_job(&id_owned, &payload).await }
@@ -1068,7 +1070,7 @@ async fn run_replication(
         }
         ClusterReplicationCommands::Rm { id, force, keep } => {
             let id_owned = id.trim().to_string();
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
                 async move { client.delete_replication_job(&id_owned, force, keep).await }
             })
@@ -1249,7 +1251,7 @@ async fn run_metrics(
         }
         ClusterMetricsCommands::Create(create_args) => {
             let payload = build_metric_create_payload(&create_args)?;
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let payload = payload.clone();
                 async move { client.create_metric_server(&payload).await }
             })
@@ -1266,7 +1268,7 @@ async fn run_metrics(
         ClusterMetricsCommands::Update(update_args) => {
             let payload = build_metric_update_payload(&update_args)?;
             let id_owned = update_args.id.trim().to_string();
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
                 let payload = payload.clone();
                 async move { client.update_metric_server(&id_owned, &payload).await }
@@ -1284,7 +1286,7 @@ async fn run_metrics(
         ClusterMetricsCommands::Rm { id } => {
             let trimmed = id.trim();
             let id_owned = trimmed.to_string();
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
                 async move { client.delete_metric_server(&id_owned).await }
             })
@@ -1638,7 +1640,7 @@ async fn run_options(
         }
         ClusterOptionsCommands::Set(set_args) => {
             let payload = build_cluster_options_payload(&set_args)?;
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let payload = payload.clone();
                 async move { client.set_cluster_options(&payload).await }
             })
@@ -1736,7 +1738,7 @@ async fn run_notifications(
                 ));
             }
             let target_owned = trimmed.to_string();
-            run_cluster_op(cfg, |client| {
+            run_cluster_write_op(cfg, |client| {
                 let target_owned = target_owned.clone();
                 async move { client.test_notification_target(&target_owned).await }
             })

@@ -8,7 +8,7 @@ use crate::cli::{
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text};
 use crate::commands::tasks::parse_upid_node;
-use crate::commands::{run_cluster_op, run_cluster_op_with_client};
+use crate::commands::{run_cluster_op, run_cluster_write_op, run_cluster_write_op_with_client};
 use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::write_output;
@@ -138,7 +138,7 @@ async fn run_zones_create(
     out: &mut dyn Write,
 ) -> Result<()> {
     let payload = build_sdn_zone_create_payload(&args)?;
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let payload = payload.clone();
         async move { client.create_sdn_zone(&payload).await }
     })
@@ -161,7 +161,7 @@ async fn run_zones_rm(zone: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> 
         ));
     }
     let zone_owned = trimmed.to_string();
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let zone_owned = zone_owned.clone();
         async move { client.delete_sdn_zone(&zone_owned).await }
     })
@@ -232,7 +232,7 @@ async fn run_vnets_create(
     out: &mut dyn Write,
 ) -> Result<()> {
     let payload = build_sdn_vnet_create_payload(&args)?;
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let payload = payload.clone();
         async move { client.create_sdn_vnet(&payload).await }
     })
@@ -255,7 +255,7 @@ async fn run_vnets_rm(vnet: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> 
         ));
     }
     let vnet_owned = trimmed.to_string();
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let vnet_owned = vnet_owned.clone();
         async move { client.delete_sdn_vnet(&vnet_owned).await }
     })
@@ -266,7 +266,7 @@ async fn run_vnets_rm(vnet: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> 
 async fn run_apply(wait: bool, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     let coord = MultiNodeCoordinator::from_config(cfg);
     let (result, used_node, client) =
-        run_cluster_op_with_client(cfg, |client, _| async move { client.apply_sdn().await })
+        run_cluster_write_op_with_client(cfg, |client, _| async move { client.apply_sdn().await })
             .await?;
 
     let task_status = if wait {

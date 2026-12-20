@@ -12,7 +12,7 @@ use crate::cli::{
     AccessUsersCommands,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text};
-use crate::commands::{resolve_secret_input, run_cluster_op};
+use crate::commands::{resolve_secret_input, run_cluster_op, run_cluster_write_op};
 use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
@@ -206,7 +206,7 @@ async fn run_users_create(
     out: &mut dyn Write,
 ) -> Result<()> {
     let payload = build_user_create_payload(&args)?;
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let payload = payload.clone();
         async move { client.create_user(&payload).await }
     })
@@ -222,7 +222,7 @@ async fn run_users_rm(userid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -
         ));
     }
     let user_owned = trimmed.to_string();
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let user_owned = user_owned.clone();
         async move { client.delete_user(&user_owned).await }
     })
@@ -267,7 +267,7 @@ async fn run_roles_create(
     }
     let role_owned = roleid.to_string();
     let privs_owned = privs.to_string();
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let role_owned = role_owned.clone();
         let privs_owned = privs_owned.clone();
         async move { client.create_role(&role_owned, &privs_owned).await }
@@ -291,7 +291,7 @@ async fn run_roles_update(
     let role_owned = roleid.to_string();
     let privs_owned = privs.to_string();
     let append = args.append;
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let role_owned = role_owned.clone();
         let privs_owned = privs_owned.clone();
         async move { client.update_role(&role_owned, &privs_owned, append).await }
@@ -308,7 +308,7 @@ async fn run_roles_rm(roleid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -
         ));
     }
     let role_owned = trimmed.to_string();
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let role_owned = role_owned.clone();
         async move { client.delete_role(&role_owned).await }
     })
@@ -397,7 +397,7 @@ async fn run_acls_set(
     out: &mut dyn Write,
 ) -> Result<()> {
     let payload = build_acl_set_payload(&args)?;
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let payload = payload.clone();
         async move { client.update_acl(&payload).await }
     })
@@ -480,7 +480,7 @@ async fn run_token_create(
     let payload = Value::Object(map);
     let user_owned = userid.to_string();
     let tok_owned = tokenid.to_string();
-    let created = run_cluster_op(cfg, |client| {
+    let created = run_cluster_write_op(cfg, |client| {
         let user_owned = user_owned.clone();
         let tok_owned = tok_owned.clone();
         let payload = payload.clone();
@@ -532,7 +532,7 @@ async fn run_token_rm(
     }
     let user_owned = user.to_string();
     let tok_owned = tok.to_string();
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let user_owned = user_owned.clone();
         let tok_owned = tok_owned.clone();
         async move { client.delete_user_token(&user_owned, &tok_owned).await }
@@ -582,7 +582,7 @@ async fn run_groups_create(
         map.insert("comment".to_string(), Value::String(c.to_string()));
     }
     let payload = Value::Object(map);
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let payload = payload.clone();
         async move { client.create_group(&payload).await }
     })
@@ -613,7 +613,7 @@ async fn run_groups_update(
     }
     let payload = Value::Object(map);
     let group_owned = trimmed.to_string();
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let group_owned = group_owned.clone();
         let payload = payload.clone();
         async move { client.update_group(&group_owned, &payload).await }
@@ -630,7 +630,7 @@ async fn run_groups_rm(groupid: &str, cfg: &ResolvedConfig, out: &mut dyn Write)
         ));
     }
     let group_owned = trimmed.to_string();
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let group_owned = group_owned.clone();
         async move { client.delete_group(&group_owned).await }
     })
@@ -709,7 +709,7 @@ async fn run_domains_sync(
 ) -> Result<()> {
     let payload = build_domain_sync_payload(&args)?;
     let realm_owned = args.realm.trim().to_string();
-    let res = run_cluster_op(cfg, |client| {
+    let res = run_cluster_write_op(cfg, |client| {
         let realm_owned = realm_owned.clone();
         let payload = payload.clone();
         async move { client.sync_domain(&realm_owned, &payload).await }

@@ -9,7 +9,7 @@ use crate::cli::{
     FirewallRulePayloadArgs, FirewallRulesCommands, FirewallScope, FirewallTargetArgs,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text, resolve_single_node};
-use crate::commands::run_cluster_op;
+use crate::commands::{run_cluster_op, run_cluster_write_op};
 use crate::config::{resolve_alias, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
@@ -118,6 +118,17 @@ impl FirewallTarget {
         match &self.pinned_client {
             Some(client) => op(client.clone()).await,
             None => run_cluster_op(cfg, op).await,
+        }
+    }
+
+    async fn run_write<T, F, Fut>(&self, cfg: &ResolvedConfig, mut op: F) -> Result<T>
+    where
+        F: FnMut(ProxmoxClient) -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        match &self.pinned_client {
+            Some(client) => op(client.clone()).await,
+            None => run_cluster_write_op(cfg, op).await,
         }
     }
 }
@@ -372,7 +383,7 @@ async fn run_rules_add(
     let target = resolve_firewall_target(&args.target, cfg).await?;
     let payload = build_firewall_rule_payload(&args.rule)?;
     target
-        .run(cfg, |client| {
+        .run_write(cfg, |client| {
             let base_path = target.base_path.clone();
             let payload = payload.clone();
             async move { client.add_firewall_rule(&base_path, &payload).await }
@@ -390,7 +401,7 @@ async fn run_rules_rm(
     let target = resolve_firewall_target(&args.target, cfg).await?;
     let pos = args.pos;
     target
-        .run(cfg, |client| {
+        .run_write(cfg, |client| {
             let base_path = target.base_path.clone();
             async move { client.delete_firewall_rule(&base_path, pos).await }
         })
@@ -458,7 +469,7 @@ async fn run_aliases_create(
     }
     let payload = Value::Object(map);
     target
-        .run(cfg, |client| {
+        .run_write(cfg, |client| {
             let base_path = target.base_path.clone();
             let payload = payload.clone();
             async move { client.create_firewall_alias(&base_path, &payload).await }
@@ -491,7 +502,7 @@ async fn run_aliases_update(
     let payload = Value::Object(map);
     let name_owned = name.to_string();
     target
-        .run(cfg, |client| {
+        .run_write(cfg, |client| {
             let base_path = target.base_path.clone();
             let name_owned = name_owned.clone();
             let payload = payload.clone();
@@ -519,7 +530,7 @@ async fn run_aliases_rm(
     let target = resolve_firewall_target(&args.target, cfg).await?;
     let name_owned = name.to_string();
     target
-        .run(cfg, |client| {
+        .run_write(cfg, |client| {
             let base_path = target.base_path.clone();
             let name_owned = name_owned.clone();
             async move { client.delete_firewall_alias(&base_path, &name_owned).await }
@@ -556,7 +567,7 @@ async fn run_groups_create(
     }
     let name_owned = trimmed.to_string();
     let comment_owned = comment.map(ToString::to_string);
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let name_owned = name_owned.clone();
         let comment_owned = comment_owned.clone();
         async move {
@@ -577,7 +588,7 @@ async fn run_groups_rm(name: &str, cfg: &ResolvedConfig, out: &mut dyn Write) ->
         ));
     }
     let name_owned = trimmed.to_string();
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let name_owned = name_owned.clone();
         async move { client.delete_security_group(&name_owned).await }
     })
@@ -605,7 +616,7 @@ async fn run_group_rules_add(
     let trimmed = group.trim();
     let payload = build_firewall_rule_payload(&rule_args)?;
     let group_owned = trimmed.to_string();
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let group_owned = group_owned.clone();
         let payload = payload.clone();
         async move { client.add_security_group_rule(&group_owned, &payload).await }
@@ -627,7 +638,7 @@ async fn run_group_rules_rm(
 ) -> Result<()> {
     let trimmed = group.trim();
     let group_owned = trimmed.to_string();
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let group_owned = group_owned.clone();
         async move { client.delete_security_group_rule(&group_owned, pos).await }
     })
@@ -760,7 +771,7 @@ async fn run_options_set(
     let payload = build_firewall_options_payload(&args)?;
     let target = resolve_firewall_target(&args.target, cfg).await?;
     target
-        .run(cfg, |client| {
+        .run_write(cfg, |client| {
             let base_path = target.base_path.clone();
             let payload = payload.clone();
             async move { client.set_firewall_options(&base_path, &payload).await }
@@ -821,7 +832,7 @@ async fn run_ipset_create(
     }
     let payload = Value::Object(map);
     target
-        .run(cfg, |client| {
+        .run_write(cfg, |client| {
             let base_path = target.base_path.clone();
             let payload = payload.clone();
             async move { client.create_firewall_ipset(&base_path, &payload).await }
@@ -845,7 +856,7 @@ async fn run_ipset_rm(
     let name_owned = name.to_string();
     let force = args.force;
     target
-        .run(cfg, |client| {
+        .run_write(cfg, |client| {
             let base_path = target.base_path.clone();
             let name_owned = name_owned.clone();
             async move {
@@ -928,7 +939,7 @@ async fn run_ipset_add_entry(
     let payload = Value::Object(map);
     let name_owned = name.to_string();
     target
-        .run(cfg, |client| {
+        .run_write(cfg, |client| {
             let base_path = target.base_path.clone();
             let name_owned = name_owned.clone();
             let payload = payload.clone();
@@ -966,7 +977,7 @@ async fn run_ipset_rm_entry(
     let name_owned = name.to_string();
     let cidr_owned = cidr.to_string();
     target
-        .run(cfg, |client| {
+        .run_write(cfg, |client| {
             let base_path = target.base_path.clone();
             let name_owned = name_owned.clone();
             let cidr_owned = cidr_owned.clone();

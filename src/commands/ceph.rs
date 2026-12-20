@@ -4,7 +4,9 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use crate::cli::{CephArgs, CephCommands, CephPoolCreateArgs, CephPoolRmArgs, CephPoolsCommands};
-use crate::commands::node::{insert_extra_json_pairs, opt_text, resolve_single_node};
+use crate::commands::node::{
+    insert_extra_json_pairs, opt_text, resolve_node_filter, resolve_single_node,
+};
 use crate::commands::run_cluster_op;
 use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
@@ -41,7 +43,7 @@ async fn fetch_ceph_status(
     node_arg: Option<&str>,
     cfg: &ResolvedConfig,
 ) -> Result<(Value, String)> {
-    let target_node = node_arg.or(cfg.default_node.as_deref());
+    let target_node = resolve_node_filter(cfg, node_arg)?;
     let coord = MultiNodeCoordinator::from_config(cfg);
     match target_node {
         Some(node_name) => {

@@ -559,25 +559,20 @@ impl MultiNodeCoordinator {
         Ok((merge_cluster_statuses(statuses), warnings))
     }
 
-    /// Execute an operation sequentially across selected nodes, failing over only on reachability errors.
-    ///
-    /// When `node_filter` (or `cfg.default_node`) pins a single node, no failover occurs.
-    pub async fn run_with_failover<T, F, Fut>(
+    async fn run_targets_with_failover<T, F, Fut>(
         &self,
-        cfg: &ResolvedConfig,
-        node_filter: Option<&str>,
+        targets: &[&NodeConfig],
+        mut warnings: Vec<String>,
         mut op: F,
     ) -> Result<(T, NodeConfig, ProxmoxClient, Vec<String>)>
     where
         F: FnMut(ProxmoxClient, NodeConfig) -> Fut,
         Fut: std::future::Future<Output = Result<T>>,
     {
-        let targets = select_nodes(cfg, node_filter)?;
         let total = targets.len();
-        let mut warnings = Vec::new();
         let mut last_err: Option<PvectlError> = None;
 
-        for (idx, node_cfg) in targets.into_iter().enumerate() {
+        for (idx, &node_cfg) in targets.iter().enumerate() {
             let client = self.client_for_node(node_cfg)?;
             match op(client.clone(), node_cfg.clone()).await {
                 Ok(val) => return Ok((val, node_cfg.clone(), client, warnings)),
@@ -590,6 +585,81 @@ impl MultiNodeCoordinator {
         }
 
         Err(last_err.unwrap_or_else(|| PvectlError::Other("no target nodes available".to_string())))
+    }
+
+    /// Execute an operation sequentially across selected nodes, failing over only on reachability errors.
+    ///
+    /// When `node_filter` (or `cfg.default_node`) pins a single node, no failover occurs.
+    pub async fn run_with_failover<T, F, Fut>(
+        &self,
+        cfg: &ResolvedConfig,
+        node_filter: Option<&str>,
+        op: F,
+    ) -> Result<(T, NodeConfig, ProxmoxClient, Vec<String>)>
+    where
+        F: FnMut(ProxmoxClient, NodeConfig) -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        let targets = select_nodes(cfg, node_filter)?;
+        self.run_targets_with_failover(&targets, Vec::new(), op)
+            .await
+    }
+
+    /// Execute a mutating cluster-scoped operation with cluster-boundary-safe failover.
+    ///
+    /// Single-node configs and explicit `-n/--node` pins run directly without `/cluster/status` probes.
+    /// Unpinned multi-node configs fail over only when every configured node is a verified member of
+    /// the same Proxmox cluster; otherwise an `InvalidInput` error is returned.
+    pub async fn run_write_with_failover<T, F, Fut>(
+        &self,
+        cfg: &ResolvedConfig,
+        node_filter: Option<&str>,
+        op: F,
+    ) -> Result<(T, NodeConfig, ProxmoxClient, Vec<String>)>
+    where
+        F: FnMut(ProxmoxClient, NodeConfig) -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        let targets = select_nodes(cfg, node_filter)?;
+        if targets.len() == 1 {
+            return self
+                .run_targets_with_failover(&targets, Vec::new(), op)
+                .await;
+        }
+
+        let (clusters, warnings) = self.discover_clusters(cfg).await?;
+        if clusters.len() != 1 {
+            let labels: Vec<&str> = clusters.iter().map(|c| c.label.as_str()).collect();
+            return Err(PvectlError::InvalidInput(format!(
+                "multiple independent clusters or standalone nodes configured ({}); specify -n/--node for mutating cluster operations",
+                labels.join(", ")
+            )));
+        }
+
+        let cluster = &clusters[0];
+        if !cluster.clustered {
+            return Err(PvectlError::InvalidInput(format!(
+                "cannot safely run unpinned mutating cluster operation without verified single-cluster membership (reachable target '{}'); specify -n/--node",
+                cluster.label
+            )));
+        }
+
+        let outside: Vec<&str> = targets
+            .iter()
+            .map(|n| n.name.as_str())
+            .filter(|name| !cluster.members.iter().any(|m| m == name))
+            .collect();
+        if !outside.is_empty() {
+            return Err(PvectlError::InvalidInput(format!(
+                "configured node(s) {} do not belong to cluster '{}'; specify -n/--node for mutating cluster operations",
+                outside.join(", "),
+                cluster.label
+            )));
+        }
+
+        let cluster_refs: Vec<&NodeConfig> = cluster.nodes.iter().collect();
+        self.run_targets_with_failover(&cluster_refs, warnings, op)
+            .await
     }
 
     /// Discover independent clusters and standalone nodes across all configured nodes.
@@ -625,7 +695,7 @@ impl MultiNodeCoordinator {
             match res {
                 Ok(entries) => {
                     let status = ClusterStatus::from_entries(&entries);
-                    let (label, key, clustered) = if status.clustered {
+                    let (label, key, clustered, members) = if status.clustered {
                         let label = status
                             .cluster_name
                             .as_deref()
@@ -638,11 +708,11 @@ impl MultiNodeCoordinator {
                         members.sort();
                         members.dedup();
                         let key = format!("cluster:{label}:{}", members.join(","));
-                        (label, key, true)
+                        (label, key, true, members)
                     } else {
                         let label = node_cfg.name.clone();
                         let key = format!("node:{label}");
-                        (label, key, false)
+                        (label, key, false, vec![node_cfg.name.clone()])
                     };
 
                     if let Some(&idx) = key_to_idx.get(&key) {
@@ -654,6 +724,7 @@ impl MultiNodeCoordinator {
                             label,
                             key,
                             clustered,
+                            members,
                             nodes: vec![node_cfg],
                         });
                     }
@@ -677,6 +748,7 @@ impl MultiNodeCoordinator {
                             label,
                             key,
                             clustered: false,
+                            members: vec![node_cfg.name.clone()],
                             nodes: vec![node_cfg],
                         });
                     }
@@ -769,6 +841,7 @@ pub struct ClusterTarget {
     pub label: String,
     pub key: String,
     pub clustered: bool,
+    pub members: Vec<String>,
     pub nodes: Vec<NodeConfig>,
 }
 
@@ -1874,5 +1947,235 @@ mod tests {
         assert_eq!(c403.len(), 1);
         assert_eq!(c403[0].label, "pve09");
         assert!(!c403[0].clustered);
+    }
+
+    #[tokio::test]
+    async fn test_run_write_with_failover_cluster_boundaries() {
+        use serde_json::json;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let env_name = "PVECTL_TEST_WRITE_FAILOVER_MOD_TOK";
+        unsafe { std::env::set_var(env_name, "secret") };
+
+        let dead_uri = closed_loopback_uri();
+        let cluster_a_status = json!({
+            "data": [
+                { "id": "cluster", "type": "cluster", "name": "homelab", "quorate": 1, "nodes": 2 },
+                { "id": "node/pve01", "type": "node", "name": "pve01", "nodeid": 1, "online": 1 },
+                { "id": "node/pve03", "type": "node", "name": "pve03", "nodeid": 2, "online": 1 }
+            ]
+        });
+        let cluster_b_status = json!({
+            "data": [
+                { "id": "cluster", "type": "cluster", "name": "lab-b", "quorate": 1, "nodes": 2 },
+                { "id": "node/pve05", "type": "node", "name": "pve05", "nodeid": 1, "online": 1 },
+                { "id": "node/pve06", "type": "node", "name": "pve06", "nodeid": 2, "online": 1 }
+            ]
+        });
+        let standalone_status = json!({
+            "data": [
+                { "id": "node/pve04", "type": "node", "name": "pve04", "online": 1 }
+            ]
+        });
+
+        let pve01_live = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/status"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&cluster_a_status))
+            .mount(&pve01_live)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/api2/json/cluster/options"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+            .expect(0)
+            .mount(&pve01_live)
+            .await;
+
+        let pve03_live = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/status"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&cluster_a_status))
+            .mount(&pve03_live)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/api2/json/cluster/options"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+            .expect(1)
+            .mount(&pve03_live)
+            .await;
+
+        let pve04_live = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/status"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&standalone_status))
+            .mount(&pve04_live)
+            .await;
+        // Standalone pve04 receives exactly 1 write: the pinned Some("pve04") call below.
+        Mock::given(method("PUT"))
+            .and(path("/api2/json/cluster/options"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+            .expect(1)
+            .mount(&pve04_live)
+            .await;
+
+        let pve06_live = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/status"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&cluster_b_status))
+            .mount(&pve06_live)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/api2/json/cluster/options"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+            .expect(0)
+            .mount(&pve06_live)
+            .await;
+
+        let pve_403 = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/status"))
+            .respond_with(ResponseTemplate::new(403).set_body_string("forbidden"))
+            .mount(&pve_403)
+            .await;
+        Mock::given(method("PUT"))
+            .and(path("/api2/json/cluster/options"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+            .expect(0)
+            .mount(&pve_403)
+            .await;
+
+        let payload = json!({ "keyboard": "en-us" });
+
+        // Pure 2-node cluster (pve01 offline, pve03 online): intra-cluster failover succeeds.
+        let cfg_pure = multi_node_test_cfg(
+            vec![("pve01", &dead_uri), ("pve03", &pve03_live.uri())],
+            env_name,
+        );
+        let coord = MultiNodeCoordinator::from_config(&cfg_pure);
+        let (_, used, _, warnings) = coord
+            .run_write_with_failover(&cfg_pure, None, |client, _| {
+                let payload = payload.clone();
+                async move { client.set_cluster_options(&payload).await }
+            })
+            .await
+            .unwrap();
+        assert_eq!(used.name, "pve03");
+        assert_eq!(warnings.len(), 1);
+
+        // Mixed cluster + standalone with cluster offline: must reject, never write pve04.
+        let cfg_mixed_cluster_down = multi_node_test_cfg(
+            vec![
+                ("pve01", &dead_uri),
+                ("pve03", &dead_uri),
+                ("pve04", &pve04_live.uri()),
+            ],
+            env_name,
+        );
+        let err = match coord
+            .run_write_with_failover(&cfg_mixed_cluster_down, None, |client, _| {
+                let payload = payload.clone();
+                async move { client.set_cluster_options(&payload).await }
+            })
+            .await
+        {
+            Ok(_) => panic!("expected InvalidInput for mixed config with cluster down"),
+            Err(e) => e,
+        };
+        assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+        // Mixed cluster + standalone with all online: must reject.
+        let cfg_mixed_all_up = multi_node_test_cfg(
+            vec![
+                ("pve01", &pve01_live.uri()),
+                ("pve03", &pve03_live.uri()),
+                ("pve04", &pve04_live.uri()),
+            ],
+            env_name,
+        );
+        let err = match coord
+            .run_write_with_failover(&cfg_mixed_all_up, None, |client, _| {
+                let payload = payload.clone();
+                async move { client.set_cluster_options(&payload).await }
+            })
+            .await
+        {
+            Ok(_) => panic!("expected InvalidInput for mixed config with all up"),
+            Err(e) => e,
+        };
+        assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+        // Mixed cluster + standalone with standalone offline: pve04 is outside cluster members -> reject.
+        let cfg_mixed_standalone_down = multi_node_test_cfg(
+            vec![
+                ("pve01", &pve01_live.uri()),
+                ("pve03", &pve03_live.uri()),
+                ("pve04", &dead_uri),
+            ],
+            env_name,
+        );
+        let err = match coord
+            .run_write_with_failover(&cfg_mixed_standalone_down, None, |client, _| {
+                let payload = payload.clone();
+                async move { client.set_cluster_options(&payload).await }
+            })
+            .await
+        {
+            Ok(_) => panic!("expected InvalidInput for mixed config with standalone down"),
+            Err(e) => e,
+        };
+        assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+        // Two independent clusters (cluster A offline, cluster B online): must reject.
+        let cfg_two_clusters = multi_node_test_cfg(
+            vec![
+                ("pve01", &dead_uri),
+                ("pve03", &dead_uri),
+                ("pve05", &dead_uri),
+                ("pve06", &pve06_live.uri()),
+            ],
+            env_name,
+        );
+        let err = match coord
+            .run_write_with_failover(&cfg_two_clusters, None, |client, _| {
+                let payload = payload.clone();
+                async move { client.set_cluster_options(&payload).await }
+            })
+            .await
+        {
+            Ok(_) => panic!("expected InvalidInput for two independent clusters"),
+            Err(e) => e,
+        };
+        assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+        // Multi-node unpinned config where /cluster/status returns 403 (unverified): must reject.
+        let cfg_403 = multi_node_test_cfg(
+            vec![("pve09", &pve_403.uri()), ("pve10", &dead_uri)],
+            env_name,
+        );
+        let err = match coord
+            .run_write_with_failover(&cfg_403, None, |client, _| {
+                let payload = payload.clone();
+                async move { client.set_cluster_options(&payload).await }
+            })
+            .await
+        {
+            Ok(_) => panic!("expected InvalidInput for unverified /cluster/status"),
+            Err(e) => e,
+        };
+        assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+        // Pinned Some("pve04") in mixed config runs directly on pve04 without /cluster/status.
+        let (_, used_pinned, _, w_pinned) = coord
+            .run_write_with_failover(&cfg_mixed_cluster_down, Some("pve04"), |client, _| {
+                let payload = payload.clone();
+                async move { client.set_cluster_options(&payload).await }
+            })
+            .await
+            .unwrap();
+        assert_eq!(used_pinned.name, "pve04");
+        assert!(w_pinned.is_empty());
+
+        unsafe { std::env::remove_var(env_name) };
     }
 }

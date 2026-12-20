@@ -14,7 +14,7 @@ use crate::cli::{
     StorageScanType, StorageUploadArgs,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text};
-use crate::commands::{emit_warnings, resolve_secret_input, run_cluster_op};
+use crate::commands::{emit_warnings, resolve_secret_input, run_cluster_op, run_cluster_write_op};
 use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_bytes, style_status, write_output};
@@ -462,7 +462,7 @@ async fn run_def_add(
     out: &mut dyn Write,
 ) -> Result<()> {
     let payload = build_storage_def_add_payload(&args)?;
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let payload = payload.clone();
         async move { client.add_storage_definition(&payload).await }
     })
@@ -489,7 +489,7 @@ async fn run_def_update(
     }
     let payload = build_storage_def_update_payload(&args)?;
     let storage_owned = storage.to_string();
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let storage_owned = storage_owned.clone();
         let payload = payload.clone();
         async move {
@@ -510,7 +510,7 @@ async fn run_def_rm(storage: &str, cfg: &ResolvedConfig, out: &mut dyn Write) ->
         ));
     }
     let storage_owned = trimmed.to_string();
-    run_cluster_op(cfg, |client| {
+    run_cluster_write_op(cfg, |client| {
         let storage_owned = storage_owned.clone();
         async move { client.delete_storage_definition(&storage_owned).await }
     })
