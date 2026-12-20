@@ -39,7 +39,9 @@ pub async fn run(args: StorageArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -
         Some(StorageCommands::Rm(r)) => run_rm(r, cfg, out).await,
         Some(StorageCommands::Add(a)) => run_def_add(a, cfg, out).await,
         Some(StorageCommands::Update(u)) => run_def_update(u, cfg, out).await,
-        Some(StorageCommands::RmDef { storage }) => run_def_rm(&storage, cfg, out).await,
+        Some(StorageCommands::RmDef { storage, force }) => {
+            run_def_rm(&storage, force, cfg, out).await
+        }
     }
 }
 
@@ -505,11 +507,21 @@ async fn run_def_update(
     render_storage_def_action(storage, "updated", None, cfg.output, out)
 }
 
-async fn run_def_rm(storage: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+async fn run_def_rm(
+    storage: &str,
+    force: bool,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
     let trimmed = storage.trim();
     if trimmed.is_empty() {
         return Err(PvectlError::InvalidInput(
             "storage ID must not be empty".to_string(),
+        ));
+    }
+    if !force {
+        return Err(PvectlError::InvalidInput(
+            "storage rm-def requires --force/--yes to confirm deletion".to_string(),
         ));
     }
     let storage_owned = trimmed.to_string();

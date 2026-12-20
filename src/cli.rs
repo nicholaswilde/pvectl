@@ -2757,6 +2757,9 @@ pub enum StorageCommands {
     RmDef {
         /// Storage definition ID
         storage: String,
+        /// Confirm destructive storage definition removal (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -3231,6 +3234,17 @@ pub struct FirewallTargetArgs {
     pub guest_type: Option<GuestTypeFilter>,
 }
 
+/// Shared firewall target + `--all` selector for read commands (`rules ls`, `aliases ls`, `options get`, `ipset ls`).
+#[derive(Args, Debug, Clone, Default)]
+pub struct FirewallReadTargetArgs {
+    #[command(flatten)]
+    pub target: FirewallTargetArgs,
+
+    /// Aggregate cluster-scoped results across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+}
+
 /// Shared payload arguments for adding a firewall rule or security group rule.
 #[derive(Args, Debug, Clone)]
 pub struct FirewallRulePayloadArgs {
@@ -3324,7 +3338,7 @@ pub enum FirewallCommands {
 /// Arguments for `pvectl firewall log`.
 #[derive(Args, Debug, Clone)]
 pub struct FirewallLogArgs {
-    /// Optional configured Proxmox node name (defaults to -n/--node or sole configured node; conflicts with a different -n/--node)
+    /// Optional configured Proxmox node name (defaults to -n/--node or all nodes; conflicts with a different -n/--node)
     #[arg(id = "target_node", value_name = "NODE")]
     pub node: Option<String>,
 
@@ -3346,8 +3360,12 @@ pub struct FirewallLogArgs {
 }
 
 /// Arguments for `pvectl firewall rules`.
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct FirewallRulesArgs {
+    /// Aggregate cluster-scoped rules across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<FirewallRulesCommands>,
 }
@@ -3356,7 +3374,7 @@ pub struct FirewallRulesArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum FirewallRulesCommands {
     /// List firewall rules
-    Ls(FirewallTargetArgs),
+    Ls(FirewallReadTargetArgs),
     /// Add a firewall rule
     Add(Box<FirewallRuleAddArgs>),
     /// Delete a firewall rule by position
@@ -3385,8 +3403,12 @@ pub struct FirewallRuleRmArgs {
 }
 
 /// Arguments for `pvectl firewall aliases`.
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct FirewallAliasesArgs {
+    /// Aggregate cluster-scoped aliases across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<FirewallAliasesCommands>,
 }
@@ -3395,7 +3417,7 @@ pub struct FirewallAliasesArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum FirewallAliasesCommands {
     /// List firewall aliases
-    Ls(FirewallTargetArgs),
+    Ls(FirewallReadTargetArgs),
     /// Create a firewall alias
     #[command(alias = "add")]
     Create(FirewallAliasCreateArgs),
@@ -3456,8 +3478,12 @@ pub struct FirewallAliasRmArgs {
 }
 
 /// Arguments for `pvectl firewall groups`.
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct FirewallGroupsArgs {
+    /// Aggregate security groups across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<FirewallGroupsCommands>,
 }
@@ -3466,7 +3492,7 @@ pub struct FirewallGroupsArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum FirewallGroupsCommands {
     /// List cluster firewall security groups
-    Ls,
+    Ls(AllClustersArgs),
     /// Create a cluster firewall security group
     #[command(alias = "add")]
     Create {
@@ -3493,6 +3519,10 @@ pub struct FirewallGroupRulesArgs {
     /// Security group name
     pub group: String,
 
+    /// Aggregate security group rules across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<FirewallGroupRulesCommands>,
 }
@@ -3501,7 +3531,7 @@ pub struct FirewallGroupRulesArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum FirewallGroupRulesCommands {
     /// List rules in the security group
-    Ls,
+    Ls(AllClustersArgs),
     /// Add a rule to the security group
     Add(Box<FirewallRulePayloadArgs>),
     /// Delete a rule from the security group by position
@@ -4763,8 +4793,12 @@ pub struct VmAgentSetPasswordArgs {
 }
 
 /// Arguments for `pvectl firewall options`.
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct FirewallOptionsArgs {
+    /// Aggregate cluster-scoped firewall options across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<FirewallOptionsCommands>,
 }
@@ -4773,7 +4807,7 @@ pub struct FirewallOptionsArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum FirewallOptionsCommands {
     /// Read firewall options
-    Get(FirewallTargetArgs),
+    Get(FirewallReadTargetArgs),
     /// Update firewall options
     Set(Box<FirewallOptionsSetArgs>),
 }
@@ -4846,8 +4880,12 @@ pub struct FirewallOptionsSetArgs {
 }
 
 /// Arguments for `pvectl firewall ipset`.
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct FirewallIpsetArgs {
+    /// Aggregate cluster-scoped IP sets across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
     #[command(subcommand)]
     pub command: Option<FirewallIpsetCommands>,
 }
@@ -4856,7 +4894,7 @@ pub struct FirewallIpsetArgs {
 #[derive(Subcommand, Debug, Clone)]
 pub enum FirewallIpsetCommands {
     /// List firewall IP sets
-    Ls(FirewallTargetArgs),
+    Ls(FirewallReadTargetArgs),
     /// Create a firewall IP set
     Create(FirewallIpsetCreateArgs),
     /// Delete a firewall IP set
@@ -4912,6 +4950,10 @@ pub struct FirewallIpsetEntriesArgs {
 
     /// IP set name
     pub name: String,
+
+    /// Aggregate cluster-scoped IP set entries across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
 }
 
 /// Arguments for `pvectl firewall ipset add-entry`.
@@ -7888,7 +7930,8 @@ mod tests {
             .command,
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Rules(FirewallRulesArgs {
-                    command: Some(FirewallRulesCommands::Add(_))
+                    command: Some(FirewallRulesCommands::Add(_)),
+                    ..
                 })
             })
         ));
@@ -7905,7 +7948,8 @@ mod tests {
             .command,
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Aliases(FirewallAliasesArgs {
-                    command: Some(FirewallAliasesCommands::Create(_))
+                    command: Some(FirewallAliasesCommands::Create(_)),
+                    ..
                 })
             })
         ));
@@ -7926,7 +7970,8 @@ mod tests {
             .command,
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Groups(FirewallGroupsArgs {
-                    command: Some(FirewallGroupsCommands::Rules(ref gr_args))
+                    command: Some(FirewallGroupsCommands::Rules(ref gr_args)),
+                    ..
                 })
             }) if matches!(gr_args.command, Some(FirewallGroupRulesCommands::Add(_)))
         ));
@@ -8077,10 +8122,24 @@ mod tests {
                 .unwrap()
                 .command,
             Commands::Storage(StorageArgs {
-                command: Some(StorageCommands::RmDef { .. }),
+                command: Some(StorageCommands::RmDef { force: false, .. }),
                 ..
             })
         ));
+        for flag in ["-f", "--force", "-y", "--yes"] {
+            assert!(
+                matches!(
+                    Cli::try_parse_from(["pvectl", "storage", "rm-def", "nfs-bak", flag])
+                        .unwrap()
+                        .command,
+                    Commands::Storage(StorageArgs {
+                        command: Some(StorageCommands::RmDef { force: true, .. }),
+                        ..
+                    })
+                ),
+                "expected force=true for storage rm-def {flag}"
+            );
+        }
         assert!(matches!(
             Cli::try_parse_from([
                 "pvectl",
@@ -8591,7 +8650,8 @@ mod tests {
             .command,
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Options(FirewallOptionsArgs {
-                    command: Some(FirewallOptionsCommands::Set(_))
+                    command: Some(FirewallOptionsCommands::Set(_)),
+                    ..
                 })
             })
         ));
@@ -8610,7 +8670,8 @@ mod tests {
             .command,
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Ipset(FirewallIpsetArgs {
-                    command: Some(FirewallIpsetCommands::AddEntry(_))
+                    command: Some(FirewallIpsetCommands::AddEntry(_)),
+                    ..
                 })
             })
         ));
@@ -8807,6 +8868,7 @@ mod tests {
                     command:
                         FirewallCommands::Ipset(FirewallIpsetArgs {
                             command: Some(FirewallIpsetCommands::Rm(args)),
+                            ..
                         }),
                 }) => {
                     assert!(args.force, "expected force=true for {flag}");
@@ -8834,12 +8896,42 @@ mod tests {
                 command:
                     FirewallCommands::Ipset(FirewallIpsetArgs {
                         command: Some(FirewallIpsetCommands::Rm(args)),
+                        ..
                     }),
             }) => {
                 assert!(args.force);
                 assert!(args.force_referenced);
             }
             other => panic!("unexpected command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_firewall_all_flag_parsing() {
+        let cases: &[&[&str]] = &[
+            &["pvectl", "firewall", "rules", "--all"],
+            &["pvectl", "firewall", "rules", "ls", "--all"],
+            &["pvectl", "firewall", "aliases", "--all"],
+            &["pvectl", "firewall", "aliases", "ls", "--all"],
+            &["pvectl", "firewall", "groups", "--all"],
+            &["pvectl", "firewall", "groups", "ls", "--all"],
+            &["pvectl", "firewall", "groups", "--all", "rules", "web"],
+            &["pvectl", "firewall", "groups", "rules", "web", "--all"],
+            &[
+                "pvectl", "firewall", "groups", "rules", "web", "ls", "--all",
+            ],
+            &["pvectl", "firewall", "options", "--all"],
+            &["pvectl", "firewall", "options", "get", "--all"],
+            &["pvectl", "firewall", "ipset", "--all"],
+            &["pvectl", "firewall", "ipset", "ls", "--all"],
+            &["pvectl", "firewall", "ipset", "--all", "entries", "nets"],
+            &["pvectl", "firewall", "ipset", "entries", "nets", "--all"],
+        ];
+        for argv in cases {
+            assert!(
+                Cli::try_parse_from(*argv).is_ok(),
+                "failed to parse {argv:?}"
+            );
         }
     }
 }

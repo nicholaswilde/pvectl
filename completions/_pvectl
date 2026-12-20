@@ -7342,6 +7342,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate cluster-scoped rules across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -7370,6 +7371,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate cluster-scoped results across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -7478,6 +7480,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate cluster-scoped aliases across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -7506,6 +7509,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate cluster-scoped results across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -7631,6 +7635,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate security groups across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -7656,6 +7661,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate results across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -7710,6 +7716,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate security group rules across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -7736,6 +7743,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate results across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -7902,6 +7910,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate cluster-scoped firewall options across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -7930,6 +7939,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate cluster-scoped results across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -8014,6 +8024,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate cluster-scoped IP sets across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -8042,6 +8053,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate cluster-scoped results across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -8110,6 +8122,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate cluster-scoped IP set entries across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -8230,7 +8243,7 @@ _arguments "${_arguments_options[@]}" : \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::target_node -- Optional configured Proxmox node name (defaults to -n/--node or sole configured node; conflicts with a different -n/--node):_default' \
+'::target_node -- Optional configured Proxmox node name (defaults to -n/--node or all nodes; conflicts with a different -n/--node):_default' \
 && ret=0
 ;;
 (help)
@@ -10336,6 +10349,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive storage definition removal (required safety guard)]' \
+'-y[Confirm destructive storage definition removal (required safety guard)]' \
+'--force[Confirm destructive storage definition removal (required safety guard)]' \
+'--yes[Confirm destructive storage definition removal (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \

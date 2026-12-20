@@ -962,7 +962,7 @@ pub fn merge_cluster_statuses_with_warnings(
                 ));
             }
             warnings.push(format!(
-                "cluster status showing '{selected_label}' only; omitted {} (use -n/--node <NODE> to inspect individually)",
+                "cluster status showing '{selected_label}' only; omitted {} (use --all to view all clusters/nodes or -n/--node <NODE> to inspect individually)",
                 parts.join(" and ")
             ));
         }
@@ -1608,6 +1608,8 @@ mod tests {
         assert_eq!(mixed_warn.len(), 1);
         assert!(mixed_warn[0].contains("pxe01"));
         assert!(mixed_warn[0].contains("pve04"));
+        assert!(mixed_warn[0].contains("--all"));
+        assert!(mixed_warn[0].contains("-n/--node"));
         assert!(!mixed_warn[0].contains("cluster(s):"));
 
         // Two independent clusters + standalone -> warning mentions omitted cluster and standalone.
@@ -1617,6 +1619,8 @@ mod tests {
         assert_eq!(multi_warn.len(), 1);
         assert!(multi_warn[0].contains("pxe02"));
         assert!(multi_warn[0].contains("pve04"));
+        assert!(multi_warn[0].contains("--all"));
+        assert!(multi_warn[0].contains("-n/--node"));
 
         // All standalone -> no warnings.
         let (all_solo, solo_warn) = merge_cluster_statuses_with_warnings(vec![

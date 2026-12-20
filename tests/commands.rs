@@ -29,32 +29,32 @@ use pvectl::cli::{
     FirewallGroupRulesCommands, FirewallGroupsArgs, FirewallGroupsCommands,
     FirewallIpsetAddEntryArgs, FirewallIpsetArgs, FirewallIpsetCommands, FirewallIpsetCreateArgs,
     FirewallIpsetEntriesArgs, FirewallIpsetRmArgs, FirewallIpsetRmEntryArgs, FirewallLogArgs,
-    FirewallOptionsArgs, FirewallOptionsCommands, FirewallOptionsSetArgs, FirewallRuleAddArgs,
-    FirewallRulePayloadArgs, FirewallRuleRmArgs, FirewallRulesArgs, FirewallRulesCommands,
-    FirewallScope, FirewallTargetArgs, GuestBackupArgs, GuestCloneArgs, GuestConsoleArgs,
-    GuestMigrateArgs, GuestNetAddArgs, GuestNetArgs, GuestNetCommands, GuestPendingArgs,
-    GuestPowerArgs, GuestResizeArgs, GuestRmArgs, GuestSetArgs, GuestStatsArgs, GuestTagArgs,
-    GuestTagCommands, GuestTypeFilter, GuestWaitArgs, IpArgs, LogLevel, LogsArgs, LsArgs,
-    NodeAptArgs, NodeAptCommands, NodeArgs, NodeCertArgs, NodeCertCommands, NodeCertUploadArgs,
-    NodeCommands, NodeDisksArgs, NodeDisksCommands, NodeDisksLsArgs, NodeDisksSmartArgs,
-    NodeDisksWipeArgs, NodeDisksZfsArgs, NodeDisksZfsCommands, NodeDisksZfsCreateArgs, NodeDnsArgs,
-    NodeDnsCommands, NodeDnsSetArgs, NodeExecArgs, NodeHostsArgs, NodeHostsCommands,
-    NodeHostsSetArgs, NodeJournalArgs, NodeNetArgs, NodeNetBondArgs, NodeNetBridgeArgs,
-    NodeNetCommands, NodeNetUpdateArgs, NodePciArgs, NodePowerArgs, NodePowerCommands,
-    NodePullArgs, NodePushArgs, NodeRepoArgs, NodeRepoCommands, NodeServiceActionArgs,
-    NodeServicesArgs, NodeServicesCommands, NodeStatsArgs, NodeSubscriptionArgs,
-    NodeSubscriptionCommands, NodeTimeArgs, NodeTimeCommands, NodeUsbArgs, PullArgs, PushArgs,
-    ResolveArgs, ResourceTypeFilter, RrdTimeframe, SdnArgs, SdnCommands, SdnVnetCreateArgs,
-    SdnVnetsArgs, SdnVnetsCommands, SdnZoneCreateArgs, SdnZonesArgs, SdnZonesCommands, SnapArgs,
-    SnapCommands, StatusFilter, StorageArgs, StorageCommands, StorageContentArgs,
-    StorageDefAddArgs, StorageDefUpdateArgs, StorageDefsArgs, StorageDownloadArgs,
-    StoragePruneBackupsArgs, StorageRmArgs, StorageScanArgs, StorageScanType, StorageUploadArgs,
-    StorageUploadContent, TaskStatusFilter, TasksArgs, TasksCommands, TemplatesArgs,
-    TemplatesCommands, TemplatesPruneArgs, TemplatesRefreshArgs, TemplatesUploadArgs, VmAgentArgs,
-    VmAgentCommands, VmAgentSetPasswordArgs, VmArgs, VmCloudinitArgs, VmCloudinitCommands,
-    VmCloudinitSetArgs, VmCommands, VmCreateArgs, VmDiskAddArgs, VmDiskArgs, VmDiskCommands,
-    VmMoveDiskArgs, VmPciAddArgs, VmPciArgs, VmPciCommands, VmRestoreArgs, VmUsbAddArgs, VmUsbArgs,
-    VmUsbCommands, WakeArgs,
+    FirewallOptionsArgs, FirewallOptionsCommands, FirewallOptionsSetArgs, FirewallReadTargetArgs,
+    FirewallRuleAddArgs, FirewallRulePayloadArgs, FirewallRuleRmArgs, FirewallRulesArgs,
+    FirewallRulesCommands, FirewallScope, FirewallTargetArgs, GuestBackupArgs, GuestCloneArgs,
+    GuestConsoleArgs, GuestMigrateArgs, GuestNetAddArgs, GuestNetArgs, GuestNetCommands,
+    GuestPendingArgs, GuestPowerArgs, GuestResizeArgs, GuestRmArgs, GuestSetArgs, GuestStatsArgs,
+    GuestTagArgs, GuestTagCommands, GuestTypeFilter, GuestWaitArgs, IpArgs, LogLevel, LogsArgs,
+    LsArgs, NodeAptArgs, NodeAptCommands, NodeArgs, NodeCertArgs, NodeCertCommands,
+    NodeCertUploadArgs, NodeCommands, NodeDisksArgs, NodeDisksCommands, NodeDisksLsArgs,
+    NodeDisksSmartArgs, NodeDisksWipeArgs, NodeDisksZfsArgs, NodeDisksZfsCommands,
+    NodeDisksZfsCreateArgs, NodeDnsArgs, NodeDnsCommands, NodeDnsSetArgs, NodeExecArgs,
+    NodeHostsArgs, NodeHostsCommands, NodeHostsSetArgs, NodeJournalArgs, NodeNetArgs,
+    NodeNetBondArgs, NodeNetBridgeArgs, NodeNetCommands, NodeNetUpdateArgs, NodePciArgs,
+    NodePowerArgs, NodePowerCommands, NodePullArgs, NodePushArgs, NodeRepoArgs, NodeRepoCommands,
+    NodeServiceActionArgs, NodeServicesArgs, NodeServicesCommands, NodeStatsArgs,
+    NodeSubscriptionArgs, NodeSubscriptionCommands, NodeTimeArgs, NodeTimeCommands, NodeUsbArgs,
+    PullArgs, PushArgs, ResolveArgs, ResourceTypeFilter, RrdTimeframe, SdnArgs, SdnCommands,
+    SdnVnetCreateArgs, SdnVnetsArgs, SdnVnetsCommands, SdnZoneCreateArgs, SdnZonesArgs,
+    SdnZonesCommands, SnapArgs, SnapCommands, StatusFilter, StorageArgs, StorageCommands,
+    StorageContentArgs, StorageDefAddArgs, StorageDefUpdateArgs, StorageDefsArgs,
+    StorageDownloadArgs, StoragePruneBackupsArgs, StorageRmArgs, StorageScanArgs, StorageScanType,
+    StorageUploadArgs, StorageUploadContent, TaskStatusFilter, TasksArgs, TasksCommands,
+    TemplatesArgs, TemplatesCommands, TemplatesPruneArgs, TemplatesRefreshArgs,
+    TemplatesUploadArgs, VmAgentArgs, VmAgentCommands, VmAgentSetPasswordArgs, VmArgs,
+    VmCloudinitArgs, VmCloudinitCommands, VmCloudinitSetArgs, VmCommands, VmCreateArgs,
+    VmDiskAddArgs, VmDiskArgs, VmDiskCommands, VmMoveDiskArgs, VmPciAddArgs, VmPciArgs,
+    VmPciCommands, VmRestoreArgs, VmUsbAddArgs, VmUsbArgs, VmUsbCommands, WakeArgs,
 };
 use pvectl::config::{
     load_config, local_config_path, normalize_api_token, normalize_api_token_with_id,
@@ -13420,37 +13420,50 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
 
     for (cmd, node_override) in [
         (
-            FirewallCommands::Rules(FirewallRulesArgs { command: None }),
+            FirewallCommands::Rules(FirewallRulesArgs {
+                all: false,
+                command: None,
+            }),
             None,
         ),
         (
             FirewallCommands::Rules(FirewallRulesArgs {
-                command: Some(FirewallRulesCommands::Ls(FirewallTargetArgs::default())),
+                all: false,
+                command: Some(FirewallRulesCommands::Ls(FirewallReadTargetArgs::default())),
             }),
             Some("pve04"),
         ),
         (
             FirewallCommands::Rules(FirewallRulesArgs {
-                command: Some(FirewallRulesCommands::Ls(FirewallTargetArgs {
-                    scope: Some(FirewallScope::Cluster),
-                    guest: None,
-                    guest_type: None,
+                all: false,
+                command: Some(FirewallRulesCommands::Ls(FirewallReadTargetArgs {
+                    target: FirewallTargetArgs {
+                        scope: Some(FirewallScope::Cluster),
+                        guest: None,
+                        guest_type: None,
+                    },
+                    all: false,
                 })),
             }),
             Some("pve04"),
         ),
         (
             FirewallCommands::Rules(FirewallRulesArgs {
-                command: Some(FirewallRulesCommands::Ls(FirewallTargetArgs {
-                    scope: None,
-                    guest: Some("101".into()),
-                    guest_type: Some(GuestTypeFilter::Lxc),
+                all: false,
+                command: Some(FirewallRulesCommands::Ls(FirewallReadTargetArgs {
+                    target: FirewallTargetArgs {
+                        scope: None,
+                        guest: Some("101".into()),
+                        guest_type: Some(GuestTypeFilter::Lxc),
+                    },
+                    all: false,
                 })),
             }),
             Some("pve04"),
         ),
         (
             FirewallCommands::Rules(FirewallRulesArgs {
+                all: false,
                 command: Some(FirewallRulesCommands::Add(Box::new(FirewallRuleAddArgs {
                     target: FirewallTargetArgs::default(),
                     rule: FirewallRulePayloadArgs {
@@ -13475,6 +13488,7 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         ),
         (
             FirewallCommands::Rules(FirewallRulesArgs {
+                all: false,
                 command: Some(FirewallRulesCommands::Rm(FirewallRuleRmArgs {
                     pos: 0,
                     target: FirewallTargetArgs::default(),
@@ -13483,11 +13497,15 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
             None,
         ),
         (
-            FirewallCommands::Aliases(FirewallAliasesArgs { command: None }),
+            FirewallCommands::Aliases(FirewallAliasesArgs {
+                all: false,
+                command: None,
+            }),
             None,
         ),
         (
             FirewallCommands::Aliases(FirewallAliasesArgs {
+                all: false,
                 command: Some(FirewallAliasesCommands::Create(FirewallAliasCreateArgs {
                     name: "lan".into(),
                     cidr: "192.168.1.0/24".into(),
@@ -13499,6 +13517,7 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         ),
         (
             FirewallCommands::Aliases(FirewallAliasesArgs {
+                all: false,
                 command: Some(FirewallAliasesCommands::Update(FirewallAliasUpdateArgs {
                     name: "lan".into(),
                     cidr: "10.0.0.0/8".into(),
@@ -13511,6 +13530,7 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         ),
         (
             FirewallCommands::Aliases(FirewallAliasesArgs {
+                all: false,
                 command: Some(FirewallAliasesCommands::Rm(FirewallAliasRmArgs {
                     name: "lan".into(),
                     target: FirewallTargetArgs::default(),
@@ -13519,11 +13539,15 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
             None,
         ),
         (
-            FirewallCommands::Groups(FirewallGroupsArgs { command: None }),
+            FirewallCommands::Groups(FirewallGroupsArgs {
+                all: false,
+                command: None,
+            }),
             None,
         ),
         (
             FirewallCommands::Groups(FirewallGroupsArgs {
+                all: false,
                 command: Some(FirewallGroupsCommands::Create {
                     name: "web".into(),
                     comment: Some("web".into()),
@@ -13533,9 +13557,11 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         ),
         (
             FirewallCommands::Groups(FirewallGroupsArgs {
+                all: false,
                 command: Some(FirewallGroupsCommands::Rules(Box::new(
                     FirewallGroupRulesArgs {
                         group: "web".into(),
+                        all: false,
                         command: None,
                     },
                 ))),
@@ -13544,9 +13570,11 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         ),
         (
             FirewallCommands::Groups(FirewallGroupsArgs {
+                all: false,
                 command: Some(FirewallGroupsCommands::Rules(Box::new(
                     FirewallGroupRulesArgs {
                         group: "web".into(),
+                        all: false,
                         command: Some(FirewallGroupRulesCommands::Add(Box::new(
                             FirewallRulePayloadArgs {
                                 direction: "in".into(),
@@ -13572,9 +13600,11 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         ),
         (
             FirewallCommands::Groups(FirewallGroupsArgs {
+                all: false,
                 command: Some(FirewallGroupsCommands::Rules(Box::new(
                     FirewallGroupRulesArgs {
                         group: "web".into(),
+                        all: false,
                         command: Some(FirewallGroupRulesCommands::Rm { pos: 0 }),
                     },
                 ))),
@@ -13583,6 +13613,7 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         ),
         (
             FirewallCommands::Groups(FirewallGroupsArgs {
+                all: false,
                 command: Some(FirewallGroupsCommands::Rm { name: "web".into() }),
             }),
             None,
@@ -14065,6 +14096,7 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         }),
         StorageCommands::RmDef {
             storage: "nfs-bak".into(),
+            force: true,
         },
     ] {
         let mut out = Vec::new();
@@ -14994,6 +15026,7 @@ async fn test_tier4_commands_end_to_end() {
         sample_cli(
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Options(FirewallOptionsArgs {
+                    all: false,
                     command: Some(FirewallOptionsCommands::Set(Box::new(
                         FirewallOptionsSetArgs {
                             target: FirewallTargetArgs {
@@ -15038,6 +15071,7 @@ async fn test_tier4_commands_end_to_end() {
         sample_cli(
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                    all: false,
                     command: Some(FirewallIpsetCommands::RmEntry(FirewallIpsetRmEntryArgs {
                         target: FirewallTargetArgs {
                             scope: Some(FirewallScope::Cluster),
@@ -15322,6 +15356,7 @@ async fn test_tier4_commands_end_to_end() {
     for cmd in [
         Commands::Firewall(FirewallArgs {
             command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                all: false,
                 command: Some(FirewallIpsetCommands::Create(FirewallIpsetCreateArgs {
                     target: FirewallTargetArgs {
                         scope: Some(FirewallScope::Cluster),
@@ -15335,6 +15370,7 @@ async fn test_tier4_commands_end_to_end() {
         }),
         Commands::Firewall(FirewallArgs {
             command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                all: false,
                 command: Some(FirewallIpsetCommands::Entries(FirewallIpsetEntriesArgs {
                     target: FirewallTargetArgs {
                         scope: Some(FirewallScope::Cluster),
@@ -15342,11 +15378,13 @@ async fn test_tier4_commands_end_to_end() {
                         guest_type: None,
                     },
                     name: "allowlist".into(),
+                    all: false,
                 })),
             }),
         }),
         Commands::Firewall(FirewallArgs {
             command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                all: false,
                 command: Some(FirewallIpsetCommands::AddEntry(FirewallIpsetAddEntryArgs {
                     target: FirewallTargetArgs {
                         scope: Some(FirewallScope::Cluster),
@@ -15362,6 +15400,7 @@ async fn test_tier4_commands_end_to_end() {
         }),
         Commands::Firewall(FirewallArgs {
             command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                all: false,
                 command: Some(FirewallIpsetCommands::Rm(FirewallIpsetRmArgs {
                     target: FirewallTargetArgs {
                         scope: Some(FirewallScope::Cluster),
@@ -15885,10 +15924,16 @@ token_env = "{env_name}"
             }),
         }),
         Commands::Firewall(FirewallArgs {
-            command: FirewallCommands::Rules(FirewallRulesArgs { command: None }),
+            command: FirewallCommands::Rules(FirewallRulesArgs {
+                all: false,
+                command: None,
+            }),
         }),
         Commands::Firewall(FirewallArgs {
-            command: FirewallCommands::Groups(FirewallGroupsArgs { command: None }),
+            command: FirewallCommands::Groups(FirewallGroupsArgs {
+                all: false,
+                command: None,
+            }),
         }),
         Commands::Sdn(SdnArgs {
             command: SdnCommands::Zones(SdnZonesArgs {
@@ -16771,10 +16816,18 @@ insecure = true
     // #85: --scope node rejected for aliases and ipset.
     for cmd in [
         FirewallCommands::Aliases(FirewallAliasesArgs {
-            command: Some(FirewallAliasesCommands::Ls(node_scope_target.clone())),
+            all: false,
+            command: Some(FirewallAliasesCommands::Ls(FirewallReadTargetArgs {
+                target: node_scope_target.clone(),
+                all: false,
+            })),
         }),
         FirewallCommands::Ipset(FirewallIpsetArgs {
-            command: Some(FirewallIpsetCommands::Ls(node_scope_target)),
+            all: false,
+            command: Some(FirewallIpsetCommands::Ls(FirewallReadTargetArgs {
+                target: node_scope_target,
+                all: false,
+            })),
         }),
     ] {
         let err = pvectl::run(
@@ -16794,9 +16847,13 @@ insecure = true
     // #85: aliases & ipset with -n pve04 route to cluster/firewall/* on pve04.
     for cmd in [
         FirewallCommands::Aliases(FirewallAliasesArgs {
-            command: Some(FirewallAliasesCommands::Ls(FirewallTargetArgs::default())),
+            all: false,
+            command: Some(FirewallAliasesCommands::Ls(
+                FirewallReadTargetArgs::default(),
+            )),
         }),
         FirewallCommands::Aliases(FirewallAliasesArgs {
+            all: false,
             command: Some(FirewallAliasesCommands::Create(FirewallAliasCreateArgs {
                 target: FirewallTargetArgs::default(),
                 name: "lan".into(),
@@ -16805,6 +16862,7 @@ insecure = true
             })),
         }),
         FirewallCommands::Aliases(FirewallAliasesArgs {
+            all: false,
             command: Some(FirewallAliasesCommands::Update(FirewallAliasUpdateArgs {
                 target: FirewallTargetArgs::default(),
                 name: "lan".into(),
@@ -16814,15 +16872,18 @@ insecure = true
             })),
         }),
         FirewallCommands::Aliases(FirewallAliasesArgs {
+            all: false,
             command: Some(FirewallAliasesCommands::Rm(FirewallAliasRmArgs {
                 target: FirewallTargetArgs::default(),
                 name: "lan".into(),
             })),
         }),
         FirewallCommands::Ipset(FirewallIpsetArgs {
-            command: Some(FirewallIpsetCommands::Ls(FirewallTargetArgs::default())),
+            all: false,
+            command: Some(FirewallIpsetCommands::Ls(FirewallReadTargetArgs::default())),
         }),
         FirewallCommands::Ipset(FirewallIpsetArgs {
+            all: false,
             command: Some(FirewallIpsetCommands::Create(FirewallIpsetCreateArgs {
                 target: FirewallTargetArgs::default(),
                 name: "allowlist".into(),
@@ -16830,12 +16891,15 @@ insecure = true
             })),
         }),
         FirewallCommands::Ipset(FirewallIpsetArgs {
+            all: false,
             command: Some(FirewallIpsetCommands::Entries(FirewallIpsetEntriesArgs {
                 target: FirewallTargetArgs::default(),
                 name: "allowlist".into(),
+                all: false,
             })),
         }),
         FirewallCommands::Ipset(FirewallIpsetArgs {
+            all: false,
             command: Some(FirewallIpsetCommands::AddEntry(FirewallIpsetAddEntryArgs {
                 target: FirewallTargetArgs::default(),
                 name: "allowlist".into(),
@@ -16845,6 +16909,7 @@ insecure = true
             })),
         }),
         FirewallCommands::Ipset(FirewallIpsetArgs {
+            all: false,
             command: Some(FirewallIpsetCommands::RmEntry(FirewallIpsetRmEntryArgs {
                 target: FirewallTargetArgs::default(),
                 name: "allowlist".into(),
@@ -16852,6 +16917,7 @@ insecure = true
             })),
         }),
         FirewallCommands::Ipset(FirewallIpsetArgs {
+            all: false,
             command: Some(FirewallIpsetCommands::Rm(FirewallIpsetRmArgs {
                 target: FirewallTargetArgs::default(),
                 name: "allowlist".into(),
@@ -16861,17 +16927,25 @@ insecure = true
         }),
         // Guest alias still targets guest firewall.
         FirewallCommands::Aliases(FirewallAliasesArgs {
-            command: Some(FirewallAliasesCommands::Ls(FirewallTargetArgs {
-                guest: Some("101".into()),
-                ..Default::default()
+            all: false,
+            command: Some(FirewallAliasesCommands::Ls(FirewallReadTargetArgs {
+                target: FirewallTargetArgs {
+                    guest: Some("101".into()),
+                    ..Default::default()
+                },
+                all: false,
             })),
         }),
         // Rules and options with -n pve04 still target node firewall.
         FirewallCommands::Rules(FirewallRulesArgs {
-            command: Some(FirewallRulesCommands::Ls(FirewallTargetArgs::default())),
+            all: false,
+            command: Some(FirewallRulesCommands::Ls(FirewallReadTargetArgs::default())),
         }),
         FirewallCommands::Options(FirewallOptionsArgs {
-            command: Some(FirewallOptionsCommands::Get(FirewallTargetArgs::default())),
+            all: false,
+            command: Some(FirewallOptionsCommands::Get(
+                FirewallReadTargetArgs::default(),
+            )),
         }),
     ] {
         pvectl::run(
@@ -17503,8 +17577,27 @@ token_env = "{env_name}"
     .unwrap_err();
     assert!(matches!(err, PvectlError::InvalidInput(ref m) if m.contains("--since")));
 
-    // multi-node without -n rejected
-    let err = pvectl::run(
+    // multi-node without -n fans out across all configured nodes
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .and(query_param("limit", "50"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "n": 1, "t": "pve01 line" }]
+        })))
+        .expect(1)
+        .mount(&pve01)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve02/firewall/log"))
+        .and(query_param("limit", "50"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "n": 2, "t": "pve02 line" }]
+        })))
+        .expect(1)
+        .mount(&pve02)
+        .await;
+    let mut out = Vec::new();
+    pvectl::run(
         sample_cli(
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Log(FirewallLogArgs {
@@ -17515,15 +17608,45 @@ token_env = "{env_name}"
                     until: None,
                 }),
             }),
-            cfg_path,
+            cfg_path.clone(),
             Some(OutputFormat::Json),
             None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let fanout: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let nodes: Vec<&str> = fanout
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["node"].as_str().unwrap())
+        .collect();
+    assert!(nodes.contains(&"pve01"));
+    assert!(nodes.contains(&"pve02"));
+
+    // conflicting -n and positional [NODE] rejected
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Log(FirewallLogArgs {
+                    node: Some("pve02".into()),
+                    limit: 50,
+                    start: None,
+                    since: None,
+                    until: None,
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            Some("pve01"),
         ),
         &mut Vec::new(),
     )
     .await
     .unwrap_err();
-    assert!(matches!(err, PvectlError::InvalidInput(ref m) if m.contains("multiple nodes")));
+    assert!(matches!(err, PvectlError::InvalidInput(ref m) if m.contains("conflicting")));
 
     unsafe {
         std::env::remove_var(env_name);
@@ -17861,6 +17984,7 @@ token_env = "{env_name}"
             sample_cli(
                 Commands::Firewall(FirewallArgs {
                     command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                        all: false,
                         command: Some(FirewallIpsetCommands::Rm(FirewallIpsetRmArgs {
                             target: FirewallTargetArgs {
                                 scope: Some(FirewallScope::Cluster),
@@ -17900,6 +18024,7 @@ token_env = "{env_name}"
         sample_cli(
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                    all: false,
                     command: Some(FirewallIpsetCommands::Rm(FirewallIpsetRmArgs {
                         target: FirewallTargetArgs {
                             scope: Some(FirewallScope::Cluster),
@@ -17933,6 +18058,7 @@ token_env = "{env_name}"
         sample_cli(
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Ipset(FirewallIpsetArgs {
+                    all: false,
                     command: Some(FirewallIpsetCommands::Rm(FirewallIpsetRmArgs {
                         target: FirewallTargetArgs {
                             scope: Some(FirewallScope::Cluster),
@@ -18304,6 +18430,335 @@ token_env = "{env_name}"
     assert_eq!(parsed.as_array().unwrap().len(), 2);
     assert_eq!(parsed[0]["n"], 9);
     assert_eq!(parsed[1]["t"], "latest 10");
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_storage_rm_def_requires_force() {
+    let env_name = "PVECTL_TEST_STORAGE_RM_DEF_GUARD_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let server = MockServer::start().await;
+    let tmp = tempdir().unwrap();
+    let cfg_path = tmp.path().join("config.toml");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "{url}"
+token_env = "{env_name}"
+"#,
+            url = server.uri(),
+        ),
+    )
+    .unwrap();
+
+    // Missing --force/--yes fails locally with zero HTTP calls.
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::RmDef {
+                    storage: "nfs-bak".into(),
+                    force: false,
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(err, PvectlError::InvalidInput(ref m) if m.contains("--force/--yes")),
+        "expected confirmation guard error, got {err:?}"
+    );
+    assert!(server.received_requests().await.unwrap().is_empty());
+
+    // With --force, sends DELETE /storage/nfs-bak.
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/storage/nfs-bak"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    pvectl::run(
+        sample_cli(
+            Commands::Storage(StorageArgs {
+                content: None,
+                active: false,
+                command: Some(StorageCommands::RmDef {
+                    storage: "nfs-bak".into(),
+                    force: true,
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_firewall_all_fanout_and_log_partial_failure() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_FW_ALL_FANOUT_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let c1 = MockServer::start().await;
+    let c2 = MockServer::start().await;
+
+    for (srv, cname, node, rule_c, alias_c, group_c, gr_c, opt_pol, ipset_c, entry_cidr) in [
+        (
+            &c1,
+            "alpha",
+            "pve-a1",
+            "alpha-rule",
+            "alpha-net",
+            "alpha-grp",
+            "alpha-gr",
+            "DROP",
+            "alpha-set",
+            "10.1.0.0/16",
+        ),
+        (
+            &c2,
+            "beta",
+            "pve-b1",
+            "beta-rule",
+            "beta-net",
+            "beta-grp",
+            "beta-gr",
+            "REJECT",
+            "beta-set",
+            "10.2.0.0/16",
+        ),
+    ] {
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/status"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [
+                    { "id": "cluster", "type": "cluster", "name": cname, "quorate": 1, "nodes": 1 },
+                    { "id": format!("node/{node}"), "type": "node", "name": node, "nodeid": 1, "online": 1, "local": 1 }
+                ]
+            })))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/firewall/rules"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [{ "pos": 0, "type": "in", "action": "ACCEPT", "enable": 1, "comment": rule_c }]
+            })))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/firewall/aliases"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [{ "name": alias_c, "cidr": entry_cidr }]
+            })))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/firewall/groups"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [{ "group": group_c, "comment": cname }]
+            })))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/firewall/groups/web"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [{ "pos": 0, "type": "in", "action": "ACCEPT", "dport": "443", "comment": gr_c }]
+            })))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/firewall/options"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": { "enable": 1, "policy_in": opt_pol }
+            })))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/firewall/ipset"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [{ "name": ipset_c, "comment": cname }]
+            })))
+            .mount(srv)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api2/json/cluster/firewall/ipset/nets"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [{ "cidr": entry_cidr, "nomatch": 0 }]
+            })))
+            .mount(srv)
+            .await;
+    }
+
+    // Firewall log partial failure: c1 succeeds, c2 returns 500.
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve-a1/firewall/log"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "n": 1, "t": "alpha fw log" }]
+        })))
+        .mount(&c1)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve-b1/firewall/log"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("boom"))
+        .mount(&c2)
+        .await;
+
+    let tmp = tempdir().unwrap();
+    let cfg_path = tmp.path().join("config.toml");
+    let cfg_s = cfg_path.to_str().unwrap().to_string();
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[[nodes]]
+name = "pve-a1"
+api_url = "{u1}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve-b1"
+api_url = "{u2}"
+token_env = "{env_name}"
+"#,
+            u1 = c1.uri(),
+            u2 = c2.uri(),
+        ),
+    )
+    .unwrap();
+
+    // All 7 cluster-scoped firewall reads return merged alpha + beta rows with cluster field in JSON.
+    let all_cases: &[(&[&str], &str, &str)] = &[
+        (
+            &["firewall", "rules", "ls", "--all"],
+            "comment",
+            "alpha-rule",
+        ),
+        (&["firewall", "aliases", "ls", "--all"], "name", "alpha-net"),
+        (&["firewall", "groups", "ls", "--all"], "group", "alpha-grp"),
+        (
+            &["firewall", "groups", "rules", "web", "ls", "--all"],
+            "comment",
+            "alpha-gr",
+        ),
+        (
+            &["firewall", "options", "get", "--all"],
+            "policy_in",
+            "DROP",
+        ),
+        (&["firewall", "ipset", "ls", "--all"], "name", "alpha-set"),
+        (
+            &["firewall", "ipset", "entries", "nets", "--all"],
+            "cidr",
+            "10.1.0.0/16",
+        ),
+    ];
+    for (sub, field, expected_alpha) in all_cases {
+        let mut argv = vec!["pvectl", "--config", &cfg_s, "-o", "json"];
+        argv.extend_from_slice(sub);
+        let cli = Cli::try_parse_from(&argv).unwrap();
+        let mut out = Vec::new();
+        pvectl::run(cli, &mut out).await.unwrap();
+        let arr: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        let items = arr.as_array().expect("expected JSON array for --all");
+        assert_eq!(items.len(), 2, "expected 2 merged entries for {sub:?}");
+        assert!(
+            items
+                .iter()
+                .any(|v| v["cluster"] == "alpha" && v[*field] == *expected_alpha),
+            "missing alpha entry in {items:?} for {sub:?}"
+        );
+        assert!(
+            items.iter().any(|v| v["cluster"] == "beta"),
+            "missing beta entry in {items:?} for {sub:?}"
+        );
+
+        // Table output includes CLUSTER header.
+        let mut targv = vec!["pvectl", "--config", &cfg_s, "-o", "table"];
+        targv.extend_from_slice(sub);
+        let tcli = Cli::try_parse_from(&targv).unwrap();
+        let mut tout = Vec::new();
+        pvectl::run(tcli, &mut tout).await.unwrap();
+        let table = String::from_utf8(tout).unwrap();
+        assert!(
+            table.contains("CLUSTER"),
+            "expected CLUSTER column for {sub:?}:\n{table}"
+        );
+    }
+
+    // Conflict rejections: --all with -n/--node, --scope node, --guest, and write subcommands.
+    let bad_cases: &[&[&str]] = &[
+        &["-n", "pve-a1", "firewall", "rules", "ls", "--all"],
+        &["firewall", "rules", "ls", "--all", "--scope", "node"],
+        &["firewall", "rules", "ls", "--all", "--guest", "101"],
+        &["firewall", "aliases", "ls", "--all", "--guest", "101"],
+        &["firewall", "options", "get", "--all", "--scope", "node"],
+        &["firewall", "ipset", "ls", "--all", "--guest", "101"],
+        &[
+            "firewall", "ipset", "entries", "nets", "--all", "--guest", "101",
+        ],
+        &[
+            "firewall",
+            "rules",
+            "--all",
+            "add",
+            "--direction",
+            "in",
+            "--action",
+            "ACCEPT",
+        ],
+        &["firewall", "aliases", "--all", "rm", "lan"],
+        &["firewall", "groups", "--all", "rm", "web"],
+        &["firewall", "groups", "rules", "web", "--all", "rm", "0"],
+        &["firewall", "options", "--all", "set", "--enable", "true"],
+        &["firewall", "ipset", "--all", "rm", "nets", "--yes"],
+    ];
+    for sub in bad_cases {
+        let mut argv = vec!["pvectl", "--config", &cfg_s];
+        argv.extend_from_slice(sub);
+        let cli = Cli::try_parse_from(&argv).unwrap();
+        let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+        assert!(
+            matches!(err, PvectlError::InvalidInput(_)),
+            "expected InvalidInput for {sub:?}, got {err:?}"
+        );
+    }
+
+    // Firewall log partial failure succeeds with pve-a1 lines while warning on pve-b1.
+    let cli = Cli::try_parse_from([
+        "pvectl", "--config", &cfg_s, "-o", "json", "firewall", "log",
+    ])
+    .unwrap();
+    let mut out = Vec::new();
+    pvectl::run(cli, &mut out).await.unwrap();
+    let logs: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(logs.as_array().unwrap().len(), 1);
+    assert_eq!(logs[0]["node"], "pve-a1");
+    assert_eq!(logs[0]["t"], "alpha fw log");
 
     unsafe {
         std::env::remove_var(env_name);

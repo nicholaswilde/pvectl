@@ -1329,6 +1329,8 @@ pub struct CephMonitor {
 /// Proxmox firewall rule entry returned by `/.../firewall/rules` or `/cluster/firewall/groups/{group}`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FirewallRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub pos: Option<u64>,
     #[serde(rename = "type", default)]
@@ -1360,6 +1362,8 @@ pub struct FirewallRule {
 /// Proxmox firewall alias entry returned by `/.../firewall/aliases`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FirewallAlias {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub name: String,
     #[serde(default)]
@@ -1373,6 +1377,8 @@ pub struct FirewallAlias {
 /// Proxmox cluster firewall security group entry returned by `GET /cluster/firewall/groups`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FirewallSecurityGroup {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub group: String,
     #[serde(default)]
@@ -1700,6 +1706,8 @@ pub struct PendingConfigEntry {
 /// Firewall IP set summary returned by `GET .../firewall/ipset`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FirewallIpSet {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub name: String,
     #[serde(default)]
@@ -1711,6 +1719,8 @@ pub struct FirewallIpSet {
 /// Firewall IP set CIDR entry returned by `GET .../firewall/ipset/{name}`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FirewallIpSetEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
     #[serde(default)]
     pub cidr: String,
     #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]

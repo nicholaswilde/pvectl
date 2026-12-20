@@ -14111,7 +14111,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__aliases)
-            opts="-C -n -o -t -k -h --config --node --output --concurrency --timeout --insecure --help ls create update rm help"
+            opts="-C -n -o -t -k -h --all --config --node --output --concurrency --timeout --insecure --help ls create update rm help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -14311,7 +14311,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__aliases__subcmd__ls)
-            opts="-C -n -o -t -k -h --scope --guest --guest-type --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --scope --guest --guest-type --all --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -14505,7 +14505,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__groups)
-            opts="-C -n -o -t -k -h --config --node --output --concurrency --timeout --insecure --help ls create rm rules help"
+            opts="-C -n -o -t -k -h --all --config --node --output --concurrency --timeout --insecure --help ls create rm rules help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -14735,7 +14735,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__groups__subcmd__ls)
-            opts="-C -n -o -t -k -h --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --all --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -14835,7 +14835,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__groups__subcmd__rules)
-            opts="-C -n -o -t -k -h --config --node --output --concurrency --timeout --insecure --help ls add rm help"
+            opts="-C -n -o -t -k -h --all --config --node --output --concurrency --timeout --insecure --help ls add rm help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -15061,7 +15061,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__groups__subcmd__rules__subcmd__ls)
-            opts="-C -n -o -t -k -h --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --all --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 5 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -15581,7 +15581,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__ipset)
-            opts="-C -n -o -t -k -h --config --node --output --concurrency --timeout --insecure --help ls create rm entries add-entry rm-entry help"
+            opts="-C -n -o -t -k -h --all --config --node --output --concurrency --timeout --insecure --help ls create rm entries add-entry rm-entry help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -15763,7 +15763,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__ipset__subcmd__entries)
-            opts="-C -n -o -t -k -h --scope --guest --guest-type --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --scope --guest --guest-type --all --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -15937,7 +15937,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__ipset__subcmd__ls)
-            opts="-C -n -o -t -k -h --scope --guest --guest-type --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --scope --guest --guest-type --all --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -16189,7 +16189,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__options)
-            opts="-C -n -o -t -k -h --config --node --output --concurrency --timeout --insecure --help get set help"
+            opts="-C -n -o -t -k -h --all --config --node --output --concurrency --timeout --insecure --help get set help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -16239,7 +16239,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__options__subcmd__get)
-            opts="-C -n -o -t -k -h --scope --guest --guest-type --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --scope --guest --guest-type --all --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -16479,7 +16479,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__rules)
-            opts="-C -n -o -t -k -h --config --node --output --concurrency --timeout --insecure --help ls add rm help"
+            opts="-C -n -o -t -k -h --all --config --node --output --concurrency --timeout --insecure --help ls add rm help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -16717,7 +16717,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__rules__subcmd__ls)
-            opts="-C -n -o -t -k -h --scope --guest --guest-type --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --scope --guest --guest-type --all --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 4 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -28805,7 +28805,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__storage__subcmd__rm__subcmd__def)
-            opts="-C -n -o -t -k -h --config --node --output --concurrency --timeout --insecure --help"
+            opts="-y -f -C -n -o -t -k -h --yes --force --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
