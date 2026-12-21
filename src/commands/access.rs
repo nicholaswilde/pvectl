@@ -12,7 +12,9 @@ use crate::cli::{
     AccessUsersCommands, AllClustersArgs,
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text};
-use crate::commands::{resolve_secret_input, run_cluster_list_op, run_cluster_write_op};
+use crate::commands::{
+    require_force, resolve_secret_input, run_cluster_list_op, run_cluster_write_op,
+};
 use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
@@ -36,13 +38,13 @@ pub async fn run(args: AccessArgs, cfg: &ResolvedConfig, out: &mut dyn Write) ->
                     }
                     run_users_create(*create_args, cfg, out).await
                 }
-                AccessUsersCommands::Rm { userid } => {
+                AccessUsersCommands::Rm { userid, force } => {
                     if u_args.all {
                         return Err(PvectlError::InvalidInput(
                             "--all is only supported for `access users ls`".to_string(),
                         ));
                     }
-                    run_users_rm(&userid, cfg, out).await
+                    run_users_rm(&userid, force, cfg, out).await
                 }
             }
         }
@@ -70,13 +72,13 @@ pub async fn run(args: AccessArgs, cfg: &ResolvedConfig, out: &mut dyn Write) ->
                     }
                     run_roles_update(update_args, cfg, out).await
                 }
-                AccessRolesCommands::Rm { roleid } => {
+                AccessRolesCommands::Rm { roleid, force } => {
                     if r_args.all {
                         return Err(PvectlError::InvalidInput(
                             "--all is only supported for `access roles ls`".to_string(),
                         ));
                     }
-                    run_roles_rm(&roleid, cfg, out).await
+                    run_roles_rm(&roleid, force, cfg, out).await
                 }
             }
         }
@@ -103,9 +105,11 @@ pub async fn run(args: AccessArgs, cfg: &ResolvedConfig, out: &mut dyn Write) ->
             AccessTokenCommands::Create(create_args) => {
                 run_token_create(create_args, cfg, out).await
             }
-            AccessTokenCommands::Rm { userid, tokenid } => {
-                run_token_rm(&userid, &tokenid, cfg, out).await
-            }
+            AccessTokenCommands::Rm {
+                userid,
+                tokenid,
+                force,
+            } => run_token_rm(&userid, &tokenid, force, cfg, out).await,
         },
         AccessCommands::Groups(g_args) => {
             match g_args
@@ -131,13 +135,13 @@ pub async fn run(args: AccessArgs, cfg: &ResolvedConfig, out: &mut dyn Write) ->
                     }
                     run_groups_update(&groupid, comment.as_deref(), cfg, out).await
                 }
-                AccessGroupsCommands::Rm { groupid } => {
+                AccessGroupsCommands::Rm { groupid, force } => {
                     if g_args.all {
                         return Err(PvectlError::InvalidInput(
                             "--all is only supported for `access groups ls`".to_string(),
                         ));
                     }
-                    run_groups_rm(&groupid, cfg, out).await
+                    run_groups_rm(&groupid, force, cfg, out).await
                 }
             }
         }
@@ -319,13 +323,19 @@ async fn run_users_create(
     render_access_action("user", args.userid.trim(), "created", None, cfg.output, out)
 }
 
-async fn run_users_rm(userid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+async fn run_users_rm(
+    userid: &str,
+    force: bool,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
     let trimmed = userid.trim();
     if trimmed.is_empty() {
         return Err(PvectlError::InvalidInput(
             "userid must not be empty".to_string(),
         ));
     }
+    require_force(force, "access users rm")?;
     let user_owned = trimmed.to_string();
     run_cluster_write_op(cfg, |client| {
         let user_owned = user_owned.clone();
@@ -419,13 +429,19 @@ async fn run_roles_update(
     render_access_action("role", roleid, "updated", Some(privs), cfg.output, out)
 }
 
-async fn run_roles_rm(roleid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+async fn run_roles_rm(
+    roleid: &str,
+    force: bool,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
     let trimmed = roleid.trim();
     if trimmed.is_empty() {
         return Err(PvectlError::InvalidInput(
             "roleid must not be empty".to_string(),
         ));
     }
+    require_force(force, "access roles rm")?;
     let role_owned = trimmed.to_string();
     run_cluster_write_op(cfg, |client| {
         let role_owned = role_owned.clone();
@@ -675,6 +691,7 @@ async fn run_token_create(
 async fn run_token_rm(
     userid: &str,
     tokenid: &str,
+    force: bool,
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
@@ -685,6 +702,7 @@ async fn run_token_rm(
             "userid and tokenid must not be empty".to_string(),
         ));
     }
+    require_force(force, "access token rm")?;
     let user_owned = user.to_string();
     let tok_owned = tok.to_string();
     run_cluster_write_op(cfg, |client| {
@@ -791,13 +809,19 @@ async fn run_groups_update(
     render_access_action("group", trimmed, "updated", comment, cfg.output, out)
 }
 
-async fn run_groups_rm(groupid: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+async fn run_groups_rm(
+    groupid: &str,
+    force: bool,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
     let trimmed = groupid.trim();
     if trimmed.is_empty() {
         return Err(PvectlError::InvalidInput(
             "groupid must not be empty".to_string(),
         ));
     }
+    require_force(force, "access groups rm")?;
     let group_owned = trimmed.to_string();
     run_cluster_write_op(cfg, |client| {
         let group_owned = group_owned.clone();

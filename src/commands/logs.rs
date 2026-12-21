@@ -81,18 +81,18 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
     )
 }
 
-/// Parse a relative duration (`30s`, `15m`, `1h`, `2d`) into a `chrono::Duration`.
-pub(crate) fn parse_relative_duration(raw: &str) -> Option<Duration> {
+/// Parse a non-negative relative duration (`0s`, `30s`, `15m`, `1h`, `2d`) into a `chrono::Duration`.
+pub(crate) fn parse_non_negative_relative_duration(raw: &str) -> Option<Duration> {
     let trimmed = raw.trim();
     let idx = trimmed.len().checked_sub(1)?;
     if !trimmed.is_char_boundary(idx) {
         return None;
     }
     let (num_str, unit) = trimmed.split_at(idx);
-    let n = num_str.parse::<i64>().ok()?;
-    if n <= 0 {
+    if num_str.is_empty() || !num_str.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
+    let n = num_str.parse::<i64>().ok()?;
     match unit {
         "s" => Duration::try_seconds(n),
         "m" => Duration::try_minutes(n),
@@ -100,6 +100,11 @@ pub(crate) fn parse_relative_duration(raw: &str) -> Option<Duration> {
         "d" => Duration::try_days(n),
         _ => None,
     }
+}
+
+/// Parse a positive relative duration (`30s`, `15m`, `1h`, `2d`) into a `chrono::Duration`.
+pub(crate) fn parse_relative_duration(raw: &str) -> Option<Duration> {
+    parse_non_negative_relative_duration(raw).filter(|d| !d.is_zero())
 }
 
 /// Resolve `--since` (`30s`, `15m`, `1h`, `2d`, `YYYY-MM-DD`, `YYYY-MM-DD HH:MM:SS`, or `all`) into an optional Proxmox API timestamp.

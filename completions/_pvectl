@@ -744,6 +744,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive mountpoint removal (required safety guard)]' \
+'-y[Confirm destructive mountpoint removal (required safety guard)]' \
+'--force[Confirm destructive mountpoint removal (required safety guard)]' \
+'--yes[Confirm destructive mountpoint removal (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -848,6 +852,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive network interface removal (required safety guard)]' \
+'-y[Confirm destructive network interface removal (required safety guard)]' \
+'--force[Confirm destructive network interface removal (required safety guard)]' \
+'--yes[Confirm destructive network interface removal (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -1765,6 +1773,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive disk removal (required safety guard)]' \
+'-y[Confirm destructive disk removal (required safety guard)]' \
+'--force[Confirm destructive disk removal (required safety guard)]' \
+'--yes[Confirm destructive disk removal (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -1869,6 +1881,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive network interface removal (required safety guard)]' \
+'-y[Confirm destructive network interface removal (required safety guard)]' \
+'--force[Confirm destructive network interface removal (required safety guard)]' \
+'--yes[Confirm destructive network interface removal (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -2097,6 +2113,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive PCI device removal (required safety guard)]' \
+'-y[Confirm destructive PCI device removal (required safety guard)]' \
+'--force[Confirm destructive PCI device removal (required safety guard)]' \
+'--yes[Confirm destructive PCI device removal (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -2197,6 +2217,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive USB device removal (required safety guard)]' \
+'-y[Confirm destructive USB device removal (required safety guard)]' \
+'--force[Confirm destructive USB device removal (required safety guard)]' \
+'--yes[Confirm destructive USB device removal (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -3818,6 +3842,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive network interface deletion (required safety guard)]' \
+'-y[Confirm destructive network interface deletion (required safety guard)]' \
+'--force[Confirm destructive network interface deletion (required safety guard)]' \
+'--yes[Confirm destructive network interface deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -4682,8 +4710,8 @@ esac
 (journal)
 _arguments "${_arguments_options[@]}" : \
 '(--since --until --startcursor --endcursor)--lastentries=[Limit to last N journal entries]:LASTENTRIES:_default' \
-'(--startcursor)--since=[Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:SINCE:_default' \
-'(--endcursor)--until=[End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:UNTIL:_default' \
+'(--startcursor)--since=[Start time as UNIX epoch seconds, '\''now'\'', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:SINCE:_default' \
+'(--endcursor)--until=[End time as UNIX epoch seconds, '\''now'\'', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:UNTIL:_default' \
 '(--since)--startcursor=[Journal start cursor]:STARTCURSOR:_default' \
 '(--until)--endcursor=[Journal end cursor]:ENDCURSOR:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
@@ -5263,6 +5291,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive mapping deletion (required safety guard)]' \
+'-y[Confirm destructive mapping deletion (required safety guard)]' \
+'--force[Confirm destructive mapping deletion (required safety guard)]' \
+'--yes[Confirm destructive mapping deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -5382,6 +5414,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive mapping deletion (required safety guard)]' \
+'-y[Confirm destructive mapping deletion (required safety guard)]' \
+'--force[Confirm destructive mapping deletion (required safety guard)]' \
+'--yes[Confirm destructive mapping deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -5635,6 +5671,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive backup schedule deletion (required safety guard)]' \
+'-y[Confirm destructive backup schedule deletion (required safety guard)]' \
+'--force[Confirm destructive backup schedule deletion (required safety guard)]' \
+'--yes[Confirm destructive backup schedule deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -5822,6 +5862,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive HA resource removal (required safety guard)]' \
+'-y[Confirm destructive HA resource removal (required safety guard)]' \
+'--force[Confirm destructive HA resource removal (required safety guard)]' \
+'--yes[Confirm destructive HA resource removal (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -5993,6 +6037,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive pool deletion (required safety guard)]' \
+'-y[Confirm destructive pool deletion (required safety guard)]' \
+'--force[Confirm destructive pool deletion (required safety guard)]' \
+'--yes[Confirm destructive pool deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -6148,7 +6196,11 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
-'--force[Force removal without waiting for target cleanup]' \
+'-f[Confirm destructive replication job deletion (required safety guard)]' \
+'-y[Confirm destructive replication job deletion (required safety guard)]' \
+'--force[Confirm destructive replication job deletion (required safety guard)]' \
+'--yes[Confirm destructive replication job deletion (required safety guard)]' \
+'--force-remove[Pass \`force=1\` to Proxmox to remove the job without waiting for target cleanup]' \
 '--keep[Keep replicated data on target node]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -6337,6 +6389,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive metric server deletion (required safety guard)]' \
+'-y[Confirm destructive metric server deletion (required safety guard)]' \
+'--force[Confirm destructive metric server deletion (required safety guard)]' \
+'--yes[Confirm destructive metric server deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -7452,6 +7508,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive firewall rule deletion (required safety guard)]' \
+'-y[Confirm destructive firewall rule deletion (required safety guard)]' \
+'--force[Confirm destructive firewall rule deletion (required safety guard)]' \
+'--yes[Confirm destructive firewall rule deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -7603,6 +7663,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive firewall alias deletion (required safety guard)]' \
+'-y[Confirm destructive firewall alias deletion (required safety guard)]' \
+'--force[Confirm destructive firewall alias deletion (required safety guard)]' \
+'--yes[Confirm destructive firewall alias deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -7724,6 +7788,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive security group deletion (required safety guard)]' \
+'-y[Confirm destructive security group deletion (required safety guard)]' \
+'--force[Confirm destructive security group deletion (required safety guard)]' \
+'--yes[Confirm destructive security group deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -7818,6 +7886,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive security group rule deletion (required safety guard)]' \
+'-y[Confirm destructive security group rule deletion (required safety guard)]' \
+'--force[Confirm destructive security group rule deletion (required safety guard)]' \
+'--yes[Confirm destructive security group rule deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -8194,6 +8266,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive IP set entry removal (required safety guard)]' \
+'-y[Confirm destructive IP set entry removal (required safety guard)]' \
+'--force[Confirm destructive IP set entry removal (required safety guard)]' \
+'--yes[Confirm destructive IP set entry removal (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -8254,8 +8330,8 @@ esac
 _arguments "${_arguments_options[@]}" : \
 '--limit=[Maximum log entries to return]:LIMIT:_default' \
 '--start=[Starting line offset for pagination]:START:_default' \
-'--since=[Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:SINCE:_default' \
-'--until=[End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:UNTIL:_default' \
+'--since=[Start time as UNIX epoch seconds, '\''now'\'', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:SINCE:_default' \
+'--until=[End time as UNIX epoch seconds, '\''now'\'', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:UNTIL:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -8587,6 +8663,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive SDN zone deletion (required safety guard)]' \
+'-y[Confirm destructive SDN zone deletion (required safety guard)]' \
+'--force[Confirm destructive SDN zone deletion (required safety guard)]' \
+'--yes[Confirm destructive SDN zone deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -8708,6 +8788,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive SDN vnet deletion (required safety guard)]' \
+'-y[Confirm destructive SDN vnet deletion (required safety guard)]' \
+'--force[Confirm destructive SDN vnet deletion (required safety guard)]' \
+'--yes[Confirm destructive SDN vnet deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -8962,6 +9046,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive user deletion (required safety guard)]' \
+'-y[Confirm destructive user deletion (required safety guard)]' \
+'--force[Confirm destructive user deletion (required safety guard)]' \
+'--yes[Confirm destructive user deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -9099,6 +9187,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive role deletion (required safety guard)]' \
+'-y[Confirm destructive role deletion (required safety guard)]' \
+'--force[Confirm destructive role deletion (required safety guard)]' \
+'--yes[Confirm destructive role deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -9324,6 +9416,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive API token deletion (required safety guard)]' \
+'-y[Confirm destructive API token deletion (required safety guard)]' \
+'--force[Confirm destructive API token deletion (required safety guard)]' \
+'--yes[Confirm destructive API token deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -9461,6 +9557,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive group deletion (required safety guard)]' \
+'-y[Confirm destructive group deletion (required safety guard)]' \
+'--force[Confirm destructive group deletion (required safety guard)]' \
+'--yes[Confirm destructive group deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \

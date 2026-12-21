@@ -10,7 +10,7 @@ use crate::cli::{
 use crate::commands::node::{insert_extra_json_pairs, opt_text};
 use crate::commands::tasks::parse_upid_node;
 use crate::commands::{
-    run_cluster_list_op, run_cluster_write_op, run_cluster_write_op_with_client,
+    require_force, run_cluster_list_op, run_cluster_write_op, run_cluster_write_op_with_client,
 };
 use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
@@ -36,13 +36,13 @@ pub async fn run(args: SdnArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Re
                     }
                     run_zones_create(create_args, cfg, out).await
                 }
-                SdnZonesCommands::Rm { zone } => {
+                SdnZonesCommands::Rm { zone, force } => {
                     if z_args.all {
                         return Err(PvectlError::InvalidInput(
                             "--all is only supported for `sdn zones ls`".to_string(),
                         ));
                     }
-                    run_zones_rm(&zone, cfg, out).await
+                    run_zones_rm(&zone, force, cfg, out).await
                 }
             }
         }
@@ -62,13 +62,13 @@ pub async fn run(args: SdnArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Re
                     }
                     run_vnets_create(create_args, cfg, out).await
                 }
-                SdnVnetsCommands::Rm { vnet } => {
+                SdnVnetsCommands::Rm { vnet, force } => {
                     if v_args.all {
                         return Err(PvectlError::InvalidInput(
                             "--all is only supported for `sdn vnets ls`".to_string(),
                         ));
                     }
-                    run_vnets_rm(&vnet, cfg, out).await
+                    run_vnets_rm(&vnet, force, cfg, out).await
                 }
             }
         }
@@ -207,13 +207,19 @@ async fn run_zones_create(
     )
 }
 
-async fn run_zones_rm(zone: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+async fn run_zones_rm(
+    zone: &str,
+    force: bool,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
     let trimmed = zone.trim();
     if trimmed.is_empty() {
         return Err(PvectlError::InvalidInput(
             "zone ID must not be empty".to_string(),
         ));
     }
+    require_force(force, "sdn zones rm")?;
     let zone_owned = trimmed.to_string();
     run_cluster_write_op(cfg, |client| {
         let zone_owned = zone_owned.clone();
@@ -318,13 +324,19 @@ async fn run_vnets_create(
     )
 }
 
-async fn run_vnets_rm(vnet: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+async fn run_vnets_rm(
+    vnet: &str,
+    force: bool,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
     let trimmed = vnet.trim();
     if trimmed.is_empty() {
         return Err(PvectlError::InvalidInput(
             "vnet ID must not be empty".to_string(),
         ));
     }
+    require_force(force, "sdn vnets rm")?;
     let vnet_owned = trimmed.to_string();
     run_cluster_write_op(cfg, |client| {
         let vnet_owned = vnet_owned.clone();

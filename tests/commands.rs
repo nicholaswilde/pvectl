@@ -11889,6 +11889,7 @@ async fn test_tier2_hardware_mappings_and_guest_helpers() {
                         all: false,
                         command: Some(ClusterMappingCommands::Rm {
                             id: "zigbee".into(),
+                            force: true,
                         }),
                     }),
                 }),
@@ -11991,6 +11992,7 @@ async fn test_tier2_hardware_mappings_and_guest_helpers() {
                     command: CtMountCommands::Rm {
                         target: "101".into(),
                         id: "mp0".into(),
+                        force: true,
                     },
                 }),
             }),
@@ -12196,6 +12198,7 @@ async fn test_tier2_hardware_mappings_and_guest_helpers() {
                     command: VmDiskCommands::Rm {
                         target: "201".into(),
                         device: "scsi1".into(),
+                        force: true,
                     },
                 }),
             }),
@@ -12716,6 +12719,7 @@ async fn test_tier2_node_system_and_network() {
         NodeNetCommands::Rm {
             iface: "vmbr1".into(),
             node: None,
+            force: true,
         },
         NodeNetCommands::Apply {
             node: None,
@@ -12933,6 +12937,7 @@ async fn test_tier2_cluster_day2() {
             all: false,
             command: Some(ClusterBackupScheduleCommands::Rm {
                 id: "backup-1".into(),
+                force: true,
             }),
         }),
         ClusterCommands::Ha(ClusterHaArgs {
@@ -12972,6 +12977,7 @@ async fn test_tier2_cluster_day2() {
             all: false,
             command: Some(ClusterHaCommands::Rm {
                 sid: "vm:201".into(),
+                force: true,
             }),
         }),
         ClusterCommands::Pool(ClusterPoolArgs {
@@ -13007,6 +13013,7 @@ async fn test_tier2_cluster_day2() {
             all: false,
             command: Some(ClusterPoolCommands::Rm {
                 poolid: "prod".into(),
+                force: true,
             }),
         }),
         ClusterCommands::Replication(ClusterReplicationArgs {
@@ -13046,7 +13053,8 @@ async fn test_tier2_cluster_day2() {
             all: false,
             command: Some(ClusterReplicationCommands::Rm {
                 id: "101-0".into(),
-                force: false,
+                force: true,
+                force_remove: false,
                 keep: false,
             }),
         }),
@@ -13492,6 +13500,7 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
                 command: Some(FirewallRulesCommands::Rm(FirewallRuleRmArgs {
                     pos: 0,
                     target: FirewallTargetArgs::default(),
+                    force: true,
                 })),
             }),
             None,
@@ -13534,6 +13543,7 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
                 command: Some(FirewallAliasesCommands::Rm(FirewallAliasRmArgs {
                     name: "lan".into(),
                     target: FirewallTargetArgs::default(),
+                    force: true,
                 })),
             }),
             None,
@@ -13605,7 +13615,10 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
                     FirewallGroupRulesArgs {
                         group: "web".into(),
                         all: false,
-                        command: Some(FirewallGroupRulesCommands::Rm { pos: 0 }),
+                        command: Some(FirewallGroupRulesCommands::Rm {
+                            pos: 0,
+                            force: true,
+                        }),
                     },
                 ))),
             }),
@@ -13614,7 +13627,10 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
         (
             FirewallCommands::Groups(FirewallGroupsArgs {
                 all: false,
-                command: Some(FirewallGroupsCommands::Rm { name: "web".into() }),
+                command: Some(FirewallGroupsCommands::Rm {
+                    name: "web".into(),
+                    force: true,
+                }),
             }),
             None,
         ),
@@ -13729,11 +13745,15 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
             all: false,
             command: Some(SdnVnetsCommands::Rm {
                 vnet: "vn10".into(),
+                force: true,
             }),
         }),
         SdnCommands::Zones(SdnZonesArgs {
             all: false,
-            command: Some(SdnZonesCommands::Rm { zone: "z1".into() }),
+            command: Some(SdnZonesCommands::Rm {
+                zone: "z1".into(),
+                force: true,
+            }),
         }),
     ] {
         let mut out = Vec::new();
@@ -13835,6 +13855,7 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
             all: false,
             command: Some(AccessUsersCommands::Rm {
                 userid: "alice@pve".into(),
+                force: true,
             }),
         }),
         AccessCommands::Roles(AccessRolesArgs {
@@ -13860,6 +13881,7 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
             all: false,
             command: Some(AccessRolesCommands::Rm {
                 roleid: "AuditorPlus".into(),
+                force: true,
             }),
         }),
         AccessCommands::Acls(AccessAclsArgs {
@@ -14037,6 +14059,7 @@ async fn test_tier3_firewall_sdn_access_and_infra_commands_end_to_end() {
             all: false,
             command: Some(ClusterMetricsCommands::Rm {
                 id: "influx1".into(),
+                force: true,
             }),
         }),
         ClusterCommands::Create(ClusterCreateArgs {
@@ -15080,6 +15103,7 @@ async fn test_tier4_commands_end_to_end() {
                         },
                         name: "allowlist".into(),
                         cidr: "10.0.0.0/24".into(),
+                        force: true,
                     })),
                 }),
             }),
@@ -16876,6 +16900,7 @@ insecure = true
             command: Some(FirewallAliasesCommands::Rm(FirewallAliasRmArgs {
                 target: FirewallTargetArgs::default(),
                 name: "lan".into(),
+                force: true,
             })),
         }),
         FirewallCommands::Ipset(FirewallIpsetArgs {
@@ -16914,6 +16939,7 @@ insecure = true
                 target: FirewallTargetArgs::default(),
                 name: "allowlist".into(),
                 cidr: "10.0.0.0/24".into(),
+                force: true,
             })),
         }),
         FirewallCommands::Ipset(FirewallIpsetArgs {
@@ -18630,6 +18656,7 @@ token_env = "{env_name}"
                         all: false,
                         command: Some(ClusterMappingCommands::Rm {
                             id: empty_id.into(),
+                            force: false,
                         }),
                     }),
                 }),
@@ -18642,6 +18669,7 @@ token_env = "{env_name}"
                         all: false,
                         command: Some(ClusterMappingCommands::Rm {
                             id: empty_id.into(),
+                            force: false,
                         }),
                     }),
                 }),
@@ -18652,6 +18680,7 @@ token_env = "{env_name}"
                     all: false,
                     command: Some(ClusterBackupScheduleCommands::Rm {
                         id: empty_id.into(),
+                        force: false,
                     }),
                 }),
                 "backup schedule id must not be empty",
@@ -18661,6 +18690,7 @@ token_env = "{env_name}"
                     all: false,
                     command: Some(ClusterHaCommands::Rm {
                         sid: empty_id.into(),
+                        force: false,
                     }),
                 }),
                 "HA resource SID must not be empty",
@@ -18670,6 +18700,7 @@ token_env = "{env_name}"
                     all: false,
                     command: Some(ClusterPoolCommands::Rm {
                         poolid: empty_id.into(),
+                        force: false,
                     }),
                 }),
                 "poolid must not be empty",
@@ -18680,6 +18711,7 @@ token_env = "{env_name}"
                     command: Some(ClusterReplicationCommands::Rm {
                         id: empty_id.into(),
                         force: false,
+                        force_remove: false,
                         keep: false,
                     }),
                 }),
@@ -18690,6 +18722,7 @@ token_env = "{env_name}"
                     all: false,
                     command: Some(ClusterMetricsCommands::Rm {
                         id: empty_id.into(),
+                        force: false,
                     }),
                 }),
                 "metric server id must not be empty",
@@ -19147,6 +19180,279 @@ token_env = "{env_name}"
     assert_eq!(logs.as_array().unwrap().len(), 1);
     assert_eq!(logs[0]["node"], "pve-a1");
     assert_eq!(logs[0]["t"], "alpha fw log");
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_destructive_rm_commands_require_force_guard_with_zero_http_calls() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_ALL_RM_GUARD_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let server = MockServer::start().await;
+    let tmp = tempdir().unwrap();
+    let cfg_path = tmp.path().join("config.toml");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "{url}"
+token_env = "{env_name}"
+"#,
+            url = server.uri(),
+        ),
+    )
+    .unwrap();
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    let rm_cases: &[&[&str]] = &[
+        &["node", "net", "rm", "vmbr1"],
+        &["cluster", "mapping", "pci", "rm", "gpu"],
+        &["cluster", "mapping", "usb", "rm", "zigbee"],
+        &["cluster", "backup-schedule", "rm", "backup-1"],
+        &["cluster", "ha", "rm", "vm:100"],
+        &["cluster", "pool", "rm", "prod"],
+        &["cluster", "replication", "rm", "100-0"],
+        &["cluster", "metrics", "rm", "influx1"],
+        &["ct", "mount", "rm", "101", "mp0"],
+        &["ct", "net", "rm", "101", "net1"],
+        &["vm", "net", "rm", "201", "net1"],
+        &["vm", "disk", "rm", "201", "scsi1"],
+        &["vm", "pci", "rm", "201", "hostpci0"],
+        &["vm", "usb", "rm", "201", "usb0"],
+        &["firewall", "rules", "rm", "0"],
+        &["firewall", "aliases", "rm", "lan"],
+        &["firewall", "groups", "rm", "web"],
+        &["firewall", "groups", "rules", "web", "rm", "0"],
+        &["firewall", "ipset", "rm-entry", "allowlist", "10.0.0.0/24"],
+        &["sdn", "zones", "rm", "z1"],
+        &["sdn", "vnets", "rm", "vn1"],
+        &["access", "users", "rm", "alice@pve"],
+        &["access", "roles", "rm", "AuditorPlus"],
+        &["access", "groups", "rm", "admins"],
+        &["access", "token", "rm", "alice@pve", "ci"],
+    ];
+
+    for sub in rm_cases {
+        let mut argv = vec!["pvectl", "--config", cfg_s];
+        argv.extend_from_slice(sub);
+        let cli = Cli::try_parse_from(&argv).unwrap();
+        let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+        assert!(
+            matches!(err, PvectlError::InvalidInput(ref m) if m.contains("requires --force/--yes")),
+            "expected confirmation guard error for {sub:?}, got {err:?}"
+        );
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_cluster_replication_rm_guard_and_force_remove() {
+    let env_name = "PVECTL_TEST_REPL_RM_GUARD_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let server = MockServer::start().await;
+    let tmp = tempdir().unwrap();
+    let cfg_path = tmp.path().join("config.toml");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "{url}"
+token_env = "{env_name}"
+"#,
+            url = server.uri(),
+        ),
+    )
+    .unwrap();
+
+    // Missing --force/--yes fails locally with zero HTTP calls (even if --force-remove is set).
+    for force_remove in [false, true] {
+        let err = pvectl::run(
+            sample_cli(
+                Commands::Cluster(ClusterArgs {
+                    command: ClusterCommands::Replication(ClusterReplicationArgs {
+                        all: false,
+                        command: Some(ClusterReplicationCommands::Rm {
+                            id: "100-0".into(),
+                            force: false,
+                            force_remove,
+                            keep: false,
+                        }),
+                    }),
+                }),
+                cfg_path.clone(),
+                Some(OutputFormat::Json),
+                None,
+            ),
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, PvectlError::InvalidInput(ref m) if m.contains("--force/--yes")),
+            "expected confirmation guard error, got {err:?}"
+        );
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+
+    // --force without --force-remove must NOT send `force=1` to Proxmox.
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/replication/100-0"))
+        .and(query_param_is_missing("force"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Replication(ClusterReplicationArgs {
+                    all: false,
+                    command: Some(ClusterReplicationCommands::Rm {
+                        id: "100-0".into(),
+                        force: true,
+                        force_remove: false,
+                        keep: false,
+                    }),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    // --force with --force-remove sends `force=1` to Proxmox.
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/replication/101-0"))
+        .and(query_param("force", "1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Replication(ClusterReplicationArgs {
+                    all: false,
+                    command: Some(ClusterReplicationCommands::Rm {
+                        id: "101-0".into(),
+                        force: true,
+                        force_remove: true,
+                        keep: false,
+                    }),
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap();
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_firewall_log_and_node_journal_accept_0s_and_now() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_ZERO_UNTIL_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let server = MockServer::start().await;
+    let tmp = tempdir().unwrap();
+    let cfg_path = tmp.path().join("config.toml");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[[nodes]]
+name = "pve01"
+api_url = "{url}"
+token_env = "{env_name}"
+"#,
+            url = server.uri(),
+        ),
+    )
+    .unwrap();
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "n": 1, "t": "fw entry" }]
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/journal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": ["journal line"]
+        })))
+        .mount(&server)
+        .await;
+
+    for until_val in ["0s", "now"] {
+        for sub in [
+            vec![
+                "pvectl", "--config", cfg_s, "-o", "json", "firewall", "log", "pve01", "--since",
+                "1h", "--until", until_val, "--limit", "3",
+            ],
+            vec![
+                "pvectl", "--config", cfg_s, "-o", "json", "node", "journal", "pve01", "--since",
+                "1h", "--until", until_val,
+            ],
+        ] {
+            let cli = Cli::try_parse_from(&sub).unwrap();
+            pvectl::run(cli, &mut Vec::new()).await.unwrap();
+        }
+    }
+
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(reqs.len(), 4);
+    for req in reqs {
+        let pairs: std::collections::HashMap<_, _> = req.url.query_pairs().into_owned().collect();
+        let since: i64 = pairs
+            .get("since")
+            .expect("missing since query param")
+            .parse()
+            .unwrap();
+        let until: i64 = pairs
+            .get("until")
+            .expect("missing until query param")
+            .parse()
+            .unwrap();
+        assert!(
+            since < until,
+            "expected since ({since}) < until ({until}) for {}",
+            req.url
+        );
+    }
 
     unsafe {
         std::env::remove_var(env_name);

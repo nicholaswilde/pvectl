@@ -19,7 +19,7 @@ use crate::cli::{
 };
 use crate::commands::node::{insert_extra_json_pairs, opt_text as opt_str, resolve_single_node};
 use crate::commands::{
-    emit_warnings, ensure_all_compatible, resolve_secret_input, run_cluster_list_op,
+    emit_warnings, ensure_all_compatible, require_force, resolve_secret_input, run_cluster_list_op,
     run_cluster_op, run_cluster_write_op, run_cluster_write_op_with_client,
 };
 use crate::config::{OutputFormat, ResolvedConfig};
@@ -406,7 +406,7 @@ async fn run_mapping(
                 out,
             )
         }
-        ClusterMappingCommands::Rm { id } => {
+        ClusterMappingCommands::Rm { id, force } => {
             if args.all || kind_args.all {
                 return Err(PvectlError::InvalidInput(format!(
                     "--all is only supported for `cluster mapping {kind} ls`"
@@ -418,6 +418,7 @@ async fn run_mapping(
                     "mapping id must not be empty".to_string(),
                 ));
             }
+            require_force(force, "cluster mapping rm")?;
             let id_owned = trimmed.to_string();
             run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
@@ -730,7 +731,7 @@ async fn run_backup_schedule(
                 out,
             )
         }
-        ClusterBackupScheduleCommands::Rm { id } => {
+        ClusterBackupScheduleCommands::Rm { id, force } => {
             if args.all {
                 return Err(PvectlError::InvalidInput(
                     "--all is only supported for `cluster backup-schedule ls`".to_string(),
@@ -742,6 +743,7 @@ async fn run_backup_schedule(
                     "backup schedule id must not be empty".to_string(),
                 ));
             }
+            require_force(force, "cluster backup-schedule rm")?;
             let id_owned = trimmed.to_string();
             run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
@@ -1055,7 +1057,7 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
                 out,
             )
         }
-        ClusterHaCommands::Rm { sid } => {
+        ClusterHaCommands::Rm { sid, force } => {
             if args.all {
                 return Err(PvectlError::InvalidInput(
                     "--all is only supported for `cluster ha ls`, `cluster ha groups`, and `cluster ha rules`"
@@ -1068,6 +1070,7 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
                     "HA resource SID must not be empty".to_string(),
                 ));
             }
+            require_force(force, "cluster ha rm")?;
             let sid_owned = trimmed.to_string();
             run_cluster_write_op(cfg, |client| {
                 let sid_owned = sid_owned.clone();
@@ -1308,7 +1311,7 @@ async fn run_pool(args: ClusterPoolArgs, cfg: &ResolvedConfig, out: &mut dyn Wri
                 out,
             )
         }
-        ClusterPoolCommands::Rm { poolid } => {
+        ClusterPoolCommands::Rm { poolid, force } => {
             if args.all {
                 return Err(PvectlError::InvalidInput(
                     "--all is only supported for `cluster pool ls` and `cluster pool show`"
@@ -1321,6 +1324,7 @@ async fn run_pool(args: ClusterPoolArgs, cfg: &ResolvedConfig, out: &mut dyn Wri
                     "poolid must not be empty".to_string(),
                 ));
             }
+            require_force(force, "cluster pool rm")?;
             let pool_owned = trimmed.to_string();
             run_cluster_write_op(cfg, |client| {
                 let pool_owned = pool_owned.clone();
@@ -1502,7 +1506,12 @@ async fn run_replication(
                 out,
             )
         }
-        ClusterReplicationCommands::Rm { id, force, keep } => {
+        ClusterReplicationCommands::Rm {
+            id,
+            force,
+            force_remove,
+            keep,
+        } => {
             if args.all {
                 return Err(PvectlError::InvalidInput(
                     "--all is only supported for `cluster replication ls`".to_string(),
@@ -1514,10 +1523,15 @@ async fn run_replication(
                     "replication job id must not be empty".to_string(),
                 ));
             }
+            require_force(force, "cluster replication rm")?;
             let id_owned = trimmed.to_string();
             run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();
-                async move { client.delete_replication_job(&id_owned, force, keep).await }
+                async move {
+                    client
+                        .delete_replication_job(&id_owned, force_remove, keep)
+                        .await
+                }
             })
             .await?;
             render_cluster_action("replication", trimmed, "deleted", None, cfg.output, out)
@@ -1760,7 +1774,7 @@ async fn run_metrics(
                 out,
             )
         }
-        ClusterMetricsCommands::Rm { id } => {
+        ClusterMetricsCommands::Rm { id, force } => {
             if args.all {
                 return Err(PvectlError::InvalidInput(
                     "--all is only supported for `cluster metrics ls` and `cluster metrics show`"
@@ -1773,6 +1787,7 @@ async fn run_metrics(
                     "metric server id must not be empty".to_string(),
                 ));
             }
+            require_force(force, "cluster metrics rm")?;
             let id_owned = trimmed.to_string();
             run_cluster_write_op(cfg, |client| {
                 let id_owned = id_owned.clone();

@@ -21,6 +21,7 @@ use crate::cli::{
     GuestStatsArgs, GuestTagArgs, GuestTagCommands, GuestWaitArgs, RrdTimeframe, StatusFilter,
 };
 use crate::commands::ip::select_primary_ip;
+use crate::commands::require_force;
 use crate::commands::transfer::resolve_qemu_ssh_host;
 use crate::config::{resolve_alias, NodeConfig, OutputFormat, ResolvedConfig, ResolvedLxcDefaults};
 use crate::error::{PvectlError, Result};
@@ -3985,8 +3986,9 @@ async fn run_ct_mount(args: CtMountArgs, cfg: &ResolvedConfig, out: &mut dyn Wri
             )
             .await
         }
-        CtMountCommands::Rm { target, id } => {
+        CtMountCommands::Rm { target, id, force } => {
             let key = normalize_indexed_device(&id, "mp")?;
+            require_force(force, "ct mount rm")?;
             let mut params = BTreeMap::new();
             params.insert("delete".to_string(), key);
             apply_guest_config_mutation(&target, GuestKind::Lxc, "delete", params, &[], cfg, out)
@@ -4019,8 +4021,17 @@ pub(crate) async fn run_guest_net(
             )
             .await
         }
-        GuestNetCommands::Rm { target, device } => {
+        GuestNetCommands::Rm {
+            target,
+            device,
+            force,
+        } => {
             let key = normalize_indexed_device(&device, "net")?;
+            let kind_cmd = match expected_kind {
+                GuestKind::Lxc => "ct",
+                GuestKind::Qemu => "vm",
+            };
+            require_force(force, &format!("{kind_cmd} net rm"))?;
             let mut params = BTreeMap::new();
             params.insert("delete".to_string(), key);
             apply_guest_config_mutation(&target, expected_kind, "delete", params, &[], cfg, out)

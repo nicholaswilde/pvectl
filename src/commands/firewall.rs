@@ -18,7 +18,7 @@ use crate::commands::node::{
     resolve_single_node,
 };
 use crate::commands::{
-    emit_warnings, ensure_all_compatible, run_cluster_list_op, run_cluster_write_op,
+    emit_warnings, ensure_all_compatible, require_force, run_cluster_list_op, run_cluster_write_op,
 };
 use crate::config::{resolve_alias, select_nodes, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
@@ -108,14 +108,14 @@ pub async fn run(args: FirewallArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
                     }
                     run_groups_create(&name, comment.as_deref(), cfg, out).await
                 }
-                FirewallGroupsCommands::Rm { name } => {
+                FirewallGroupsCommands::Rm { name, force } => {
                     if group_args.all {
                         return Err(PvectlError::InvalidInput(
                             "--all is only supported for `firewall groups ls` and `firewall groups rules ls`"
                                 .to_string(),
                         ));
                     }
-                    run_groups_rm(&name, cfg, out).await
+                    run_groups_rm(&name, force, cfg, out).await
                 }
                 FirewallGroupsCommands::Rules(gr_args) => {
                     let group = gr_args.group;
@@ -140,14 +140,14 @@ pub async fn run(args: FirewallArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
                             }
                             run_group_rules_add(&group, *rule_args, cfg, out).await
                         }
-                        FirewallGroupRulesCommands::Rm { pos } => {
+                        FirewallGroupRulesCommands::Rm { pos, force } => {
                             if group_args.all || gr_args.all {
                                 return Err(PvectlError::InvalidInput(
                                     "--all is only supported for `firewall groups ls` and `firewall groups rules ls`"
                                         .to_string(),
                                 ));
                             }
-                            run_group_rules_rm(&group, pos, cfg, out).await
+                            run_group_rules_rm(&group, pos, force, cfg, out).await
                         }
                     }
                 }
@@ -670,6 +670,7 @@ async fn run_rules_rm(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
+    require_force(args.force, "firewall rules rm")?;
     let target = resolve_firewall_target(&args.target, cfg, None).await?;
     let pos = args.pos;
     target
@@ -830,6 +831,7 @@ async fn run_aliases_rm(
             "alias name must not be empty".to_string(),
         ));
     }
+    require_force(args.force, "firewall aliases rm")?;
     let target = resolve_firewall_target(&args.target, cfg, Some("aliases")).await?;
     let name_owned = name.to_string();
     target
@@ -901,13 +903,19 @@ async fn run_groups_create(
     render_firewall_action("cluster", "group", trimmed, "created", cfg.output, out)
 }
 
-async fn run_groups_rm(name: &str, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+async fn run_groups_rm(
+    name: &str,
+    force: bool,
+    cfg: &ResolvedConfig,
+    out: &mut dyn Write,
+) -> Result<()> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
         return Err(PvectlError::InvalidInput(
             "security group name must not be empty".to_string(),
         ));
     }
+    require_force(force, "firewall groups rm")?;
     let name_owned = trimmed.to_string();
     run_cluster_write_op(cfg, |client| {
         let name_owned = name_owned.clone();
@@ -982,9 +990,11 @@ async fn run_group_rules_add(
 async fn run_group_rules_rm(
     group: &str,
     pos: u64,
+    force: bool,
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
+    require_force(force, "firewall groups rules rm")?;
     let trimmed = group.trim();
     let group_owned = trimmed.to_string();
     run_cluster_write_op(cfg, |client| {
@@ -1449,6 +1459,7 @@ async fn run_ipset_rm_entry(
             "IP set name and CIDR must not be empty".to_string(),
         ));
     }
+    require_force(args.force, "firewall ipset rm-entry")?;
     let target = resolve_firewall_target(&args.target, cfg, Some("ipset")).await?;
     let name_owned = name.to_string();
     let cidr_owned = cidr.to_string();

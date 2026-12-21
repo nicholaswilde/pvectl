@@ -85,8 +85,8 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 - `pvectl ct template <TARGET>`: Convert an LXC container into a template.
 - `pvectl ct resize <TARGET> <DISK> <SIZE>`: Resize an LXC volume (`PUT .../resize`).
 - `pvectl ct tag add|rm <TARGET> <TAG>...` / `pvectl ct tag set <TARGET> [TAG]... [--clear]`: Safely update `;`-delimited container tags.
-- `pvectl ct mount add <TARGET> <ID> --volume <VOL> --mp <PATH> [--ro] [--backup] [--extra <KEY=VAL>]` / `pvectl ct mount rm <TARGET> <ID>`: Add or remove LXC mount points.
-- `pvectl ct net add <TARGET> <DEVICE> --bridge <BRIDGE> [--model] [--name] [--mac] [--ip] [--gw] [--tag] [--firewall] [--extra <KEY=VAL>]` / `pvectl ct net rm <TARGET> <DEVICE>`: Add or remove LXC network interfaces.
+- `pvectl ct mount add <TARGET> <ID> --volume <VOL> --mp <PATH> [--ro] [--backup] [--extra <KEY=VAL>]` / `pvectl ct mount rm <TARGET> <ID> -f|--force|--yes`: Add or remove LXC mount points.
+- `pvectl ct net add <TARGET> <DEVICE> --bridge <BRIDGE> [--model] [--name] [--mac] [--ip] [--gw] [--tag] [--firewall] [--extra <KEY=VAL>]` / `pvectl ct net rm <TARGET> <DEVICE> -f|--force|--yes`: Add or remove LXC network interfaces.
 - `pvectl ct stats <TARGET> [--timeframe hour|day|week|month|year]`: Inspect live and RRD performance stats.
 - `pvectl ct wait <TARGET> [--status running|stopped] [--ip] [--ready] [--port <PORT>]`: Poll container status, IP, `pct exec` readiness, and TCP ports bounded by `-t`/`--timeout`.
 - `pvectl ct console <TARGET> [--console-type novnc|xtermjs|spice]`: Print web UI console URL for an LXC container.
@@ -109,12 +109,12 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 - `pvectl vm template <TARGET>`: Convert a QEMU VM into a template.
 - `pvectl vm resize <TARGET> <DISK> <SIZE>`: Resize a QEMU VM disk (`PUT .../resize`).
 - `pvectl vm tag add|rm <TARGET> <TAG>...` / `pvectl vm tag set <TARGET> [TAG]... [--clear]`: Safely update `;`-delimited VM tags.
-- `pvectl vm disk add <TARGET> <DEVICE> --storage <STORAGE> --size <SIZE> [--format <FMT>] [--extra <KEY=VAL>]` / `pvectl vm disk rm <TARGET> <DEVICE>`: Add or remove VM disks.
-- `pvectl vm net add <TARGET> <DEVICE> --bridge <BRIDGE> [--model] [--name] [--mac] [--ip] [--gw] [--tag] [--firewall] [--extra <KEY=VAL>]` / `pvectl vm net rm <TARGET> <DEVICE>`: Add or remove VM network interfaces.
+- `pvectl vm disk add <TARGET> <DEVICE> --storage <STORAGE> --size <SIZE> [--format <FMT>] [--extra <KEY=VAL>]` / `pvectl vm disk rm <TARGET> <DEVICE> -f|--force|--yes`: Add or remove VM disks.
+- `pvectl vm net add <TARGET> <DEVICE> --bridge <BRIDGE> [--model] [--name] [--mac] [--ip] [--gw] [--tag] [--firewall] [--extra <KEY=VAL>]` / `pvectl vm net rm <TARGET> <DEVICE> -f|--force|--yes`: Add or remove VM network interfaces.
 - `pvectl vm cloudinit set <TARGET> [--ciuser] [--cipassword] [--sshkeys] [--ipconfig0] [--ipconfig] [--nameserver] [--searchdomain] [--cicustom] [--extra <KEY=VAL>]`: Configure Cloud-Init settings.
 - `pvectl vm cloudinit dump <TARGET> [--type user|network|meta]` / `pvectl vm cloudinit regenerate <TARGET>`: Dump generated Cloud-Init config or regenerate the Cloud-Init drive.
-- `pvectl vm pci add <TARGET> <DEVICE> [--host] [--mapping] [--pcie] [--rombar] [--x-vga] [--mdev] [--extra <KEY=VAL>]` / `pvectl vm pci rm <TARGET> <DEVICE>`: Manage PCI passthrough devices.
-- `pvectl vm usb add <TARGET> <DEVICE> [--host] [--mapping] [--spice] [--usb3] [--extra <KEY=VAL>]` / `pvectl vm usb rm <TARGET> <DEVICE>`: Manage USB passthrough devices.
+- `pvectl vm pci add <TARGET> <DEVICE> [--host] [--mapping] [--pcie] [--rombar] [--x-vga] [--mdev] [--extra <KEY=VAL>]` / `pvectl vm pci rm <TARGET> <DEVICE> -f|--force|--yes`: Manage PCI passthrough devices.
+- `pvectl vm usb add <TARGET> <DEVICE> [--host] [--mapping] [--spice] [--usb3] [--extra <KEY=VAL>]` / `pvectl vm usb rm <TARGET> <DEVICE> -f|--force|--yes`: Manage USB passthrough devices.
 - `pvectl vm stats <TARGET> [--timeframe hour|day|week|month|year]`: Inspect live and RRD performance stats.
 - `pvectl vm wait <TARGET> [--status running|stopped] [--ip] [--ready] [--port <PORT>]`: Poll VM status, IP, guest-agent ping (with SSH fallback), and TCP ports bounded by `-t`/`--timeout`.
 - `pvectl vm console <TARGET> [--console-type novnc|xtermjs|spice]`: Print web UI console URL for a QEMU VM.
@@ -136,7 +136,7 @@ Passing conflicting global `-n`/`--node` and positional `[NODE]` values is rejec
 - `pvectl node dns get [NODE]` / `pvectl node dns set [NODE] [--search <DOMAIN>] [--dns1 <IP>] [--dns2 <IP>] [--dns3 <IP>]`: Inspect or update node DNS settings.
 - `pvectl node hosts get [NODE]` / `pvectl node hosts set [NODE] [--data <TEXT>|--file <PATH>] [--digest <DIGEST>]`: Inspect or update `/etc/hosts` (`POST /nodes/{node}/hosts`).
 - `pvectl node time get [NODE]` / `pvectl node time set <TIMEZONE> [NODE]`: Inspect or update node timezone.
-- `pvectl node journal [NODE] [--lastentries <N>] [--since <SINCE>] [--until <UNTIL>] [--startcursor <CURSOR>] [--endcursor <CURSOR>]`: Read systemd journal entries. `--since`/`--until` accept UNIX epoch seconds, relative durations (e.g. `30m`, `1h`, `2d`), or `YYYY-MM-DD[ HH:MM:SS]`. Raw leading/trailing systemd cursor strings are omitted from table/plain output and exposed as `start_cursor`/`end_cursor` in JSON.
+- `pvectl node journal [NODE] [--lastentries <N>] [--since <SINCE>] [--until <UNTIL>] [--startcursor <CURSOR>] [--endcursor <CURSOR>]`: Read systemd journal entries. `--since`/`--until` accept UNIX epoch seconds, `now`, relative durations (e.g. `0s`, `30m`, `1h`, `2d`), or `YYYY-MM-DD[ HH:MM:SS]`. Raw leading/trailing systemd cursor strings are omitted from table/plain output and exposed as `start_cursor`/`end_cursor` in JSON.
 - `pvectl node disks ls [NODE] [--include-partitions] [--skip-smart] [--type <TYPE>]`: List physical disks on a node.
 - `pvectl node disks smart <DISK> [NODE] [--health-only]`: Show SMART health/attributes for a disk.
 - `pvectl node disks zfs ls [NODE]` / `show <NAME> [NODE]` / `create <NAME> [NODE] [--devices <DEV>] [--raidlevel <LVL>] [--ashift <N>] [--compression <ALG>] [--add-storage] [--wait]`: Manage node ZFS pools (sends Proxmox integer `1`/`0` for `--add-storage`).
@@ -148,7 +148,7 @@ Passing conflicting global `-n`/`--node` and positional `[NODE]` values is rejec
 - `pvectl node repo ls [NODE]` / `add <HANDLE> [NODE]` / `enable|disable <PATH> <INDEX> [NODE]`: Manage APT repositories via API.
 - `pvectl node cert ls [NODE]` / `renew [NODE] [--force] [--order] [--wait]` / `upload --cert <PATH> --key <PATH> [NODE] [--force] [--restart]`: Manage TLS certificates via API.
 - `pvectl node subscription get [NODE]` / `set <KEY> [NODE]` / `update [NODE] [--force]`: Inspect, set, or refresh Proxmox subscription status (sends Proxmox integer `1`/`0` for `--force`).
-- `pvectl node net ls [NODE] [--type <TYPE>]` / `bridge <IFACE> [NODE]` / `bond <IFACE> [NODE]` / `update --type <TYPE> <IFACE> [NODE]` / `rm <IFACE> [NODE]` / `apply [NODE] [--wait]` / `revert [NODE]`: Manage node network interfaces (`/nodes/{node}/network`).
+- `pvectl node net ls [NODE] [--type <TYPE>]` / `bridge <IFACE> [NODE]` / `bond <IFACE> [NODE]` / `update --type <TYPE> <IFACE> [NODE]` / `rm <IFACE> [NODE] -f|--force|--yes` / `apply [NODE] [--wait]` / `revert [NODE]`: Manage node network interfaces (`/nodes/{node}/network`).
 - `pvectl node stats [NODE] [--timeframe hour|day|week|month|year]`: Inspect node live and RRD performance stats.
 
 ### Cluster Operations (`cluster`)
@@ -159,13 +159,13 @@ Cluster-scoped commands automatically fail over across configured nodes with std
 - `pvectl cluster resources [--type vm|storage|node|sdn] [--all]`: List cluster resources (`--all` aggregates across independent clusters and standalone nodes).
 - `pvectl cluster options get` / `set [--keyboard] [--language] [--console] [--email-from] [--max-workers] [--migration] [--description] [--delete] [--set <KEY=VAL>]`: Read or update cluster options.
 - `pvectl cluster notifications targets` / `matchers` / `test <TARGET>`: List notification targets/matchers or send a test notification.
-- `pvectl cluster mapping pci|usb ls` / `set <ID> --map <SPEC> [--description <TEXT>] [--extra <KEY=VAL>]` / `rm <ID>`: Manage cluster PCI/USB hardware mappings.
+- `pvectl cluster mapping pci|usb ls` / `set <ID> --map <SPEC> [--description <TEXT>] [--extra <KEY=VAL>]` / `rm <ID> -f|--force|--yes`: Manage cluster PCI/USB hardware mappings.
 - `pvectl cluster log [--limit <N>] [--all]`: Show cluster event log (`--all` aggregates across independent clusters and standalone nodes).
-- `pvectl cluster backup-schedule [ls [--all]]` / `create --schedule <SCHED> --storage <STORAGE> [--vmid] [--all] [--target-node] [--mode] [--compress] [--enabled] [--comment] [--extra]` / `update <ID> ...` / `rm <ID>`: Manage cluster backup schedules (`ls --all` aggregates across independent clusters and standalone nodes).
-- `pvectl cluster ha ls` / `groups` / `rules` / `add <SID> [--state] [--group] [--max-restart] [--max-relocate] [--comment] [--extra]` / `update <SID> ...` / `rm <SID>`: Manage HA resources, groups, and rules.
-- `pvectl cluster pool ls` / `show <POOLID>` / `create <POOLID> [--comment]` / `update <POOLID> [--comment] [--vms] [--storage] [--delete] [--allow-move]` / `rm <POOLID>`: Manage resource pools.
-- `pvectl cluster replication ls` / `create <ID> --target <TARGET> [--type] [--schedule] [--rate] [--disable] [--comment] [--extra]` / `update <ID> ...` / `rm <ID> [--force] [--keep]`: Manage storage replication jobs.
-- `pvectl cluster metrics ls` / `show <ID>` / `create <ID> --type <TYPE> --server <SERVER> --port <PORT> [--proto] [--disable] [--server-timeout] [--mtu] [--bucket] [--organization] [--token|--token-env|--token-cmd] [--influxdbproto] [--path] [--extra]` / `update <ID> ...` / `rm <ID>`: Manage external metric servers (InfluxDB/Graphite).
+- `pvectl cluster backup-schedule [ls [--all]]` / `create --schedule <SCHED> --storage <STORAGE> [--vmid] [--all] [--target-node] [--mode] [--compress] [--enabled] [--comment] [--extra]` / `update <ID> ...` / `rm <ID> -f|--force|--yes`: Manage cluster backup schedules (`ls --all` aggregates across independent clusters and standalone nodes).
+- `pvectl cluster ha ls` / `groups` / `rules` / `add <SID> [--state] [--group] [--max-restart] [--max-relocate] [--comment] [--extra]` / `update <SID> ...` / `rm <SID> -f|--force|--yes`: Manage HA resources, groups, and rules.
+- `pvectl cluster pool ls` / `show <POOLID>` / `create <POOLID> [--comment]` / `update <POOLID> [--comment] [--vms] [--storage] [--delete] [--allow-move]` / `rm <POOLID> -f|--force|--yes`: Manage resource pools.
+- `pvectl cluster replication ls` / `create <ID> --target <TARGET> [--type] [--schedule] [--rate] [--disable] [--comment] [--extra]` / `update <ID> ...` / `rm <ID> -f|--force|--yes [--force-remove] [--keep]`: Manage storage replication jobs.
+- `pvectl cluster metrics ls` / `show <ID>` / `create <ID> --type <TYPE> --server <SERVER> --port <PORT> [--proto] [--disable] [--server-timeout] [--mtu] [--bucket] [--organization] [--token|--token-env|--token-cmd] [--influxdbproto] [--path] [--extra]` / `update <ID> ...` / `rm <ID> -f|--force|--yes`: Manage external metric servers (InfluxDB/Graphite).
 - `pvectl cluster create <CLUSTERNAME> [--link0] [--link1] [--wait] [--extra]`: Create a new Proxmox cluster.
 - `pvectl cluster join-info`: Retrieve cluster join information.
 - `pvectl cluster join <HOSTNAME> --fingerprint <FP> [--password|--password-env|--password-cmd] [--link0] [--force] [--wait] [--extra]`: Join a node to an existing cluster.
@@ -178,22 +178,22 @@ Cluster-scoped commands automatically fail over across configured nodes with std
   - `pvectl ceph pools ls [NODE]` / `create <NAME> [--size] [--min-size] [--pg-num] [--crush-rule] [--application] [--add-storages] [--wait] [--extra]` / `rm <NAME> [--remove-storages] -f|--force|--yes [--wait]`: Inspect, create, or remove Ceph pools.
   - `pvectl ceph osds [NODE]` / `pvectl ceph monitors [NODE]`: List Ceph OSDs and monitors.
 - **Firewall (`firewall`)** (supports `--scope cluster|node|guest`, `--guest`, `--guest-type`):
-  - `pvectl firewall rules ls [--all]` / `add --direction <DIR> --action <ACTION> [--enable] [--proto] [--source] [--dest] [--sport] [--dport] [--iface] [--macro] [--log] [--comment] [--pos] [--extra]` / `rm <POS>`.
-  - `pvectl firewall aliases ls [--all]` / `create <NAME> <CIDR> [--comment]` / `update <NAME> <CIDR> [--comment] [--rename]` / `rm <NAME>`.
-  - `pvectl firewall groups ls [--all]` / `create <NAME> [--comment]` / `rm <NAME>` and `groups rules <GROUP> ls [--all]|add|rm`.
+  - `pvectl firewall rules ls [--all]` / `add --direction <DIR> --action <ACTION> [--enable] [--proto] [--source] [--dest] [--sport] [--dport] [--iface] [--macro] [--log] [--comment] [--pos] [--extra]` / `rm <POS> -f|--force|--yes`.
+  - `pvectl firewall aliases ls [--all]` / `create <NAME> <CIDR> [--comment]` / `update <NAME> <CIDR> [--comment] [--rename]` / `rm <NAME> -f|--force|--yes`.
+  - `pvectl firewall groups ls [--all]` / `create <NAME> [--comment]` / `rm <NAME> -f|--force|--yes` and `groups rules <GROUP> ls [--all]|add|rm <POS> -f|--force|--yes`.
   - `pvectl firewall options get [--all]` / `set [--enable] [--policy-in] [--policy-out] [--policy-forward] [--log-ratelimit] [--log-level-in] [--log-level-out] [--dhcp] [--ndp] [--radv] [--macfilter] [--ipfilter] [--ebtables] [--delete] [--set]`.
-  - `pvectl firewall ipset ls [--all]` / `create <NAME> [--comment]` / `rm <NAME> -f|--force|--yes [--force-referenced]` / `entries <NAME> [--all]` / `add-entry <NAME> <CIDR> [--nomatch] [--comment]` / `rm-entry <NAME> <CIDR>`.
-  - `pvectl firewall log [NODE] [--limit <N>] [--start <N>] [--since <TIME>] [--until <TIME>]`: Read node firewall log entries across all configured nodes (or a single node via `[NODE]` / `-n`) (`GET /nodes/{node}/firewall/log`; alias `logs`).
+  - `pvectl firewall ipset ls [--all]` / `create <NAME> [--comment]` / `rm <NAME> -f|--force|--yes [--force-referenced]` / `entries <NAME> [--all]` / `add-entry <NAME> <CIDR> [--nomatch] [--comment]` / `rm-entry <NAME> <CIDR> -f|--force|--yes`.
+  - `pvectl firewall log [NODE] [--limit <N>] [--start <N>] [--since <TIME>] [--until <TIME>]`: Read node firewall log entries across all configured nodes (or a single node via `[NODE]` / `-n`) (`GET /nodes/{node}/firewall/log`; alias `logs`). `--since`/`--until` accept UNIX epoch seconds, `now`, relative durations (e.g. `0s`, `30m`, `1h`, `2d`), or `YYYY-MM-DD[ HH:MM:SS]`.
 - **SDN (`sdn`)**:
-  - `pvectl sdn zones ls [--all]` / `create <ZONE> --type <TYPE> [--bridge] [--mtu] [--nodes] [--tag] [--ipam] [--dns] [--dnszone] [--extra]` / `rm <ZONE>`.
-  - `pvectl sdn vnets ls [--all]` / `create <VNET> --zone <ZONE> [--alias] [--tag] [--vlanaware] [--extra]` / `rm <VNET>`.
+  - `pvectl sdn zones ls [--all]` / `create <ZONE> --type <TYPE> [--bridge] [--mtu] [--nodes] [--tag] [--ipam] [--dns] [--dnszone] [--extra]` / `rm <ZONE> -f|--force|--yes`.
+  - `pvectl sdn vnets ls [--all]` / `create <VNET> --zone <ZONE> [--alias] [--tag] [--vlanaware] [--extra]` / `rm <VNET> -f|--force|--yes`.
   - `pvectl sdn apply [--wait]`: Apply pending SDN configuration changes.
 - **RBAC Access (`access`)**:
-  - `pvectl access users ls [--all] | create | rm`: Manage RBAC users.
-  - `pvectl access token ls <USERID> [--all]` / `create <USERID> <TOKENID> [--privsep] [--expire] [--comment]` (prints secret once; never logs/persists) / `rm <USERID> <TOKENID>`.
-  - `pvectl access groups ls [--all]` / `create <GROUPID> [--comment]` / `update <GROUPID> [--comment]` / `rm <GROUPID>`.
+  - `pvectl access users ls [--all] | create | rm <USERID> -f|--force|--yes`: Manage RBAC users.
+  - `pvectl access token ls <USERID> [--all]` / `create <USERID> <TOKENID> [--privsep] [--expire] [--comment]` (prints secret once; never logs/persists) / `rm <USERID> <TOKENID> -f|--force|--yes`.
+  - `pvectl access groups ls [--all]` / `create <GROUPID> [--comment]` / `update <GROUPID> [--comment]` / `rm <GROUPID> -f|--force|--yes`.
   - `pvectl access domains ls [--all]` / `sync <REALM> [--dry-run] [--scope] [--enable-new] [--remove-vanished] [--full] [--set]`.
-  - `pvectl access roles ls [--all] | create | update | rm`: Manage RBAC roles.
+  - `pvectl access roles ls [--all] | create | update | rm <ROLEID> -f|--force|--yes`: Manage RBAC roles.
   - `pvectl access acls ls [--all]` / `set <PATH> --roles <ROLES> [--users] [--groups] [--tokens] [--propagate] [--delete] [--extra]`.
 
 ### Snapshots, Logs, Tasks, Storage, Templates & Wake

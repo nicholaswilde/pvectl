@@ -24,7 +24,8 @@ use crate::commands::exec::{
     build_guest_command, build_stage_script_command, build_staged_script_exec_command,
     parse_env_vars, resolve_exec_timeout, GuestCommand,
 };
-use crate::commands::logs::parse_relative_duration;
+use crate::commands::logs::parse_non_negative_relative_duration;
+use crate::commands::require_force;
 use crate::commands::transfer::{
     build_qemu_mkdir_remote_cmd, build_qemu_pull_recursive_remote_cmd, build_qemu_pull_remote_cmd,
     build_qemu_push_remote_cmd, extract_tar_to_dir, parse_remote_spec, plan_push,
@@ -1701,7 +1702,8 @@ async fn run_net(args: NodeNetArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -
                 out,
             )
         }
-        NodeNetCommands::Rm { iface, node } => {
+        NodeNetCommands::Rm { iface, node, force } => {
+            require_force(force, "node net rm")?;
             let (node_cfg, client) = resolve_single_node(cfg, node.as_deref())?;
             client
                 .delete_node_network(&node_cfg.name, iface.trim())
@@ -2624,18 +2626,21 @@ pub(crate) fn resolve_journal_timestamp(
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(PvectlError::InvalidInput(format!(
-            "invalid {flag} value '': expected UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
+            "invalid {flag} value '': expected UNIX epoch seconds, 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
         )));
+    }
+    if trimmed.eq_ignore_ascii_case("now") {
+        return Ok(now.timestamp());
     }
     if let Ok(epoch) = trimmed.parse::<i64>() {
         if epoch >= 0 {
             return Ok(epoch);
         }
         return Err(PvectlError::InvalidInput(format!(
-            "invalid {flag} value '{raw}': expected non-negative UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
+            "invalid {flag} value '{raw}': expected non-negative UNIX epoch seconds, 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
         )));
     }
-    if let Some(d) = parse_relative_duration(trimmed) {
+    if let Some(d) = parse_non_negative_relative_duration(trimmed) {
         return Ok((now - d).timestamp());
     }
     if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
@@ -2661,7 +2666,7 @@ pub(crate) fn resolve_journal_timestamp(
         return Ok(local_dt.timestamp());
     }
     Err(PvectlError::InvalidInput(format!(
-        "invalid {flag} value '{raw}': expected UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
+        "invalid {flag} value '{raw}': expected UNIX epoch seconds, 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
     )))
 }
 
@@ -3304,6 +3309,30 @@ mod tests {
         ));
 
         assert_eq!(
+            resolve_journal_timestamp("--since", "0s", now).unwrap(),
+            now.timestamp()
+        );
+        assert_eq!(
+            resolve_journal_timestamp("--since", "0m", now).unwrap(),
+            now.timestamp()
+        );
+        assert_eq!(
+            resolve_journal_timestamp("--since", "0h", now).unwrap(),
+            now.timestamp()
+        );
+        assert_eq!(
+            resolve_journal_timestamp("--since", "0d", now).unwrap(),
+            now.timestamp()
+        );
+        assert_eq!(
+            resolve_journal_timestamp("--until", "now", now).unwrap(),
+            now.timestamp()
+        );
+        assert_eq!(
+            resolve_journal_timestamp("--until", "NOW", now).unwrap(),
+            now.timestamp()
+        );
+        assert_eq!(
             resolve_journal_timestamp("--since", "30s", now).unwrap(),
             now.timestamp() - 30
         );
@@ -3352,7 +3381,7 @@ mod tests {
                 .timestamp()
         );
 
-        for bad in ["", "   ", "0h", "-1h", "abc", "1µ"] {
+        for bad in ["", "   ", "-0s", "-1h", "+1h", "abc", "1µ"] {
             assert!(
                 matches!(
                     resolve_journal_timestamp("--since", bad, now),

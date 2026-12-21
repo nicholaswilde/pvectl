@@ -18,8 +18,8 @@ use crate::commands::ct::{
     run_guest_power, run_guest_power_args, run_guest_resize, run_guest_rm, run_guest_set,
     run_guest_stats, run_guest_status, run_guest_tag, run_guest_template, run_guest_wait,
 };
-use crate::commands::resolve_secret_input;
 use crate::commands::templates::ensure_no_conflicting_backup_tasks;
+use crate::commands::{require_force, resolve_secret_input};
 use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
@@ -698,13 +698,18 @@ async fn run_vm_disk(args: VmDiskArgs, cfg: &ResolvedConfig, out: &mut dyn Write
             )
             .await
         }
-        VmDiskCommands::Rm { target, device } => {
+        VmDiskCommands::Rm {
+            target,
+            device,
+            force,
+        } => {
             let trimmed = device.trim();
             if trimmed.is_empty() {
                 return Err(PvectlError::InvalidInput(
                     "disk device must not be empty".to_string(),
                 ));
             }
+            require_force(force, "vm disk rm")?;
             let mut params = BTreeMap::new();
             params.insert("delete".to_string(), trimmed.to_string());
             apply_guest_config_mutation(&target, GuestKind::Qemu, "delete", params, &[], cfg, out)
@@ -834,8 +839,13 @@ async fn run_vm_pci(args: VmPciArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
             )
             .await
         }
-        VmPciCommands::Rm { target, device } => {
+        VmPciCommands::Rm {
+            target,
+            device,
+            force,
+        } => {
             let key = normalize_indexed_device(&device, "hostpci")?;
+            require_force(force, "vm pci rm")?;
             let mut params = BTreeMap::new();
             params.insert("delete".to_string(), key);
             apply_guest_config_mutation(&target, GuestKind::Qemu, "delete", params, &[], cfg, out)
@@ -862,8 +872,13 @@ async fn run_vm_usb(args: VmUsbArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
             )
             .await
         }
-        VmUsbCommands::Rm { target, device } => {
+        VmUsbCommands::Rm {
+            target,
+            device,
+            force,
+        } => {
             let key = normalize_indexed_device(&device, "usb")?;
+            require_force(force, "vm usb rm")?;
             let mut params = BTreeMap::new();
             params.insert("delete".to_string(), key);
             apply_guest_config_mutation(&target, GuestKind::Qemu, "delete", params, &[], cfg, out)

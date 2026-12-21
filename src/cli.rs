@@ -1460,6 +1460,9 @@ pub enum NodeNetCommands {
         /// Configured Proxmox node name
         #[arg(id = "target_node", value_name = "NODE")]
         node: Option<String>,
+        /// Confirm destructive network interface deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
     /// Apply pending network configuration changes (`PUT /nodes/{node}/network`)
     Apply {
@@ -1648,6 +1651,9 @@ pub enum ClusterMappingCommands {
     Rm {
         /// Mapping ID
         id: String,
+        /// Confirm destructive mapping deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -1715,6 +1721,9 @@ pub enum ClusterBackupScheduleCommands {
     Rm {
         /// Backup job ID
         id: String,
+        /// Confirm destructive backup schedule deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -1842,6 +1851,9 @@ pub enum ClusterHaCommands {
     Rm {
         /// HA resource SID (e.g. 'vm:100', 'ct:101')
         sid: String,
+        /// Confirm destructive HA resource removal (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -1950,6 +1962,9 @@ pub enum ClusterPoolCommands {
     Rm {
         /// Pool ID
         poolid: String,
+        /// Confirm destructive pool deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -2005,9 +2020,12 @@ pub enum ClusterReplicationCommands {
     Rm {
         /// Replication job ID (e.g. '100-0')
         id: String,
-        /// Force removal without waiting for target cleanup
-        #[arg(long)]
+        /// Confirm destructive replication job deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
         force: bool,
+        /// Pass `force=1` to Proxmox to remove the job without waiting for target cleanup
+        #[arg(long)]
+        force_remove: bool,
         /// Keep replicated data on target node
         #[arg(long)]
         keep: bool,
@@ -2098,6 +2116,9 @@ pub enum CtMountCommands {
         target: String,
         /// Mountpoint key or index (e.g. 'mp0' or '0')
         id: String,
+        /// Confirm destructive mountpoint removal (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -2149,6 +2170,9 @@ pub enum GuestNetCommands {
         target: String,
         /// Interface key or index (e.g. 'net1' or '1')
         device: String,
+        /// Confirm destructive network interface removal (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -2216,6 +2240,9 @@ pub enum VmDiskCommands {
         target: String,
         /// Disk device key (e.g. 'scsi1', 'virtio0')
         device: String,
+        /// Confirm destructive disk removal (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -2350,6 +2377,9 @@ pub enum VmPciCommands {
         target: String,
         /// PCI device key or index (e.g. 'hostpci0' or '0')
         device: String,
+        /// Confirm destructive PCI device removal (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -2409,6 +2439,9 @@ pub enum VmUsbCommands {
         target: String,
         /// USB device key or index (e.g. 'usb0' or '0')
         device: String,
+        /// Confirm destructive USB device removal (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -3352,11 +3385,11 @@ pub struct FirewallLogArgs {
     #[arg(long)]
     pub start: Option<u64>,
 
-    /// Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
+    /// Start time as UNIX epoch seconds, 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
     #[arg(long)]
     pub since: Option<String>,
 
-    /// End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
+    /// End time as UNIX epoch seconds, 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
     #[arg(long)]
     pub until: Option<String>,
 }
@@ -3402,6 +3435,10 @@ pub struct FirewallRuleRmArgs {
 
     #[command(flatten)]
     pub target: FirewallTargetArgs,
+
+    /// Confirm destructive firewall rule deletion (required safety guard)
+    #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+    pub force: bool,
 }
 
 /// Arguments for `pvectl firewall aliases`.
@@ -3477,6 +3514,10 @@ pub struct FirewallAliasRmArgs {
 
     #[command(flatten)]
     pub target: FirewallTargetArgs,
+
+    /// Confirm destructive firewall alias deletion (required safety guard)
+    #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+    pub force: bool,
 }
 
 /// Arguments for `pvectl firewall groups`.
@@ -3509,6 +3550,9 @@ pub enum FirewallGroupsCommands {
     Rm {
         /// Security group name
         name: String,
+        /// Confirm destructive security group deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
     /// List, add, or delete rules inside a security group
     #[command(alias = "rule")]
@@ -3541,6 +3585,9 @@ pub enum FirewallGroupRulesCommands {
     Rm {
         /// Rule position index (`pos`)
         pos: u64,
+        /// Confirm destructive security group rule deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -3594,6 +3641,9 @@ pub enum SdnZonesCommands {
     Rm {
         /// Zone ID
         zone: String,
+        /// Confirm destructive SDN zone deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -3664,6 +3714,9 @@ pub enum SdnVnetsCommands {
     Rm {
         /// Vnet ID
         vnet: String,
+        /// Confirm destructive SDN vnet deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -3750,6 +3803,9 @@ pub enum AccessUsersCommands {
     Rm {
         /// Full user ID including realm (e.g. `alice@pve`)
         userid: String,
+        /// Confirm destructive user deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -3831,6 +3887,9 @@ pub enum AccessRolesCommands {
     Rm {
         /// Role ID
         roleid: String,
+        /// Confirm destructive role deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -3953,6 +4012,9 @@ pub enum ClusterMetricsCommands {
     Rm {
         /// Metric server ID
         id: String,
+        /// Confirm destructive metric server deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -4629,11 +4691,11 @@ pub struct NodeJournalArgs {
     )]
     pub lastentries: Option<usize>,
 
-    /// Start time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
+    /// Start time as UNIX epoch seconds, 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
     #[arg(long, conflicts_with = "startcursor")]
     pub since: Option<String>,
 
-    /// End time as UNIX epoch seconds, relative duration (e.g. 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
+    /// End time as UNIX epoch seconds, 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
     #[arg(long, conflicts_with = "endcursor")]
     pub until: Option<String>,
 
@@ -4990,6 +5052,10 @@ pub struct FirewallIpsetRmEntryArgs {
 
     /// IP address, CIDR, or alias name
     pub cidr: String,
+
+    /// Confirm destructive IP set entry removal (required safety guard)
+    #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+    pub force: bool,
 }
 
 /// Arguments for `pvectl access token`.
@@ -5020,6 +5086,9 @@ pub enum AccessTokenCommands {
         userid: String,
         /// Token ID
         tokenid: String,
+        /// Confirm destructive API token deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -5083,6 +5152,9 @@ pub enum AccessGroupsCommands {
     Rm {
         /// Group ID
         groupid: String,
+        /// Confirm destructive group deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -8967,6 +9039,218 @@ mod tests {
                 Cli::try_parse_from(*argv).is_ok(),
                 "failed to parse {argv:?}"
             );
+        }
+    }
+
+    #[test]
+    fn test_destructive_rm_force_flags_parsing() {
+        let base_cases: &[&[&str]] = &[
+            &["node", "net", "rm", "vmbr1"],
+            &["cluster", "mapping", "pci", "rm", "gpu"],
+            &["cluster", "mapping", "usb", "rm", "zigbee"],
+            &["cluster", "backup-schedule", "rm", "backup-1"],
+            &["cluster", "ha", "rm", "vm:100"],
+            &["cluster", "pool", "rm", "prod"],
+            &["cluster", "replication", "rm", "100-0"],
+            &["cluster", "metrics", "rm", "influx1"],
+            &["ct", "mount", "rm", "101", "mp0"],
+            &["ct", "net", "rm", "101", "net1"],
+            &["vm", "net", "rm", "201", "net1"],
+            &["vm", "disk", "rm", "201", "scsi1"],
+            &["vm", "pci", "rm", "201", "hostpci0"],
+            &["vm", "usb", "rm", "201", "usb0"],
+            &["firewall", "rules", "rm", "0"],
+            &["firewall", "aliases", "rm", "lan"],
+            &["firewall", "groups", "rm", "web"],
+            &["firewall", "groups", "rules", "web", "rm", "0"],
+            &["firewall", "ipset", "rm-entry", "allowlist", "10.0.0.0/24"],
+            &["sdn", "zones", "rm", "z1"],
+            &["sdn", "vnets", "rm", "vn1"],
+            &["access", "users", "rm", "alice@pve"],
+            &["access", "roles", "rm", "AuditorPlus"],
+            &["access", "groups", "rm", "admins"],
+            &["access", "token", "rm", "alice@pve", "ci"],
+        ];
+
+        for base in base_cases {
+            let mut argv = vec!["pvectl"];
+            argv.extend_from_slice(base);
+            let cli_default = Cli::try_parse_from(&argv).unwrap();
+            assert_eq!(
+                rm_force_flag(&cli_default),
+                Some(false),
+                "expected default force=false for {base:?}"
+            );
+
+            for flag in ["-f", "--force", "-y", "--yes"] {
+                let mut argv = vec!["pvectl"];
+                argv.extend_from_slice(base);
+                argv.push(flag);
+                let cli = Cli::try_parse_from(&argv).unwrap();
+                assert_eq!(
+                    rm_force_flag(&cli),
+                    Some(true),
+                    "expected force=true for {base:?} {flag}"
+                );
+            }
+        }
+
+        let cli = Cli::try_parse_from([
+            "pvectl",
+            "cluster",
+            "replication",
+            "rm",
+            "100-0",
+            "--yes",
+            "--force-remove",
+            "--keep",
+        ])
+        .unwrap();
+        match cli.command {
+            Commands::Cluster(ClusterArgs {
+                command:
+                    ClusterCommands::Replication(ClusterReplicationArgs {
+                        command:
+                            Some(ClusterReplicationCommands::Rm {
+                                force,
+                                force_remove,
+                                keep,
+                                ..
+                            }),
+                        ..
+                    }),
+            }) => {
+                assert!(force);
+                assert!(force_remove);
+                assert!(keep);
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
+    }
+
+    fn rm_force_flag(cli: &Cli) -> Option<bool> {
+        match &cli.command {
+            Commands::Node(NodeArgs {
+                command:
+                    NodeCommands::Net(NodeNetArgs {
+                        command: Some(NodeNetCommands::Rm { force, .. }),
+                    }),
+            }) => Some(*force),
+            Commands::Cluster(ClusterArgs {
+                command:
+                    ClusterCommands::Mapping(ClusterMappingArgs {
+                        kind:
+                            ClusterMappingKind::Pci(ClusterMappingKindArgs {
+                                command: Some(ClusterMappingCommands::Rm { force, .. }),
+                                ..
+                            })
+                            | ClusterMappingKind::Usb(ClusterMappingKindArgs {
+                                command: Some(ClusterMappingCommands::Rm { force, .. }),
+                                ..
+                            }),
+                        ..
+                    })
+                    | ClusterCommands::BackupSchedule(ClusterBackupScheduleArgs {
+                        command: Some(ClusterBackupScheduleCommands::Rm { force, .. }),
+                        ..
+                    })
+                    | ClusterCommands::Ha(ClusterHaArgs {
+                        command: Some(ClusterHaCommands::Rm { force, .. }),
+                        ..
+                    })
+                    | ClusterCommands::Pool(ClusterPoolArgs {
+                        command: Some(ClusterPoolCommands::Rm { force, .. }),
+                        ..
+                    })
+                    | ClusterCommands::Replication(ClusterReplicationArgs {
+                        command: Some(ClusterReplicationCommands::Rm { force, .. }),
+                        ..
+                    })
+                    | ClusterCommands::Metrics(ClusterMetricsArgs {
+                        command: Some(ClusterMetricsCommands::Rm { force, .. }),
+                        ..
+                    }),
+            })
+            | Commands::Ct(CtArgs {
+                command:
+                    CtCommands::Mount(CtMountArgs {
+                        command: CtMountCommands::Rm { force, .. },
+                    })
+                    | CtCommands::Net(GuestNetArgs {
+                        command: GuestNetCommands::Rm { force, .. },
+                    }),
+            })
+            | Commands::Vm(VmArgs {
+                command:
+                    VmCommands::Net(GuestNetArgs {
+                        command: GuestNetCommands::Rm { force, .. },
+                    })
+                    | VmCommands::Disk(VmDiskArgs {
+                        command: VmDiskCommands::Rm { force, .. },
+                    })
+                    | VmCommands::Pci(VmPciArgs {
+                        command: VmPciCommands::Rm { force, .. },
+                    })
+                    | VmCommands::Usb(VmUsbArgs {
+                        command: VmUsbCommands::Rm { force, .. },
+                    }),
+            })
+            | Commands::Sdn(SdnArgs {
+                command:
+                    SdnCommands::Zones(SdnZonesArgs {
+                        command: Some(SdnZonesCommands::Rm { force, .. }),
+                        ..
+                    })
+                    | SdnCommands::Vnets(SdnVnetsArgs {
+                        command: Some(SdnVnetsCommands::Rm { force, .. }),
+                        ..
+                    }),
+            })
+            | Commands::Access(AccessArgs {
+                command:
+                    AccessCommands::Users(AccessUsersArgs {
+                        command: Some(AccessUsersCommands::Rm { force, .. }),
+                        ..
+                    })
+                    | AccessCommands::Roles(AccessRolesArgs {
+                        command: Some(AccessRolesCommands::Rm { force, .. }),
+                        ..
+                    })
+                    | AccessCommands::Groups(AccessGroupsArgs {
+                        command: Some(AccessGroupsCommands::Rm { force, .. }),
+                        ..
+                    })
+                    | AccessCommands::Token(AccessTokenArgs {
+                        command: AccessTokenCommands::Rm { force, .. },
+                    }),
+            }) => Some(*force),
+            Commands::Firewall(FirewallArgs { command }) => match command {
+                FirewallCommands::Rules(FirewallRulesArgs {
+                    command: Some(FirewallRulesCommands::Rm(args)),
+                    ..
+                }) => Some(args.force),
+                FirewallCommands::Aliases(FirewallAliasesArgs {
+                    command: Some(FirewallAliasesCommands::Rm(args)),
+                    ..
+                }) => Some(args.force),
+                FirewallCommands::Groups(FirewallGroupsArgs {
+                    command: Some(FirewallGroupsCommands::Rm { force, .. }),
+                    ..
+                }) => Some(*force),
+                FirewallCommands::Groups(FirewallGroupsArgs {
+                    command: Some(FirewallGroupsCommands::Rules(gr)),
+                    ..
+                }) => match &gr.command {
+                    Some(FirewallGroupRulesCommands::Rm { force, .. }) => Some(*force),
+                    _ => None,
+                },
+                FirewallCommands::Ipset(FirewallIpsetArgs {
+                    command: Some(FirewallIpsetCommands::RmEntry(args)),
+                    ..
+                }) => Some(args.force),
+                _ => None,
+            },
+            _ => None,
         }
     }
 }

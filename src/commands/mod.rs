@@ -136,6 +136,16 @@ where
     Ok(val)
 }
 
+/// Require `-f`/`--force` (or `-y`/`--yes`) before executing a destructive command.
+pub(crate) fn require_force(force: bool, command: &str) -> Result<()> {
+    if !force {
+        return Err(PvectlError::InvalidInput(format!(
+            "{command} requires --force/--yes to confirm deletion"
+        )));
+    }
+    Ok(())
+}
+
 /// Resolve a secret (password or token) from a direct flag, an environment variable, or a shell command.
 /// Enforces mutual exclusion across the three sources and never echoes resolved secrets.
 pub(crate) fn resolve_secret_input(
@@ -195,6 +205,16 @@ pub(crate) fn resolve_secret_input(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_require_force() {
+        assert!(require_force(true, "sdn zones rm").is_ok());
+        let err = require_force(false, "sdn zones rm").unwrap_err();
+        assert!(
+            matches!(err, PvectlError::InvalidInput(ref msg) if msg.contains("sdn zones rm requires --force/--yes to confirm deletion")),
+            "unexpected error: {err:?}"
+        );
+    }
 
     #[test]
     fn test_resolve_secret_input_sources_and_exclusion() {
