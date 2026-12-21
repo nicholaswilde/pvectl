@@ -18697,16 +18697,23 @@ token_env = "{env_name}"
             "missing beta entry in {items:?} for {sub:?}"
         );
 
-        // Table output includes CLUSTER header.
+        // Table output includes CLUSTER as first column (may wrap in narrow terminals).
         let mut targv = vec!["pvectl", "--config", &cfg_s, "-o", "table"];
         targv.extend_from_slice(sub);
         let tcli = Cli::try_parse_from(&targv).unwrap();
         let mut tout = Vec::new();
         pvectl::run(tcli, &mut tout).await.unwrap();
         let table = String::from_utf8(tout).unwrap();
-        assert!(
-            table.contains("CLUSTER"),
-            "expected CLUSTER column for {sub:?}:\n{table}"
+        let first_header: String = table
+            .lines()
+            .take_while(|l| !l.starts_with('╞'))
+            .filter(|l| l.starts_with('│'))
+            .filter_map(|l| l.split('┆').next())
+            .map(|cell| cell.trim_matches(|c: char| c == '│' || c.is_whitespace()))
+            .collect();
+        assert_eq!(
+            first_header, "CLUSTER",
+            "expected CLUSTER first column for {sub:?}:\n{table}"
         );
     }
 
