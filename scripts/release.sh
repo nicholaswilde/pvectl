@@ -71,13 +71,16 @@ p.write_text(re.sub(r"^version = \"[^\"]+\"", f"version = \"{new_ver}\"", p.read
 
 cargo check --quiet
 
+echo "Regenerating man page..."
+task man
+
 echo "Checking git status..."
 if [ -z "$(git status --porcelain Cargo.toml Cargo.lock)" ]; then
     echo "Error: Cargo.toml or Cargo.lock was not modified."
     exit 1
 fi
 
-git add Cargo.toml Cargo.lock
+git add Cargo.toml Cargo.lock assets/pvectl.1
 git commit -m "chore(release): bump version to $NEW_TAG"
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then

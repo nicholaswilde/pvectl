@@ -5693,7 +5693,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
-'--all[Aggregate HA resources or groups across all independent clusters and standalone nodes]' \
+'--all[Aggregate HA resources, groups, or rules across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -5727,6 +5727,24 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (groups)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate results across all independent clusters and standalone nodes]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(rules)
 _arguments "${_arguments_options[@]}" : \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
@@ -5828,6 +5846,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (groups)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rules)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -6809,6 +6831,10 @@ _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
 (groups)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rules)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
@@ -11876,6 +11902,10 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(rules)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
 (add)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -13652,6 +13682,7 @@ _pvectl__subcmd__cluster__subcmd__ha_commands() {
     local commands; commands=(
 'ls:List HA managed resources' \
 'groups:List HA failover groups' \
+'rules:List HA affinity rules (Proxmox VE 9+)' \
 'add:Add a guest to HA management' \
 'update:Update an HA managed resource' \
 'rm:Remove a resource from HA management' \
@@ -13674,6 +13705,7 @@ _pvectl__subcmd__cluster__subcmd__ha__subcmd__help_commands() {
     local commands; commands=(
 'ls:List HA managed resources' \
 'groups:List HA failover groups' \
+'rules:List HA affinity rules (Proxmox VE 9+)' \
 'add:Add a guest to HA management' \
 'update:Update an HA managed resource' \
 'rm:Remove a resource from HA management' \
@@ -13706,6 +13738,11 @@ _pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rm_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl cluster ha help rm commands' commands "$@"
 }
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rules_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rules_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha help rules commands' commands "$@"
+}
 (( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__update_commands] )) ||
 _pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__update_commands() {
     local commands; commands=()
@@ -13720,6 +13757,11 @@ _pvectl__subcmd__cluster__subcmd__ha__subcmd__ls_commands() {
 _pvectl__subcmd__cluster__subcmd__ha__subcmd__rm_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl cluster ha rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha rules commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__update_commands] )) ||
 _pvectl__subcmd__cluster__subcmd__ha__subcmd__update_commands() {
@@ -13787,6 +13829,7 @@ _pvectl__subcmd__cluster__subcmd__help__subcmd__ha_commands() {
     local commands; commands=(
 'ls:List HA managed resources' \
 'groups:List HA failover groups' \
+'rules:List HA affinity rules (Proxmox VE 9+)' \
 'add:Add a guest to HA management' \
 'update:Update an HA managed resource' \
 'rm:Remove a resource from HA management' \
@@ -13812,6 +13855,11 @@ _pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__ls_commands() {
 _pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rm_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl cluster help ha rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rules_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rules_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster help ha rules commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__update_commands] )) ||
 _pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__update_commands() {
@@ -16006,6 +16054,7 @@ _pvectl__subcmd__help__subcmd__cluster__subcmd__ha_commands() {
     local commands; commands=(
 'ls:List HA managed resources' \
 'groups:List HA failover groups' \
+'rules:List HA affinity rules (Proxmox VE 9+)' \
 'add:Add a guest to HA management' \
 'update:Update an HA managed resource' \
 'rm:Remove a resource from HA management' \
@@ -16031,6 +16080,11 @@ _pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__ls_commands() {
 _pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rm_commands() {
     local commands; commands=()
     _describe -t commands 'pvectl help cluster ha rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rules_commands] )) ||
+_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rules_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help cluster ha rules commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__update_commands] )) ||
 _pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__update_commands() {

@@ -1816,7 +1816,7 @@ pub struct ClusterBackupUpdateArgs {
 /// Arguments for `pvectl cluster ha`.
 #[derive(Args, Debug, Clone)]
 pub struct ClusterHaArgs {
-    /// Aggregate HA resources or groups across all independent clusters and standalone nodes
+    /// Aggregate HA resources, groups, or rules across all independent clusters and standalone nodes
     #[arg(long)]
     pub all: bool,
 
@@ -1831,6 +1831,8 @@ pub enum ClusterHaCommands {
     Ls(AllClustersArgs),
     /// List HA failover groups
     Groups(AllClustersArgs),
+    /// List HA affinity rules (Proxmox VE 9+)
+    Rules(AllClustersArgs),
     /// Add a guest to HA management
     Add(ClusterHaAddArgs),
     /// Update an HA managed resource
@@ -7828,6 +7830,39 @@ mod tests {
                 command: ClusterCommands::Ha(ClusterHaArgs {
                     command: Some(ClusterHaCommands::Add(_)),
                     ..
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "ha", "rules"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Rules(AllClustersArgs { all: false })),
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "ha", "rules", "--all"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Rules(AllClustersArgs { all: true })),
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "ha", "--all", "rules"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: true,
+                    command: Some(ClusterHaCommands::Rules(AllClustersArgs { all: false })),
                 })
             })
         ));

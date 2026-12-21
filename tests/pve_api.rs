@@ -3330,3 +3330,199 @@ async fn test_firewall_log_tail_first_pagination() {
         .unwrap();
     assert!(zero.is_empty());
 }
+
+fn gzip_stored(data: &[u8]) -> Vec<u8> {
+    assert!(data.len() <= u16::MAX as usize);
+    let mut crc: u32 = 0xffff_ffff;
+    for &b in data {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            if crc & 1 != 0 {
+                crc = (crc >> 1) ^ 0xedb8_8320;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+    crc = !crc;
+
+    let len = data.len() as u16;
+    let mut out = Vec::with_capacity(10 + 5 + data.len() + 8);
+    // RFC 1952 gzip header (ID1, ID2, CM=deflate, FLG=0, MTIME=0, XFL=0, OS=unknown)
+    out.extend_from_slice(&[0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff]);
+    // Uncompressed DEFLATE final block (BFINAL=1, BTYPE=00)
+    out.push(0x01);
+    out.extend_from_slice(&len.to_le_bytes());
+    out.extend_from_slice(&(!len).to_le_bytes());
+    out.extend_from_slice(data);
+    // RFC 1952 trailer: CRC32 and ISIZE (little-endian u32)
+    out.extend_from_slice(&crc.to_le_bytes());
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out
+}
+
+#[tokio::test]
+async fn test_node_journal_gzip_response() {
+    let server = MockServer::start().await;
+    let body = serde_json::to_vec(&json!({
+        "data": ["cursor-a", "line 1", "line 2", "cursor-b"]
+    }))
+    .unwrap();
+    let gz = gzip_stored(&body);
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/journal"))
+        .and(query_param("lastentries", "10"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("Content-Encoding", "gzip")
+                .insert_header("Content-Type", "application/json")
+                .set_body_bytes(gz),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let lines = client
+        .get_node_journal("pve04", &[("lastentries", "10".to_string())])
+        .await
+        .unwrap();
+    assert_eq!(lines, vec!["cursor-a", "line 1", "line 2", "cursor-b"]);
+}
+
+#[tokio::test]
+async fn test_firewall_log_filters_no_content_sentinel() {
+    // 1. total=1 with single sentinel row -> empty
+    let s1 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/firewall/log"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 1,
+            "data": [{"n": 1, "t": "no content"}]
+        })))
+        .mount(&s1)
+        .await;
+    let c1 = ProxmoxClient::new("pve04", &s1.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    assert!(c1
+        .get_firewall_log("pve04", &[("limit", "10".to_string())])
+        .await
+        .unwrap()
+        .is_empty());
+
+    // 2. missing total with single sentinel row -> empty
+    let s2 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/firewall/log"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{"n": 1, "t": "no content"}]
+        })))
+        .mount(&s2)
+        .await;
+    let c2 = ProxmoxClient::new("pve04", &s2.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    assert!(c2
+        .get_firewall_log("pve04", &[("limit", "10".to_string())])
+        .await
+        .unwrap()
+        .is_empty());
+
+    // 3. total=2 with sentinel + real entry -> both preserved untouched
+    let s3 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/firewall/log"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 2,
+            "data": [
+                {"n": 1, "t": "no content"},
+                {"n": 2, "t": "real"}
+            ]
+        })))
+        .mount(&s3)
+        .await;
+    let c3 = ProxmoxClient::new("pve04", &s3.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let both = c3
+        .get_firewall_log("pve04", &[("limit", "10".to_string())])
+        .await
+        .unwrap();
+    assert_eq!(both.len(), 2);
+    assert_eq!(both[0].t, "no content");
+    assert_eq!(both[1].t, "real");
+}
+
+#[tokio::test]
+async fn test_ha_rules_and_migrated_groups_no_retry() {
+    // 1. get_ha_rules success
+    let s_ok = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ha/rules"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "rule": "pin-prod",
+                    "type": "node-affinity",
+                    "resources": "vm:101,ct:200",
+                    "nodes": "pve01:2,pve02:1",
+                    "strict": 1,
+                    "disable": 0,
+                    "comment": "preferred nodes"
+                }
+            ]
+        })))
+        .expect(1)
+        .mount(&s_ok)
+        .await;
+    let c_ok = ProxmoxClient::new("pve01", &s_ok.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let rules = c_ok.get_ha_rules().await.unwrap();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0].rule, "pin-prod");
+    assert_eq!(rules[0].strict, Some(true));
+    assert_eq!(rules[0].disable, Some(false));
+
+    // 2. get_ha_rules HTTP 501 does not retry
+    let s_501 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ha/rules"))
+        .respond_with(
+            ResponseTemplate::new(501)
+                .set_body_json(json!({"data": null, "message": "not implemented\n"})),
+        )
+        .expect(1)
+        .mount(&s_501)
+        .await;
+    let c_501 = ProxmoxClient::new("pve04", &s_501.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let err = c_501.get_ha_rules().await.unwrap_err();
+    assert!(matches!(err, PvectlError::Api { status: 501, .. }));
+
+    // 3. get_ha_groups HTTP 500 migrated error does not retry
+    let s_mig = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ha/groups"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "cannot index groups: ha groups have been migrated to rules\n"
+        })))
+        .expect(1)
+        .mount(&s_mig)
+        .await;
+    let c_mig = ProxmoxClient::new("pve01", &s_mig.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let err = c_mig.get_ha_groups().await.unwrap_err();
+    assert!(matches!(
+        err,
+        PvectlError::Api { status: 500, ref message, .. }
+            if message.contains("ha groups have been migrated to rules")
+    ));
+}

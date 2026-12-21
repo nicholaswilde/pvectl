@@ -1357,11 +1357,12 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -l all -d 'Aggregate HA resources or groups across all independent clusters and standalone nodes'
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -l all -d 'Aggregate HA resources, groups, or rules across all independent clusters and standalone nodes'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "ls" -d 'List HA managed resources'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "groups" -d 'List HA failover groups'
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "rules" -d 'List HA affinity rules (Proxmox VE 9+)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "add" -d 'Add a guest to HA management'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "update" -d 'Update an HA managed resource'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "rm" -d 'Remove a resource from HA management'

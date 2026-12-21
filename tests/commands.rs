@@ -17654,6 +17654,387 @@ token_env = "{env_name}"
 }
 
 #[tokio::test]
+async fn test_firewall_log_no_content_renders_empty() {
+    let dir = tempdir().unwrap();
+    let server = MockServer::start().await;
+    let env_name = "PVECTL_TEST_FW_LOG_EMPTY_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=tok123") };
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "table", false);
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/firewall/log"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 1,
+            "data": [{ "n": 1, "t": "no content" }]
+        })))
+        .mount(&server)
+        .await;
+
+    let cmd = || {
+        Commands::Firewall(FirewallArgs {
+            command: FirewallCommands::Log(FirewallLogArgs {
+                node: Some("pve04".into()),
+                limit: 3,
+                start: None,
+                since: None,
+                until: None,
+            }),
+        })
+    };
+
+    // Table
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(cmd(), cfg_path.clone(), Some(OutputFormat::Table), None),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "(none)\n");
+
+    // JSON
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(cmd(), cfg_path.clone(), Some(OutputFormat::Json), None),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(parsed, json!([]));
+
+    // Plain
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(cmd(), cfg_path, Some(OutputFormat::Plain), None),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "");
+
+    unsafe { std::env::remove_var(env_name) };
+}
+
+#[tokio::test]
+async fn test_cluster_ha_rules_and_migrated_groups() {
+    let dir = tempdir().unwrap();
+    let pve9 = MockServer::start().await;
+    let pve8 = MockServer::start().await;
+    let env_name = "PVECTL_TEST_HA_RULES_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=tok123") };
+
+    // PVE 9 node: /cluster/status, /cluster/ha/rules -> 200, /cluster/ha/groups -> 500 migrated
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "id": "cluster", "type": "cluster", "name": "prod9", "quorate": 1, "nodes": 1 },
+                { "id": "node/pve01", "type": "node", "name": "pve01", "nodeid": 1, "online": 1, "local": 1 }
+            ]
+        })))
+        .mount(&pve9)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ha/rules"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "rule": "pin-prod",
+                    "type": "node-affinity",
+                    "resources": "vm:101,ct:200",
+                    "nodes": "pve01:2",
+                    "strict": 1,
+                    "disable": 0,
+                    "comment": "preferred"
+                }
+            ]
+        })))
+        .mount(&pve9)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ha/groups"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "cannot index groups: ha groups have been migrated to rules\n"
+        })))
+        .mount(&pve9)
+        .await;
+
+    // PVE 8 node: /cluster/status, /cluster/ha/groups -> 200, /cluster/ha/rules -> 501
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                { "id": "cluster", "type": "cluster", "name": "legacy8", "quorate": 1, "nodes": 1 },
+                { "id": "node/pve04", "type": "node", "name": "pve04", "nodeid": 1, "online": 1, "local": 1 }
+            ]
+        })))
+        .mount(&pve8)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ha/groups"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [
+                {
+                    "group": "g-legacy",
+                    "nodes": "pve04",
+                    "restricted": 0,
+                    "nofailback": 1,
+                    "comment": "pve8 group"
+                }
+            ]
+        })))
+        .mount(&pve8)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ha/rules"))
+        .respond_with(
+            ResponseTemplate::new(501)
+                .set_body_json(json!({ "data": null, "message": "not implemented\n" })),
+        )
+        .mount(&pve8)
+        .await;
+
+    let cfg_path = dir.path().join("pvectl.toml");
+    std::fs::write(
+        &cfg_path,
+        format!(
+            r#"default_output = "table"
+[[nodes]]
+name = "pve01"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+token_env = "{env_name}"
+insecure = true
+"#,
+            pve9.uri(),
+            pve8.uri()
+        ),
+    )
+    .unwrap();
+
+    // 1. cluster ha rules on PVE 9 (table, plain, json)
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Rules(AllClustersArgs::default())),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            Some("pve01"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let table = String::from_utf8(out).unwrap();
+    let header_cols: Vec<String> = table
+        .lines()
+        .take_while(|l| !l.starts_with('╞'))
+        .filter(|l| l.starts_with('│'))
+        .fold(Vec::new(), |mut acc, line| {
+            let trimmed = line.trim_matches('│');
+            for (i, part) in trimmed.split('┆').enumerate() {
+                if acc.len() <= i {
+                    acc.push(String::new());
+                }
+                acc[i].push_str(part.trim());
+            }
+            acc
+        });
+    assert_eq!(
+        header_cols,
+        vec![
+            "RULE",
+            "TYPE",
+            "RESOURCES",
+            "NODES",
+            "AFFINITY",
+            "STRICT",
+            "DISABLED",
+            "COMMENT"
+        ],
+        "unexpected table headers:\n{table}"
+    );
+    let body_cols: Vec<String> = table
+        .lines()
+        .skip_while(|l| !l.starts_with('╞'))
+        .skip(1)
+        .take_while(|l| l.starts_with('│'))
+        .fold(Vec::new(), |mut acc, line| {
+            let trimmed = line.trim_matches('│');
+            for (i, part) in trimmed.split('┆').enumerate() {
+                if acc.len() <= i {
+                    acc.push(String::new());
+                }
+                acc[i].push_str(part.trim());
+            }
+            acc
+        });
+    assert_eq!(
+        body_cols,
+        vec![
+            "pin-prod",
+            "node-affinity",
+            "vm:101,ct:200",
+            "pve01:2",
+            "-",
+            "yes",
+            "no",
+            "preferred"
+        ],
+        "unexpected table row:\n{table}"
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Rules(AllClustersArgs::default())),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Plain),
+            Some("pve01"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let plain = String::from_utf8(out).unwrap();
+    assert!(
+        plain.contains("pin-prod\tnode-affinity\tvm:101,ct:200\tpve01:2\t-\tyes\tno\tpreferred")
+    );
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Rules(AllClustersArgs::default())),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            Some("pve01"),
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let json_val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(json_val.as_array().unwrap().len(), 1);
+    assert_eq!(json_val[0]["rule"], "pin-prod");
+    assert_eq!(json_val[0]["strict"], true);
+    assert_eq!(json_val[0]["disable"], false);
+
+    // 2. cluster ha groups on PVE 9 single-node returns actionable guidance
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Groups(AllClustersArgs::default())),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            Some("pve01"),
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("pvectl cluster ha rules"),
+        "unexpected error: {err}"
+    );
+
+    // 3. cluster ha groups --all across PVE 8 + PVE 9 succeeds and returns PVE 8 group
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: true,
+                    command: Some(ClusterHaCommands::Groups(AllClustersArgs::default())),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let groups_all: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(groups_all.as_array().unwrap().len(), 1);
+    assert_eq!(groups_all[0]["cluster"], "legacy8");
+    assert_eq!(groups_all[0]["group"], "g-legacy");
+
+    // 4. cluster ha rules --all across PVE 9 + PVE 8 succeeds and returns PVE 9 rule
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: true,
+                    command: Some(ClusterHaCommands::Rules(AllClustersArgs::default())),
+                }),
+            }),
+            cfg_path.clone(),
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let rules_all: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(rules_all.as_array().unwrap().len(), 1);
+    assert_eq!(rules_all[0]["cluster"], "prod9");
+    assert_eq!(rules_all[0]["rule"], "pin-prod");
+
+    // 5. cluster ha rules on PVE 8 single-node returns actionable guidance
+    let err = pvectl::run(
+        sample_cli(
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Rules(AllClustersArgs::default())),
+                }),
+            }),
+            cfg_path,
+            Some(OutputFormat::Table),
+            Some("pve04"),
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("pvectl cluster ha groups"),
+        "unexpected error: {err}"
+    );
+
+    unsafe { std::env::remove_var(env_name) };
+}
+
+#[tokio::test]
 async fn test_multi_cluster_all_fanout_remaining_views() {
     use clap::Parser;
     let env_name = "PVECTL_TEST_ALL_REMAINING_TOK";

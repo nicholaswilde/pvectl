@@ -4060,13 +4060,14 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds (0 disables timeout)'
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
-            cand --all 'Aggregate HA resources or groups across all independent clusters and standalone nodes'
+            cand --all 'Aggregate HA resources, groups, or rules across all independent clusters and standalone nodes'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
             cand --help 'Print help'
             cand ls 'List HA managed resources'
             cand groups 'List HA failover groups'
+            cand rules 'List HA affinity rules (Proxmox VE 9+)'
             cand add 'Add a guest to HA management'
             cand update 'Update an HA managed resource'
             cand rm 'Remove a resource from HA management'
@@ -4089,6 +4090,22 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
         }
         &'pvectl;cluster;ha;groups'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --all 'Aggregate results across all independent clusters and standalone nodes'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;cluster;ha;rules'= {
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
             cand -n 'Filter or target a specific Proxmox node'
@@ -4165,6 +4182,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;cluster;ha;help'= {
             cand ls 'List HA managed resources'
             cand groups 'List HA failover groups'
+            cand rules 'List HA affinity rules (Proxmox VE 9+)'
             cand add 'Add a guest to HA management'
             cand update 'Update an HA managed resource'
             cand rm 'Remove a resource from HA management'
@@ -4173,6 +4191,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;cluster;ha;help;ls'= {
         }
         &'pvectl;cluster;ha;help;groups'= {
+        }
+        &'pvectl;cluster;ha;help;rules'= {
         }
         &'pvectl;cluster;ha;help;add'= {
         }
@@ -4859,6 +4879,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;cluster;help;ha'= {
             cand ls 'List HA managed resources'
             cand groups 'List HA failover groups'
+            cand rules 'List HA affinity rules (Proxmox VE 9+)'
             cand add 'Add a guest to HA management'
             cand update 'Update an HA managed resource'
             cand rm 'Remove a resource from HA management'
@@ -4866,6 +4887,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;cluster;help;ha;ls'= {
         }
         &'pvectl;cluster;help;ha;groups'= {
+        }
+        &'pvectl;cluster;help;ha;rules'= {
         }
         &'pvectl;cluster;help;ha;add'= {
         }
@@ -8125,6 +8148,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;help;cluster;ha'= {
             cand ls 'List HA managed resources'
             cand groups 'List HA failover groups'
+            cand rules 'List HA affinity rules (Proxmox VE 9+)'
             cand add 'Add a guest to HA management'
             cand update 'Update an HA managed resource'
             cand rm 'Remove a resource from HA management'
@@ -8132,6 +8156,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;help;cluster;ha;ls'= {
         }
         &'pvectl;help;cluster;ha;groups'= {
+        }
+        &'pvectl;help;cluster;ha;rules'= {
         }
         &'pvectl;help;cluster;ha;add'= {
         }

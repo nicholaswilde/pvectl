@@ -25,6 +25,7 @@ use crate::commands::{
 use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_bytes, style_status, write_output};
+use crate::pve::client::{is_ha_groups_migrated_error, is_not_implemented_error};
 use crate::pve::models::ClusterStatus;
 use crate::pve::MultiNodeCoordinator;
 
@@ -882,7 +883,18 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
             let mut groups = run_cluster_list_op(
                 all,
                 cfg,
-                |client| async move { client.get_ha_groups().await },
+                |client| async move {
+                    client.get_ha_groups().await.map_err(|err| {
+                        if is_ha_groups_migrated_error(&err) {
+                            if let PvectlError::Api { node, .. } = &err {
+                                return PvectlError::Other(format!(
+                                    "HA groups on node '{node}' have been migrated to HA rules (Proxmox VE 9+); use `pvectl cluster ha rules` instead"
+                                ));
+                            }
+                        }
+                        err
+                    })
+                },
                 |g| g.group.clone(),
                 |g, label| g.cluster = Some(label),
             )
@@ -926,10 +938,81 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
             };
             write_output(out, cfg.output, headers, rows, &groups)
         }
+        ClusterHaCommands::Rules(r_args) => {
+            let all = args.all || r_args.all;
+            let mut rules = run_cluster_list_op(
+                all,
+                cfg,
+                |client| async move {
+                    client.get_ha_rules().await.map_err(|err| {
+                        if is_not_implemented_error(&err) {
+                            if let PvectlError::Api { node, .. } = &err {
+                                return PvectlError::Other(format!(
+                                    "HA rules are not supported on node '{node}' (requires Proxmox VE 9+); use `pvectl cluster ha groups` instead"
+                                ));
+                            }
+                        }
+                        err
+                    })
+                },
+                |r| r.rule.clone(),
+                |r, label| r.cluster = Some(label),
+            )
+            .await?;
+            rules.sort_by(|a, b| a.cluster.cmp(&b.cluster).then_with(|| a.rule.cmp(&b.rule)));
+            let rows: Vec<Vec<String>> = rules
+                .iter()
+                .map(|r| {
+                    let mut row = vec![
+                        r.rule.clone(),
+                        opt_str(r.rule_type.as_deref()),
+                        opt_str(r.resources.as_deref()),
+                        opt_str(r.nodes.as_deref()),
+                        opt_str(r.affinity.as_deref()),
+                        r.strict
+                            .map(|v| if v { "yes" } else { "no" }.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                        r.disable
+                            .map(|v| if v { "yes" } else { "no" }.to_string())
+                            .unwrap_or_else(|| "-".to_string()),
+                        opt_str(r.comment.as_deref()),
+                    ];
+                    if all {
+                        row.insert(0, opt_str(r.cluster.as_deref()));
+                    }
+                    row
+                })
+                .collect();
+            let headers: &[&str] = if all {
+                &[
+                    "CLUSTER",
+                    "RULE",
+                    "TYPE",
+                    "RESOURCES",
+                    "NODES",
+                    "AFFINITY",
+                    "STRICT",
+                    "DISABLED",
+                    "COMMENT",
+                ]
+            } else {
+                &[
+                    "RULE",
+                    "TYPE",
+                    "RESOURCES",
+                    "NODES",
+                    "AFFINITY",
+                    "STRICT",
+                    "DISABLED",
+                    "COMMENT",
+                ]
+            };
+            write_output(out, cfg.output, headers, rows, &rules)
+        }
         ClusterHaCommands::Add(add_args) => {
             if args.all {
                 return Err(PvectlError::InvalidInput(
-                    "--all is only supported for `cluster ha ls` and `cluster ha groups`"
+                    "--all is only supported for `cluster ha ls`, `cluster ha groups`, and `cluster ha rules`"
                         .to_string(),
                 ));
             }
@@ -951,7 +1034,7 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
         ClusterHaCommands::Update(update_args) => {
             if args.all {
                 return Err(PvectlError::InvalidInput(
-                    "--all is only supported for `cluster ha ls` and `cluster ha groups`"
+                    "--all is only supported for `cluster ha ls`, `cluster ha groups`, and `cluster ha rules`"
                         .to_string(),
                 ));
             }
@@ -975,7 +1058,7 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
         ClusterHaCommands::Rm { sid } => {
             if args.all {
                 return Err(PvectlError::InvalidInput(
-                    "--all is only supported for `cluster ha ls` and `cluster ha groups`"
+                    "--all is only supported for `cluster ha ls`, `cluster ha groups`, and `cluster ha rules`"
                         .to_string(),
                 ));
             }

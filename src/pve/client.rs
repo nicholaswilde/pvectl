@@ -15,7 +15,7 @@ use crate::pve::models::{
     AptUpdate, AptVersion, BackupSchedule, CephMonitor, CephPool, ClusterLogEntry, ClusterMapping,
     ClusterResource, ClusterStatusEntry, DirectoryStorage, DiskSmart, FirewallAlias, FirewallIpSet,
     FirewallIpSetEntry, FirewallRule, FirewallSecurityGroup, GuestKind, GuestSummary, HaGroup,
-    HaResource, InterfaceInfo, LogEntry, LvmThinPool, LvmVolumeGroup, MetricServer,
+    HaResource, HaRule, InterfaceInfo, LogEntry, LvmThinPool, LvmVolumeGroup, MetricServer,
     NodeCertificate, NodeDisk, NodeDns, NodeHosts, NodeInfo, NodeNetworkInterface, NodeService,
     NodeSubscription, NodeTime, NotificationMatcher, NotificationTarget, PciDevice,
     PendingConfigEntry, PoolDetails, PoolSummary, PruneBackupEntry, QemuAgentNetworksResponse,
@@ -265,7 +265,8 @@ impl ProxmoxClient {
             }
             if status.is_server_error() && attempt < max_attempts {
                 let text = resp.text().await.unwrap_or_default();
-                if is_permanent_server_error_message(&text) {
+                if status == StatusCode::NOT_IMPLEMENTED || is_permanent_server_error_message(&text)
+                {
                     return Err(PvectlError::Api {
                         node: self.node_name.clone(),
                         status: status.as_u16(),
@@ -588,7 +589,14 @@ impl ProxmoxClient {
                 .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
         });
         let inner = val.get("data").cloned().unwrap_or(val);
-        let entries: Vec<LogEntry> = serde_json::from_value(inner).map_err(PvectlError::Json)?;
+        let mut entries: Vec<LogEntry> =
+            serde_json::from_value(inner).map_err(PvectlError::Json)?;
+        if total.unwrap_or(1) <= 1
+            && matches!(entries.as_slice(), [e] if e.n == 1 && e.t == "no content")
+        {
+            entries.clear();
+            return Ok((entries, total.map(|_| 0)));
+        }
         Ok((entries, total))
     }
 
@@ -1465,6 +1473,11 @@ impl ProxmoxClient {
     /// List cluster HA groups (`GET /cluster/ha/groups`).
     pub async fn get_ha_groups(&self) -> Result<Vec<HaGroup>> {
         self.request(Method::GET, "cluster/ha/groups", None).await
+    }
+
+    /// List cluster HA rules (`GET /cluster/ha/rules`, Proxmox VE 9+).
+    pub async fn get_ha_rules(&self) -> Result<Vec<HaRule>> {
+        self.request(Method::GET, "cluster/ha/rules", None).await
     }
 
     /// Add a cluster HA resource (`POST /cluster/ha/resources`).
@@ -2590,8 +2603,23 @@ pub(crate) fn is_permanent_server_error_message(raw: &str) -> bool {
         || lower.contains("guest agent is not running")
         || lower.contains("no qemu guest agent configured")
         || lower.contains("ct is not running")
+        || lower.contains("ha groups have been migrated to rules")
         || ((lower.contains("vm ") || lower.contains("ct ") || lower.contains("container "))
             && lower.contains("is not running"))
+}
+
+pub(crate) fn is_ha_groups_migrated_error(err: &PvectlError) -> bool {
+    matches!(
+        err,
+        PvectlError::Api { message, .. }
+            if extract_error_message(message)
+                .to_ascii_lowercase()
+                .contains("ha groups have been migrated to rules")
+    )
+}
+
+pub(crate) fn is_not_implemented_error(err: &PvectlError) -> bool {
+    matches!(err, PvectlError::Api { status: 501, .. })
 }
 
 pub(crate) fn is_missing_guest_error(err: &PvectlError) -> bool {
@@ -2633,6 +2661,7 @@ mod tests {
             r#"{"data":null,"message":"CT 101 is not running\n"}"#,
             r#"{"data":null,"message":"VM 121 is not running\n"}"#,
             r#"{"data":null,"message":"Configuration file 'nodes/pve03/qemu-server/99999.conf' does not exist\n"}"#,
+            r#"{"data":null,"message":"cannot index groups: ha groups have been migrated to rules\n"}"#,
         ] {
             assert!(
                 is_permanent_server_error_message(msg),

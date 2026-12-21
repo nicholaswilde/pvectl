@@ -1182,6 +1182,29 @@ pub struct HaGroup {
     pub comment: Option<String>,
 }
 
+/// Cluster HA rule returned by `/cluster/ha/rules` (Proxmox VE 9+).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HaRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cluster: Option<String>,
+    #[serde(default)]
+    pub rule: String,
+    #[serde(rename = "type", default)]
+    pub rule_type: Option<String>,
+    #[serde(default)]
+    pub resources: Option<String>,
+    #[serde(default)]
+    pub nodes: Option<String>,
+    #[serde(default)]
+    pub affinity: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub strict: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_opt_bool_or_int")]
+    pub disable: Option<bool>,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
 /// Resource pool summary returned by `GET /pools`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PoolSummary {
@@ -2277,5 +2300,35 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ms.disable, Some(false));
+    }
+
+    #[test]
+    fn test_ha_rule_deserialization() {
+        let node_rule: HaRule = serde_json::from_str(
+            r#"{"rule":"pin-prod","type":"node-affinity","resources":"vm:101,ct:200","nodes":"pve1:2,pve2:1","strict":1,"disable":0,"comment":"preferred nodes"}"#,
+        )
+        .unwrap();
+        assert_eq!(node_rule.rule, "pin-prod");
+        assert_eq!(node_rule.rule_type.as_deref(), Some("node-affinity"));
+        assert_eq!(node_rule.resources.as_deref(), Some("vm:101,ct:200"));
+        assert_eq!(node_rule.nodes.as_deref(), Some("pve1:2,pve2:1"));
+        assert_eq!(node_rule.strict, Some(true));
+        assert_eq!(node_rule.disable, Some(false));
+        assert_eq!(node_rule.comment.as_deref(), Some("preferred nodes"));
+
+        let res_rule: HaRule = serde_json::from_str(
+            r#"{"rule":"split-dns","type":"resource-affinity","affinity":"negative","resources":"vm:100,vm:101","disable":false}"#,
+        )
+        .unwrap();
+        assert_eq!(res_rule.rule, "split-dns");
+        assert_eq!(res_rule.rule_type.as_deref(), Some("resource-affinity"));
+        assert_eq!(res_rule.affinity.as_deref(), Some("negative"));
+        assert_eq!(res_rule.strict, None);
+        assert_eq!(res_rule.disable, Some(false));
+
+        let soft_disabled: HaRule =
+            serde_json::from_str(r#"{"rule":"soft-pin","strict":0,"disable":1}"#).unwrap();
+        assert_eq!(soft_disabled.strict, Some(false));
+        assert_eq!(soft_disabled.disable, Some(true));
     }
 }
