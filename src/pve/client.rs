@@ -220,7 +220,12 @@ impl ProxmoxClient {
         req
     }
 
-    async fn request_raw(&self, method: Method, path: &str, body: Option<&Value>) -> Result<Value> {
+    async fn request_text(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<String> {
         let url = self
             .base_url
             .join(path.trim_start_matches('/'))
@@ -290,7 +295,7 @@ impl ProxmoxClient {
                 });
             }
 
-            return resp.json().await.map_err(|e| PvectlError::Network {
+            return resp.text().await.map_err(|e| PvectlError::Network {
                 node: self.node_name.clone(),
                 source: e,
             });
@@ -299,6 +304,11 @@ impl ProxmoxClient {
         Err(last_err.unwrap_or_else(|| {
             PvectlError::Other(format!("request to '{}' failed", self.node_name))
         }))
+    }
+
+    async fn request_raw(&self, method: Method, path: &str, body: Option<&Value>) -> Result<Value> {
+        let text = self.request_text(method, path, body).await?;
+        serde_json::from_str(&text).map_err(PvectlError::Json)
     }
 
     async fn request<T: DeserializeOwned>(
@@ -592,7 +602,7 @@ impl ProxmoxClient {
         let mut entries: Vec<LogEntry> =
             serde_json::from_value(inner).map_err(PvectlError::Json)?;
         if total.unwrap_or(1) <= 1
-            && matches!(entries.as_slice(), [e] if e.n == 1 && e.t == "no content")
+            && matches!(entries.as_slice(), [e] if e.n == 1 && matches!(e.t.as_str(), "no content" | "-- No entries --"))
         {
             entries.clear();
             return Ok((entries, total.map(|_| 0)));
@@ -2201,6 +2211,47 @@ impl ProxmoxClient {
         self.request(Method::PUT, &path, Some(&payload)).await
     }
 
+    fn parse_node_journal_body(node_name: &str, text: &str) -> Result<Vec<String>> {
+        let trimmed = text.trim();
+        if trimmed == "{\"data\":[" {
+            return Ok(Vec::new());
+        }
+        let val: Value = serde_json::from_str(trimmed).map_err(PvectlError::Json)?;
+        let error_msg = val
+            .get("error")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let is_failure = val
+            .get("success")
+            .is_some_and(|v| v.as_i64() == Some(0) || v.as_bool() == Some(false))
+            || error_msg.is_some();
+        if is_failure {
+            if error_msg.is_some_and(|m| {
+                m.to_ascii_lowercase()
+                    .contains("cannot assign requested address")
+            }) {
+                return Ok(Vec::new());
+            }
+            let message = error_msg
+                .or_else(|| {
+                    val.get("message")
+                        .and_then(|v| v.as_str())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                })
+                .unwrap_or("Proxmox journal query failed")
+                .to_string();
+            return Err(PvectlError::Api {
+                node: node_name.to_string(),
+                status: 200,
+                message,
+            });
+        }
+        let inner = val.get("data").cloned().unwrap_or(val);
+        serde_json::from_value(inner).map_err(PvectlError::Json)
+    }
+
     /// Fetch node systemd journal lines (`GET /nodes/{node}/journal`).
     pub async fn get_node_journal(
         &self,
@@ -2211,7 +2262,8 @@ impl ProxmoxClient {
         for (k, v) in params {
             append_query_param(&mut path, k, v);
         }
-        self.request(Method::GET, &path, None).await
+        let text = self.request_text(Method::GET, &path, None).await?;
+        Self::parse_node_journal_body(&self.node_name, &text)
     }
 
     /// Move a QEMU VM disk to another storage or VM (`POST /nodes/{node}/qemu/{vmid}/move_disk`).

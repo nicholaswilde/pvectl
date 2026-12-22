@@ -102,17 +102,12 @@ pub(crate) fn parse_non_negative_relative_duration(raw: &str) -> Option<Duration
     }
 }
 
-/// Parse a positive relative duration (`30s`, `15m`, `1h`, `2d`) into a `chrono::Duration`.
-pub(crate) fn parse_relative_duration(raw: &str) -> Option<Duration> {
-    parse_non_negative_relative_duration(raw).filter(|d| !d.is_zero())
-}
-
-/// Resolve `--since` (`30s`, `15m`, `1h`, `2d`, `YYYY-MM-DD`, `YYYY-MM-DD HH:MM:SS`, or `all`) into an optional Proxmox API timestamp.
+/// Resolve `--since` (`0s`, `30s`, `15m`, `1h`, `2d`, `now`, `YYYY-MM-DD`, `YYYY-MM-DD HH:MM:SS`, or `all`) into an optional Proxmox API timestamp.
 pub fn resolve_since(raw: &str, now: DateTime<Local>) -> Result<Option<String>> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(PvectlError::InvalidInput(
-            "invalid --since value '': expected 'all', relative duration (e.g. 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'".to_string(),
+            "invalid --since value '': expected 'all', 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'".to_string(),
         ));
     }
 
@@ -120,7 +115,11 @@ pub fn resolve_since(raw: &str, now: DateTime<Local>) -> Result<Option<String>> 
         return Ok(None);
     }
 
-    if let Some(d) = parse_relative_duration(trimmed) {
+    if trimmed.eq_ignore_ascii_case("now") {
+        return Ok(Some(now.format("%Y-%m-%d %H:%M:%S").to_string()));
+    }
+
+    if let Some(d) = parse_non_negative_relative_duration(trimmed) {
         return Ok(Some((now - d).format("%Y-%m-%d %H:%M:%S").to_string()));
     }
 
@@ -132,7 +131,7 @@ pub fn resolve_since(raw: &str, now: DateTime<Local>) -> Result<Option<String>> 
     }
 
     Err(PvectlError::InvalidInput(format!(
-        "invalid --since value '{raw}': expected 'all', relative duration (e.g. 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
+        "invalid --since value '{raw}': expected 'all', 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
     )))
 }
 
@@ -235,6 +234,14 @@ mod tests {
         assert_eq!(resolve_since("ALL", now).unwrap(), None);
         assert_eq!(resolve_since(" all ", now).unwrap(), None);
 
+        for current in ["now", "NOW", " now ", "0s", "0m", "0h", "0d"] {
+            assert_eq!(
+                resolve_since(current, now).unwrap().as_deref(),
+                Some("2026-12-05 22:30:00"),
+                "expected now timestamp for {current:?}"
+            );
+        }
+
         assert_eq!(
             resolve_since("30s", now).unwrap().as_deref(),
             Some("2026-12-05 22:29:30")
@@ -262,7 +269,7 @@ mod tests {
             Some("2026-12-05 22:00:00")
         );
 
-        for bad in ["", "0h", "5x", "2026-99-99"] {
+        for bad in ["", "-1h", "5x", "2026-99-99"] {
             assert!(matches!(
                 resolve_since(bad, now).unwrap_err(),
                 PvectlError::InvalidInput(_)
@@ -286,6 +293,18 @@ mod tests {
         assert_eq!(
             resolve_effective_since(Some("all"), "1h", now).unwrap(),
             None
+        );
+        assert_eq!(
+            resolve_effective_since(Some("now"), "1h", now)
+                .unwrap()
+                .as_deref(),
+            Some("2026-12-05 22:30:00")
+        );
+        assert_eq!(
+            resolve_effective_since(Some("0s"), "1h", now)
+                .unwrap()
+                .as_deref(),
+            Some("2026-12-05 22:30:00")
         );
         assert_eq!(
             resolve_effective_since(Some("5m"), "24h", now)

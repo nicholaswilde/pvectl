@@ -2672,7 +2672,7 @@ pub struct LogsArgs {
     #[arg(long, default_value_t = 50)]
     pub limit: usize,
 
-    /// Start time filter: relative duration (e.g. '30m', '1h', '2d'), 'YYYY-MM-DD[ HH:MM:SS]', or 'all' (defaults to config '[defaults].logs_since' or '1h')
+    /// Start time filter: 'now', relative duration (e.g. '0s', '30m', '1h', '2d'), 'YYYY-MM-DD[ HH:MM:SS]', or 'all' (defaults to config '[defaults].logs_since' or '1h')
     #[arg(long)]
     pub since: Option<String>,
 }

@@ -3526,3 +3526,173 @@ async fn test_ha_rules_and_migrated_groups_no_retry() {
             if message.contains("ha groups have been migrated to rules")
     ));
 }
+
+#[tokio::test]
+async fn test_node_journal_pve8_truncated_and_pve9_errors() {
+    // 1. PVE 8 truncated empty window (plain) -> empty Vec
+    let s_plain = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/journal"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{\"data\":["))
+        .mount(&s_plain)
+        .await;
+    let c_plain = ProxmoxClient::new("pve04", &s_plain.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    assert!(c_plain
+        .get_node_journal("pve04", &[("since", "2099-01-01".to_string())])
+        .await
+        .unwrap()
+        .is_empty());
+
+    // 2. PVE 8 truncated empty window (gzip) -> empty Vec
+    let s_gz = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/journal"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("Content-Encoding", "gzip")
+                .insert_header("Content-Type", "application/json")
+                .set_body_bytes(gzip_stored(b"{\"data\":[")),
+        )
+        .mount(&s_gz)
+        .await;
+    let c_gz = ProxmoxClient::new("pve04", &s_gz.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    assert!(c_gz
+        .get_node_journal("pve04", &[("since", "2099-01-01".to_string())])
+        .await
+        .unwrap()
+        .is_empty());
+
+    // 3. PVE 9 future window ("Cannot assign requested address") -> empty Vec
+    let s_future = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/journal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [],
+            "error": "Failed to get cursor: Cannot assign requested address\n",
+            "success": 0
+        })))
+        .mount(&s_future)
+        .await;
+    let c_future = ProxmoxClient::new("pve01", &s_future.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    assert!(c_future
+        .get_node_journal("pve01", &[("since", "4070908800".to_string())])
+        .await
+        .unwrap()
+        .is_empty());
+
+    // 4. PVE 9 invalid cursor -> PvectlError::Api { status: 200, .. }
+    let s_err = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/journal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [],
+            "error": "Failed to seek to begin/cursor: Invalid argument\n",
+            "success": 0
+        })))
+        .mount(&s_err)
+        .await;
+    let c_err = ProxmoxClient::new("pve01", &s_err.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let err = c_err
+        .get_node_journal(
+            "pve01",
+            &[("startcursor", "invalid-cursor-xyz".to_string())],
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.exit_code(), 1);
+    assert!(matches!(
+        err,
+        PvectlError::Api { ref node, status: 200, ref message }
+            if node == "pve01" && message == "Failed to seek to begin/cursor: Invalid argument"
+    ));
+
+    // 5. PVE 9 success: 0 without error field -> PvectlError::Api { status: 200, .. }
+    let s_no_msg = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/journal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [],
+            "success": 0
+        })))
+        .mount(&s_no_msg)
+        .await;
+    let c_no_msg = ProxmoxClient::new("pve01", &s_no_msg.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let err = c_no_msg.get_node_journal("pve01", &[]).await.unwrap_err();
+    assert!(matches!(err, PvectlError::Api { status: 200, .. }));
+
+    // 6. Malformed non-truncated JSON -> PvectlError::Json
+    let s_bad = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/journal"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{\"data\":"))
+        .mount(&s_bad)
+        .await;
+    let c_bad = ProxmoxClient::new("pve04", &s_bad.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let err = c_bad.get_node_journal("pve04", &[]).await.unwrap_err();
+    assert!(matches!(err, PvectlError::Json(_)));
+}
+
+#[tokio::test]
+async fn test_syslog_filters_no_entries_sentinel() {
+    // 1. total=1 with single "-- No entries --" sentinel -> empty
+    let s1 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 1,
+            "data": [{"n": 1, "t": "-- No entries --"}]
+        })))
+        .mount(&s1)
+        .await;
+    let c1 = ProxmoxClient::new("pve04", &s1.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    assert!(c1.get_syslog("pve04", 50, None).await.unwrap().is_empty());
+
+    // 2. missing total with single "-- No entries --" sentinel -> empty
+    let s2 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{"n": 1, "t": "-- No entries --"}]
+        })))
+        .mount(&s2)
+        .await;
+    let c2 = ProxmoxClient::new("pve04", &s2.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    assert!(c2.get_syslog("pve04", 50, None).await.unwrap().is_empty());
+
+    // 3. total=2 with sentinel + real entry -> both preserved untouched
+    let s3 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 2,
+            "data": [
+                {"n": 1, "t": "-- No entries --"},
+                {"n": 2, "t": "real"}
+            ]
+        })))
+        .mount(&s3)
+        .await;
+    let c3 = ProxmoxClient::new("pve04", &s3.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+    let both = c3.get_syslog("pve04", 50, None).await.unwrap();
+    assert_eq!(both.len(), 2);
+    assert_eq!(both[0].t, "-- No entries --");
+    assert_eq!(both[1].t, "real");
+}

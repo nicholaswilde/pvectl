@@ -922,7 +922,15 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
             .as_deref(),
         Some("2026-12-05 22:00:00")
     );
-    for bad in ["", "0h", "abc", "2026-99-99"] {
+    for current in ["now", "NOW", "0s", "0m", "0h", "0d"] {
+        assert_eq!(
+            pvectl::commands::logs::resolve_since(current, fixed_now)
+                .unwrap()
+                .as_deref(),
+            Some("2026-12-05 22:30:00")
+        );
+    }
+    for bad in ["", "-1h", "abc", "2026-99-99"] {
         assert!(matches!(
             pvectl::commands::logs::resolve_since(bad, fixed_now).unwrap_err(),
             PvectlError::InvalidInput(_)
@@ -19453,6 +19461,205 @@ token_env = "{env_name}"
             req.url
         );
     }
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_logs_accepts_0s_and_now_since() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_LOGS_ZERO_NOW_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let server = MockServer::start().await;
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "json", false);
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 1,
+            "data": [{ "n": 1, "t": "log entry" }]
+        })))
+        .mount(&server)
+        .await;
+
+    for since_val in ["0s", "now"] {
+        let cli = Cli::try_parse_from([
+            "pvectl", "--config", cfg_s, "-n", "pve04", "-o", "json", "logs", "--since", since_val,
+        ])
+        .unwrap();
+        pvectl::run(cli, &mut Vec::new()).await.unwrap();
+    }
+
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(reqs.len(), 2);
+    for req in reqs {
+        let pairs: std::collections::HashMap<_, _> = req.url.query_pairs().into_owned().collect();
+        let since = pairs.get("since").expect("missing since query param");
+        assert!(
+            chrono::NaiveDateTime::parse_from_str(since, "%Y-%m-%d %H:%M:%S").is_ok(),
+            "unexpected since format: {since}"
+        );
+    }
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_logs_no_entries_sentinel_renders_empty() {
+    let dir = tempdir().unwrap();
+    let server = MockServer::start().await;
+    let env_name = "PVECTL_TEST_LOGS_NO_ENTRIES_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=tok123") };
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "table", false);
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 1,
+            "data": [{ "n": 1, "t": "-- No entries --" }]
+        })))
+        .mount(&server)
+        .await;
+
+    let cmd = || {
+        Commands::Logs(LogsArgs {
+            level: None,
+            service: None,
+            limit: 50,
+            since: Some("2099-01-01".into()),
+        })
+    };
+
+    let mut table_out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            cmd(),
+            cfg_path.clone(),
+            Some(OutputFormat::Table),
+            Some("pve04"),
+        ),
+        &mut table_out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(table_out).unwrap(), "(none)\n");
+
+    let mut json_out = Vec::new();
+    pvectl::run(
+        sample_cli(cmd(), cfg_path, Some(OutputFormat::Json), Some("pve04")),
+        &mut json_out,
+    )
+    .await
+    .unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&json_out).unwrap();
+    assert_eq!(parsed, json!([]));
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_node_journal_empty_windows_and_pve9_error() {
+    let dir = tempdir().unwrap();
+    let env_name = "PVECTL_TEST_NODE_JOURNAL_EMPTY_ERR_TOK";
+    unsafe { std::env::set_var(env_name, "root@pam!pvectl=tok123") };
+
+    // 1. PVE 8 truncated empty window -> (none) / empty entries
+    let s_pve8 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/journal"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{\"data\":["))
+        .mount(&s_pve8)
+        .await;
+    let cfg_pve8 = write_cfg(dir.path(), &s_pve8.uri(), env_name, "table", false);
+    let journal_cmd = |cursor: Option<&str>| {
+        Commands::Node(NodeArgs {
+            command: NodeCommands::Journal(NodeJournalArgs {
+                node: Some("pve04".into()),
+                lastentries: None,
+                since: if cursor.is_none() {
+                    Some("2099-01-01".into())
+                } else {
+                    None
+                },
+                until: None,
+                startcursor: cursor.map(str::to_string),
+                endcursor: None,
+            }),
+        })
+    };
+
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(journal_cmd(None), cfg_pve8, Some(OutputFormat::Table), None),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "(none)\n");
+
+    // 2. PVE 9 future window -> empty JSON entries
+    let s_future = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/journal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [],
+            "error": "Failed to get cursor: Cannot assign requested address\n",
+            "success": 0
+        })))
+        .mount(&s_future)
+        .await;
+    let cfg_future = write_cfg(dir.path(), &s_future.uri(), env_name, "json", false);
+    let mut out = Vec::new();
+    pvectl::run(
+        sample_cli(
+            journal_cmd(None),
+            cfg_future,
+            Some(OutputFormat::Json),
+            None,
+        ),
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(parsed["entries"], json!([]));
+
+    // 3. PVE 9 invalid cursor -> PvectlError::Api { status: 200, .. }
+    let s_err = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/journal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [],
+            "error": "Failed to seek to begin/cursor: Invalid argument\n",
+            "success": 0
+        })))
+        .mount(&s_err)
+        .await;
+    let cfg_err = write_cfg(dir.path(), &s_err.uri(), env_name, "table", false);
+    let err = pvectl::run(
+        sample_cli(
+            journal_cmd(Some("invalid-cursor-xyz")),
+            cfg_err,
+            Some(OutputFormat::Table),
+            None,
+        ),
+        &mut Vec::new(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.exit_code(), 1);
+    assert!(matches!(err, PvectlError::Api { status: 200, .. }));
 
     unsafe {
         std::env::remove_var(env_name);
