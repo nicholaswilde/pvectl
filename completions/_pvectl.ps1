@@ -1071,7 +1071,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('restart', 'restart', [CompletionResultType]::ParameterValue, 'Reboot a QEMU VM (or multiple with --all / --match)')
             [CompletionResult]::new('suspend', 'suspend', [CompletionResultType]::ParameterValue, 'Suspend a running QEMU VM')
             [CompletionResult]::new('resume', 'resume', [CompletionResultType]::ParameterValue, 'Resume a suspended QEMU VM')
-            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Hard-reset a running QEMU VM')
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Hard-reset a running QEMU VM (requires --force/--yes)')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Inspect QEMU VM status')
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Inspect QEMU VM configuration')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update QEMU VM configuration keys (key=value...)')
@@ -1249,6 +1249,10 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--wait', '--wait', [CompletionResultType]::ParameterName, 'Wait for the Proxmox task to complete (bounded by --timeout)')
+            [CompletionResult]::new('-f', '-f', [CompletionResultType]::ParameterName, 'Confirm destructive hard reset (required safety guard)')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Confirm destructive hard reset (required safety guard)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Confirm destructive hard reset (required safety guard)')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Confirm destructive hard reset (required safety guard)')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -2208,7 +2212,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('restart', 'restart', [CompletionResultType]::ParameterValue, 'Reboot a QEMU VM (or multiple with --all / --match)')
             [CompletionResult]::new('suspend', 'suspend', [CompletionResultType]::ParameterValue, 'Suspend a running QEMU VM')
             [CompletionResult]::new('resume', 'resume', [CompletionResultType]::ParameterValue, 'Resume a suspended QEMU VM')
-            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Hard-reset a running QEMU VM')
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Hard-reset a running QEMU VM (requires --force/--yes)')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Inspect QEMU VM status')
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Inspect QEMU VM configuration')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update QEMU VM configuration keys (key=value...)')
@@ -3074,7 +3078,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an existing network interface (`PUT /nodes/{node}/network/{iface}`)')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a network interface (`DELETE /nodes/{node}/network/{iface}`)')
             [CompletionResult]::new('apply', 'apply', [CompletionResultType]::ParameterValue, 'Apply pending network configuration changes (`PUT /nodes/{node}/network`)')
-            [CompletionResult]::new('revert', 'revert', [CompletionResultType]::ParameterValue, 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`)')
+            [CompletionResult]::new('revert', 'revert', [CompletionResultType]::ParameterValue, 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`, requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -3214,6 +3218,10 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-f', '-f', [CompletionResultType]::ParameterName, 'Confirm reverting pending network changes (required safety guard)')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Confirm reverting pending network changes (required safety guard)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Confirm reverting pending network changes (required safety guard)')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Confirm reverting pending network changes (required safety guard)')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -3227,7 +3235,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an existing network interface (`PUT /nodes/{node}/network/{iface}`)')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a network interface (`DELETE /nodes/{node}/network/{iface}`)')
             [CompletionResult]::new('apply', 'apply', [CompletionResultType]::ParameterValue, 'Apply pending network configuration changes (`PUT /nodes/{node}/network`)')
-            [CompletionResult]::new('revert', 'revert', [CompletionResultType]::ParameterValue, 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`)')
+            [CompletionResult]::new('revert', 'revert', [CompletionResultType]::ParameterValue, 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`, requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -3847,6 +3855,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Fan out across all configured nodes concurrently')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -3985,7 +3994,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an existing network interface (`PUT /nodes/{node}/network/{iface}`)')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a network interface (`DELETE /nodes/{node}/network/{iface}`)')
             [CompletionResult]::new('apply', 'apply', [CompletionResultType]::ParameterValue, 'Apply pending network configuration changes (`PUT /nodes/{node}/network`)')
-            [CompletionResult]::new('revert', 'revert', [CompletionResultType]::ParameterValue, 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`)')
+            [CompletionResult]::new('revert', 'revert', [CompletionResultType]::ParameterValue, 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`, requires --force/--yes)')
             break
         }
         'pvectl;node;help;net;ls' {
@@ -4577,7 +4586,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA managed resources')
             [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List HA failover groups')
-            [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'List HA affinity rules (Proxmox VE 9+)')
+            [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)')
             [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Add a guest to HA management')
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an HA managed resource')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a resource from HA management')
@@ -4628,6 +4637,28 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate HA rules across all independent clusters and standalone nodes')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA affinity rules (Proxmox VE 9+)')
+            [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Create an HA affinity rule (Proxmox VE 9+)')
+            [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an HA affinity rule (Proxmox VE 9+)')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;cluster;ha;rules;ls' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
@@ -4635,9 +4666,101 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             break
         }
+        'pvectl;cluster;ha;rules;add' {
+            [CompletionResult]::new('--type', '--type', [CompletionResultType]::ParameterName, 'Rule type (`node-affinity` or `resource-affinity`)')
+            [CompletionResult]::new('--resources', '--resources', [CompletionResultType]::ParameterName, 'Comma-separated HA resource SIDs (e.g. ''vm:100,ct:101'')')
+            [CompletionResult]::new('--nodes', '--nodes', [CompletionResultType]::ParameterName, 'Comma-separated target nodes with optional priority (e.g. ''pve01:2,pve02:1'')')
+            [CompletionResult]::new('--affinity', '--affinity', [CompletionResultType]::ParameterName, 'Resource affinity (`positive` or `negative`)')
+            [CompletionResult]::new('--strict', '--strict', [CompletionResultType]::ParameterName, 'Enforce strict node affinity (`true` or `false`)')
+            [CompletionResult]::new('--disable', '--disable', [CompletionResultType]::ParameterName, 'Disable (`true`) or enable (`false`) rule')
+            [CompletionResult]::new('--comment', '--comment', [CompletionResultType]::ParameterName, 'Rule comment')
+            [CompletionResult]::new('--extra', '--extra', [CompletionResultType]::ParameterName, 'Extra Proxmox HA rule parameters as `key=value`')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;cluster;ha;rules;update' {
+            [CompletionResult]::new('--type', '--type', [CompletionResultType]::ParameterName, 'Rule type (`node-affinity` or `resource-affinity`; required by Proxmox VE 9 API)')
+            [CompletionResult]::new('--resources', '--resources', [CompletionResultType]::ParameterName, 'Comma-separated HA resource SIDs (e.g. ''vm:100,ct:101'')')
+            [CompletionResult]::new('--nodes', '--nodes', [CompletionResultType]::ParameterName, 'Comma-separated target nodes with optional priority (e.g. ''pve01:2,pve02:1'')')
+            [CompletionResult]::new('--affinity', '--affinity', [CompletionResultType]::ParameterName, 'Resource affinity (`positive` or `negative`)')
+            [CompletionResult]::new('--strict', '--strict', [CompletionResultType]::ParameterName, 'Enforce strict node affinity (`true` or `false`)')
+            [CompletionResult]::new('--disable', '--disable', [CompletionResultType]::ParameterName, 'Disable (`true`) or enable (`false`) rule')
+            [CompletionResult]::new('--comment', '--comment', [CompletionResultType]::ParameterName, 'Rule comment')
+            [CompletionResult]::new('--delete', '--delete', [CompletionResultType]::ParameterName, 'Comma-separated option names to remove')
+            [CompletionResult]::new('--extra', '--extra', [CompletionResultType]::ParameterName, 'Extra Proxmox HA rule parameters as `key=value`')
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;cluster;ha;rules;rm' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-f', '-f', [CompletionResultType]::ParameterName, 'Confirm destructive HA rule deletion (required safety guard)')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Confirm destructive HA rule deletion (required safety guard)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Confirm destructive HA rule deletion (required safety guard)')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Confirm destructive HA rule deletion (required safety guard)')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;cluster;ha;rules;help' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA affinity rules (Proxmox VE 9+)')
+            [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Create an HA affinity rule (Proxmox VE 9+)')
+            [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an HA affinity rule (Proxmox VE 9+)')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;cluster;ha;rules;help;ls' {
+            break
+        }
+        'pvectl;cluster;ha;rules;help;add' {
+            break
+        }
+        'pvectl;cluster;ha;rules;help;update' {
+            break
+        }
+        'pvectl;cluster;ha;rules;help;rm' {
+            break
+        }
+        'pvectl;cluster;ha;rules;help;help' {
+            break
+        }
         'pvectl;cluster;ha;add' {
             [CompletionResult]::new('--state', '--state', [CompletionResultType]::ParameterName, 'Requested resource state (`started`, `stopped`, `enabled`, `disabled`, `ignored`)')
-            [CompletionResult]::new('--group', '--group', [CompletionResultType]::ParameterName, 'HA group name')
+            [CompletionResult]::new('--group', '--group', [CompletionResultType]::ParameterName, 'HA group name (deprecated on Proxmox VE 9+; use ''cluster ha rules'')')
             [CompletionResult]::new('--max-restart', '--max-restart', [CompletionResultType]::ParameterName, 'Maximum restart attempts')
             [CompletionResult]::new('--max-relocate', '--max-relocate', [CompletionResultType]::ParameterName, 'Maximum relocate attempts')
             [CompletionResult]::new('--comment', '--comment', [CompletionResultType]::ParameterName, 'Resource comment')
@@ -4659,7 +4782,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         }
         'pvectl;cluster;ha;update' {
             [CompletionResult]::new('--state', '--state', [CompletionResultType]::ParameterName, 'Requested resource state (`started`, `stopped`, `enabled`, `disabled`, `ignored`)')
-            [CompletionResult]::new('--group', '--group', [CompletionResultType]::ParameterName, 'HA group name')
+            [CompletionResult]::new('--group', '--group', [CompletionResultType]::ParameterName, 'HA group name (deprecated on Proxmox VE 9+; use ''cluster ha rules'')')
             [CompletionResult]::new('--max-restart', '--max-restart', [CompletionResultType]::ParameterName, 'Maximum restart attempts')
             [CompletionResult]::new('--max-relocate', '--max-relocate', [CompletionResultType]::ParameterName, 'Maximum relocate attempts')
             [CompletionResult]::new('--comment', '--comment', [CompletionResultType]::ParameterName, 'Resource comment')
@@ -4703,7 +4826,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;cluster;ha;help' {
             [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA managed resources')
             [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List HA failover groups')
-            [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'List HA affinity rules (Proxmox VE 9+)')
+            [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)')
             [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Add a guest to HA management')
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an HA managed resource')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a resource from HA management')
@@ -4717,6 +4840,22 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;cluster;ha;help;rules' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA affinity rules (Proxmox VE 9+)')
+            [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Create an HA affinity rule (Proxmox VE 9+)')
+            [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an HA affinity rule (Proxmox VE 9+)')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)')
+            break
+        }
+        'pvectl;cluster;ha;help;rules;ls' {
+            break
+        }
+        'pvectl;cluster;ha;help;rules;add' {
+            break
+        }
+        'pvectl;cluster;ha;help;rules;update' {
+            break
+        }
+        'pvectl;cluster;ha;help;rules;rm' {
             break
         }
         'pvectl;cluster;ha;help;add' {
@@ -5494,7 +5633,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;cluster;help;ha' {
             [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA managed resources')
             [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List HA failover groups')
-            [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'List HA affinity rules (Proxmox VE 9+)')
+            [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)')
             [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Add a guest to HA management')
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an HA managed resource')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a resource from HA management')
@@ -5507,6 +5646,22 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;cluster;help;ha;rules' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA affinity rules (Proxmox VE 9+)')
+            [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Create an HA affinity rule (Proxmox VE 9+)')
+            [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an HA affinity rule (Proxmox VE 9+)')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)')
+            break
+        }
+        'pvectl;cluster;help;ha;rules;ls' {
+            break
+        }
+        'pvectl;cluster;help;ha;rules;add' {
+            break
+        }
+        'pvectl;cluster;help;ha;rules;update' {
+            break
+        }
+        'pvectl;cluster;help;ha;rules;rm' {
             break
         }
         'pvectl;cluster;help;ha;add' {
@@ -7750,8 +7905,8 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List snapshots for a guest')
             [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a snapshot')
-            [CompletionResult]::new('rollback', 'rollback', [CompletionResultType]::ParameterValue, 'Rollback a guest to a snapshot')
-            [CompletionResult]::new('del', 'del', [CompletionResultType]::ParameterValue, 'Delete a snapshot')
+            [CompletionResult]::new('rollback', 'rollback', [CompletionResultType]::ParameterValue, 'Rollback a guest to a snapshot (requires --force/--yes)')
+            [CompletionResult]::new('del', 'del', [CompletionResultType]::ParameterValue, 'Delete a snapshot (requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -7801,6 +7956,10 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--wait', '--wait', [CompletionResultType]::ParameterName, 'Wait for the Proxmox task to complete (bounded by --timeout)')
+            [CompletionResult]::new('-f', '-f', [CompletionResultType]::ParameterName, 'Confirm destructive snapshot rollback (required safety guard)')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Confirm destructive snapshot rollback (required safety guard)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Confirm destructive snapshot rollback (required safety guard)')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Confirm destructive snapshot rollback (required safety guard)')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -7818,6 +7977,10 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--wait', '--wait', [CompletionResultType]::ParameterName, 'Wait for the Proxmox task to complete (bounded by --timeout)')
+            [CompletionResult]::new('-f', '-f', [CompletionResultType]::ParameterName, 'Confirm destructive snapshot deletion (required safety guard)')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Confirm destructive snapshot deletion (required safety guard)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Confirm destructive snapshot deletion (required safety guard)')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Confirm destructive snapshot deletion (required safety guard)')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -7827,8 +7990,8 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;snap;help' {
             [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List snapshots for a guest')
             [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a snapshot')
-            [CompletionResult]::new('rollback', 'rollback', [CompletionResultType]::ParameterValue, 'Rollback a guest to a snapshot')
-            [CompletionResult]::new('del', 'del', [CompletionResultType]::ParameterValue, 'Delete a snapshot')
+            [CompletionResult]::new('rollback', 'rollback', [CompletionResultType]::ParameterValue, 'Rollback a guest to a snapshot (requires --force/--yes)')
+            [CompletionResult]::new('del', 'del', [CompletionResultType]::ParameterValue, 'Delete a snapshot (requires --force/--yes)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
         }
@@ -7852,6 +8015,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--service', '--service', [CompletionResultType]::ParameterName, 'Filter syslog lines by service/tag substring')
             [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Maximum log entries per node')
             [CompletionResult]::new('--since', '--since', [CompletionResultType]::ParameterName, 'Start time filter: ''now'', relative duration (e.g. ''0s'', ''30m'', ''1h'', ''2d''), ''YYYY-MM-DD[ HH:MM:SS]'', or ''all'' (defaults to config ''[defaults].logs_since'' or ''1h'')')
+            [CompletionResult]::new('--until', '--until', [CompletionResultType]::ParameterName, 'End time filter: ''now'', relative duration (e.g. ''0s'', ''30m'', ''1h'', ''2d''), or ''YYYY-MM-DD[ HH:MM:SS]''')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
@@ -8471,7 +8635,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)')
-            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a node API token from the OS keyring')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a node API token from the OS keyring (requires --force/--yes)')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show API token resolution status per configured node (env vs keyring vs missing)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -8499,6 +8663,10 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('-f', '-f', [CompletionResultType]::ParameterName, 'Confirm destructive keyring token removal (required safety guard)')
+            [CompletionResult]::new('-y', '-y', [CompletionResultType]::ParameterName, 'Confirm destructive keyring token removal (required safety guard)')
+            [CompletionResult]::new('--force', '--force', [CompletionResultType]::ParameterName, 'Confirm destructive keyring token removal (required safety guard)')
+            [CompletionResult]::new('--yes', '--yes', [CompletionResultType]::ParameterName, 'Confirm destructive keyring token removal (required safety guard)')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
@@ -8523,7 +8691,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         }
         'pvectl;auth;help' {
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)')
-            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a node API token from the OS keyring')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a node API token from the OS keyring (requires --force/--yes)')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show API token resolution status per configured node (env vs keyring vs missing)')
             [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
             break
@@ -8791,7 +8959,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('restart', 'restart', [CompletionResultType]::ParameterValue, 'Reboot a QEMU VM (or multiple with --all / --match)')
             [CompletionResult]::new('suspend', 'suspend', [CompletionResultType]::ParameterValue, 'Suspend a running QEMU VM')
             [CompletionResult]::new('resume', 'resume', [CompletionResultType]::ParameterValue, 'Resume a suspended QEMU VM')
-            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Hard-reset a running QEMU VM')
+            [CompletionResult]::new('reset', 'reset', [CompletionResultType]::ParameterValue, 'Hard-reset a running QEMU VM (requires --force/--yes)')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Inspect QEMU VM status')
             [CompletionResult]::new('config', 'config', [CompletionResultType]::ParameterValue, 'Inspect QEMU VM configuration')
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Update QEMU VM configuration keys (key=value...)')
@@ -9121,7 +9289,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an existing network interface (`PUT /nodes/{node}/network/{iface}`)')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a network interface (`DELETE /nodes/{node}/network/{iface}`)')
             [CompletionResult]::new('apply', 'apply', [CompletionResultType]::ParameterValue, 'Apply pending network configuration changes (`PUT /nodes/{node}/network`)')
-            [CompletionResult]::new('revert', 'revert', [CompletionResultType]::ParameterValue, 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`)')
+            [CompletionResult]::new('revert', 'revert', [CompletionResultType]::ParameterValue, 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`, requires --force/--yes)')
             break
         }
         'pvectl;help;node;net;ls' {
@@ -9321,7 +9489,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;help;cluster;ha' {
             [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA managed resources')
             [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List HA failover groups')
-            [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'List HA affinity rules (Proxmox VE 9+)')
+            [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)')
             [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Add a guest to HA management')
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an HA managed resource')
             [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a resource from HA management')
@@ -9334,6 +9502,22 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;help;cluster;ha;rules' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA affinity rules (Proxmox VE 9+)')
+            [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Create an HA affinity rule (Proxmox VE 9+)')
+            [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an HA affinity rule (Proxmox VE 9+)')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)')
+            break
+        }
+        'pvectl;help;cluster;ha;rules;ls' {
+            break
+        }
+        'pvectl;help;cluster;ha;rules;add' {
+            break
+        }
+        'pvectl;help;cluster;ha;rules;update' {
+            break
+        }
+        'pvectl;help;cluster;ha;rules;rm' {
             break
         }
         'pvectl;help;cluster;ha;add' {
@@ -9739,8 +9923,8 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         'pvectl;help;snap' {
             [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List snapshots for a guest')
             [CompletionResult]::new('create', 'create', [CompletionResultType]::ParameterValue, 'Create a snapshot')
-            [CompletionResult]::new('rollback', 'rollback', [CompletionResultType]::ParameterValue, 'Rollback a guest to a snapshot')
-            [CompletionResult]::new('del', 'del', [CompletionResultType]::ParameterValue, 'Delete a snapshot')
+            [CompletionResult]::new('rollback', 'rollback', [CompletionResultType]::ParameterValue, 'Rollback a guest to a snapshot (requires --force/--yes)')
+            [CompletionResult]::new('del', 'del', [CompletionResultType]::ParameterValue, 'Delete a snapshot (requires --force/--yes)')
             break
         }
         'pvectl;help;snap;ls' {
@@ -9851,7 +10035,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         }
         'pvectl;help;auth' {
             [CompletionResult]::new('set', 'set', [CompletionResultType]::ParameterValue, 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)')
-            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a node API token from the OS keyring')
+            [CompletionResult]::new('rm', 'rm', [CompletionResultType]::ParameterValue, 'Remove a node API token from the OS keyring (requires --force/--yes)')
             [CompletionResult]::new('status', 'status', [CompletionResultType]::ParameterValue, 'Show API token resolution status per configured node (env vs keyring vs missing)')
             break
         }

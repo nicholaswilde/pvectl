@@ -616,6 +616,7 @@ impl ProxmoxClient {
         start: Option<usize>,
         limit: usize,
         since: Option<&str>,
+        until: Option<&str>,
     ) -> Result<(Vec<LogEntry>, Option<usize>)> {
         let mut path = match start {
             Some(offset) => format!("nodes/{node}/syslog?start={offset}&limit={limit}"),
@@ -624,6 +625,10 @@ impl ProxmoxClient {
         if let Some(s) = since {
             path.push_str("&since=");
             path.push_str(&s.replace(' ', "%20"));
+        }
+        if let Some(u) = until {
+            path.push_str("&until=");
+            path.push_str(&u.replace(' ', "%20"));
         }
         let val = self.request_raw(Method::GET, &path, None).await?;
         let (entries, total) = Self::parse_log_page(val)?;
@@ -636,13 +641,16 @@ impl ProxmoxClient {
         node: &str,
         limit: usize,
         since: Option<&str>,
+        until: Option<&str>,
     ) -> Result<Vec<LogEntry>> {
-        let (entries, total) = self.get_syslog_page(node, None, limit, since).await?;
+        let (entries, total) = self
+            .get_syslog_page(node, None, limit, since, until)
+            .await?;
         if let Some(total) = total {
             if limit > 0 && total > limit {
                 let tail_start = total - limit;
                 let (tail, _) = self
-                    .get_syslog_page(node, Some(tail_start), limit, since)
+                    .get_syslog_page(node, Some(tail_start), limit, since, until)
                     .await?;
                 return Ok(tail);
             }
@@ -1488,6 +1496,26 @@ impl ProxmoxClient {
     /// List cluster HA rules (`GET /cluster/ha/rules`, Proxmox VE 9+).
     pub async fn get_ha_rules(&self) -> Result<Vec<HaRule>> {
         self.request(Method::GET, "cluster/ha/rules", None).await
+    }
+
+    /// Create a cluster HA affinity rule (`POST /cluster/ha/rules`, Proxmox VE 9+).
+    pub async fn add_ha_rule(&self, payload: &Value) -> Result<Value> {
+        self.request(Method::POST, "cluster/ha/rules", Some(payload))
+            .await
+    }
+
+    /// Update a cluster HA affinity rule (`PUT /cluster/ha/rules/{rule}`, Proxmox VE 9+).
+    pub async fn update_ha_rule(&self, rule: &str, payload: &Value) -> Result<Value> {
+        let encoded_rule = encode_path_segment(rule);
+        let path = format!("cluster/ha/rules/{encoded_rule}");
+        self.request(Method::PUT, &path, Some(payload)).await
+    }
+
+    /// Delete a cluster HA affinity rule (`DELETE /cluster/ha/rules/{rule}`, Proxmox VE 9+).
+    pub async fn delete_ha_rule(&self, rule: &str) -> Result<Value> {
+        let encoded_rule = encode_path_segment(rule);
+        let path = format!("cluster/ha/rules/{encoded_rule}");
+        self.request(Method::DELETE, &path, None).await
     }
 
     /// Add a cluster HA resource (`POST /cluster/ha/resources`).

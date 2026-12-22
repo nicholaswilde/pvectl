@@ -981,7 +981,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand restart 'Reboot a QEMU VM (or multiple with --all / --match)'
             cand suspend 'Suspend a running QEMU VM'
             cand resume 'Resume a suspended QEMU VM'
-            cand reset 'Hard-reset a running QEMU VM'
+            cand reset 'Hard-reset a running QEMU VM (requires --force/--yes)'
             cand status 'Inspect QEMU VM status'
             cand config 'Inspect QEMU VM configuration'
             cand set 'Update QEMU VM configuration keys (key=value...)'
@@ -1151,6 +1151,10 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -t 'Request/operation timeout in seconds (0 disables timeout)'
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
             cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
+            cand -f 'Confirm destructive hard reset (required safety guard)'
+            cand -y 'Confirm destructive hard reset (required safety guard)'
+            cand --force 'Confirm destructive hard reset (required safety guard)'
+            cand --yes 'Confirm destructive hard reset (required safety guard)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -2031,7 +2035,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand restart 'Reboot a QEMU VM (or multiple with --all / --match)'
             cand suspend 'Suspend a running QEMU VM'
             cand resume 'Resume a suspended QEMU VM'
-            cand reset 'Hard-reset a running QEMU VM'
+            cand reset 'Hard-reset a running QEMU VM (requires --force/--yes)'
             cand status 'Inspect QEMU VM status'
             cand config 'Inspect QEMU VM configuration'
             cand set 'Update QEMU VM configuration keys (key=value...)'
@@ -2787,7 +2791,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand update 'Update an existing network interface (`PUT /nodes/{node}/network/{iface}`)'
             cand rm 'Remove a network interface (`DELETE /nodes/{node}/network/{iface}`)'
             cand apply 'Apply pending network configuration changes (`PUT /nodes/{node}/network`)'
-            cand revert 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`)'
+            cand revert 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`, requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;node;net;ls'= {
@@ -2920,6 +2924,10 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds (0 disables timeout)'
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -f 'Confirm reverting pending network changes (required safety guard)'
+            cand -y 'Confirm reverting pending network changes (required safety guard)'
+            cand --force 'Confirm reverting pending network changes (required safety guard)'
+            cand --yes 'Confirm reverting pending network changes (required safety guard)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -2932,7 +2940,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand update 'Update an existing network interface (`PUT /nodes/{node}/network/{iface}`)'
             cand rm 'Remove a network interface (`DELETE /nodes/{node}/network/{iface}`)'
             cand apply 'Apply pending network configuration changes (`PUT /nodes/{node}/network`)'
-            cand revert 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`)'
+            cand revert 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`, requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;node;net;help;ls'= {
@@ -3485,6 +3493,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds (0 disables timeout)'
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --all 'Fan out across all configured nodes concurrently'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -3593,7 +3602,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand update 'Update an existing network interface (`PUT /nodes/{node}/network/{iface}`)'
             cand rm 'Remove a network interface (`DELETE /nodes/{node}/network/{iface}`)'
             cand apply 'Apply pending network configuration changes (`PUT /nodes/{node}/network`)'
-            cand revert 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`)'
+            cand revert 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`, requires --force/--yes)'
         }
         &'pvectl;node;help;net;ls'= {
         }
@@ -4107,7 +4116,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
             cand ls 'List HA managed resources'
             cand groups 'List HA failover groups'
-            cand rules 'List HA affinity rules (Proxmox VE 9+)'
+            cand rules 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)'
             cand add 'Add a guest to HA management'
             cand update 'Update an HA managed resource'
             cand rm 'Remove a resource from HA management'
@@ -4155,15 +4164,119 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds (0 disables timeout)'
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --all 'Aggregate HA rules across all independent clusters and standalone nodes'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+            cand ls 'List HA affinity rules (Proxmox VE 9+)'
+            cand add 'Create an HA affinity rule (Proxmox VE 9+)'
+            cand update 'Update an HA affinity rule (Proxmox VE 9+)'
+            cand rm 'Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;cluster;ha;rules;ls'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
             cand --all 'Aggregate results across all independent clusters and standalone nodes'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
             cand --help 'Print help'
         }
+        &'pvectl;cluster;ha;rules;add'= {
+            cand --type 'Rule type (`node-affinity` or `resource-affinity`)'
+            cand --resources 'Comma-separated HA resource SIDs (e.g. ''vm:100,ct:101'')'
+            cand --nodes 'Comma-separated target nodes with optional priority (e.g. ''pve01:2,pve02:1'')'
+            cand --affinity 'Resource affinity (`positive` or `negative`)'
+            cand --strict 'Enforce strict node affinity (`true` or `false`)'
+            cand --disable 'Disable (`true`) or enable (`false`) rule'
+            cand --comment 'Rule comment'
+            cand --extra 'Extra Proxmox HA rule parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;cluster;ha;rules;update'= {
+            cand --type 'Rule type (`node-affinity` or `resource-affinity`; required by Proxmox VE 9 API)'
+            cand --resources 'Comma-separated HA resource SIDs (e.g. ''vm:100,ct:101'')'
+            cand --nodes 'Comma-separated target nodes with optional priority (e.g. ''pve01:2,pve02:1'')'
+            cand --affinity 'Resource affinity (`positive` or `negative`)'
+            cand --strict 'Enforce strict node affinity (`true` or `false`)'
+            cand --disable 'Disable (`true`) or enable (`false`) rule'
+            cand --comment 'Rule comment'
+            cand --delete 'Comma-separated option names to remove'
+            cand --extra 'Extra Proxmox HA rule parameters as `key=value`'
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;cluster;ha;rules;rm'= {
+            cand -C 'Explicit configuration file path'
+            cand --config 'Explicit configuration file path'
+            cand -n 'Filter or target a specific Proxmox node'
+            cand --node 'Filter or target a specific Proxmox node'
+            cand -o 'Output format'
+            cand --output 'Output format'
+            cand --concurrency 'Maximum concurrent node/guest requests'
+            cand -t 'Request/operation timeout in seconds (0 disables timeout)'
+            cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -f 'Confirm destructive HA rule deletion (required safety guard)'
+            cand -y 'Confirm destructive HA rule deletion (required safety guard)'
+            cand --force 'Confirm destructive HA rule deletion (required safety guard)'
+            cand --yes 'Confirm destructive HA rule deletion (required safety guard)'
+            cand -k 'Accept self-signed Proxmox TLS certificates'
+            cand --insecure 'Accept self-signed Proxmox TLS certificates'
+            cand -h 'Print help'
+            cand --help 'Print help'
+        }
+        &'pvectl;cluster;ha;rules;help'= {
+            cand ls 'List HA affinity rules (Proxmox VE 9+)'
+            cand add 'Create an HA affinity rule (Proxmox VE 9+)'
+            cand update 'Update an HA affinity rule (Proxmox VE 9+)'
+            cand rm 'Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)'
+            cand help 'Print this message or the help of the given subcommand(s)'
+        }
+        &'pvectl;cluster;ha;rules;help;ls'= {
+        }
+        &'pvectl;cluster;ha;rules;help;add'= {
+        }
+        &'pvectl;cluster;ha;rules;help;update'= {
+        }
+        &'pvectl;cluster;ha;rules;help;rm'= {
+        }
+        &'pvectl;cluster;ha;rules;help;help'= {
+        }
         &'pvectl;cluster;ha;add'= {
             cand --state 'Requested resource state (`started`, `stopped`, `enabled`, `disabled`, `ignored`)'
-            cand --group 'HA group name'
+            cand --group 'HA group name (deprecated on Proxmox VE 9+; use ''cluster ha rules'')'
             cand --max-restart 'Maximum restart attempts'
             cand --max-relocate 'Maximum relocate attempts'
             cand --comment 'Resource comment'
@@ -4184,7 +4297,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;cluster;ha;update'= {
             cand --state 'Requested resource state (`started`, `stopped`, `enabled`, `disabled`, `ignored`)'
-            cand --group 'HA group name'
+            cand --group 'HA group name (deprecated on Proxmox VE 9+; use ''cluster ha rules'')'
             cand --max-restart 'Maximum restart attempts'
             cand --max-relocate 'Maximum relocate attempts'
             cand --comment 'Resource comment'
@@ -4226,7 +4339,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;cluster;ha;help'= {
             cand ls 'List HA managed resources'
             cand groups 'List HA failover groups'
-            cand rules 'List HA affinity rules (Proxmox VE 9+)'
+            cand rules 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)'
             cand add 'Add a guest to HA management'
             cand update 'Update an HA managed resource'
             cand rm 'Remove a resource from HA management'
@@ -4237,6 +4350,18 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;cluster;ha;help;groups'= {
         }
         &'pvectl;cluster;ha;help;rules'= {
+            cand ls 'List HA affinity rules (Proxmox VE 9+)'
+            cand add 'Create an HA affinity rule (Proxmox VE 9+)'
+            cand update 'Update an HA affinity rule (Proxmox VE 9+)'
+            cand rm 'Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)'
+        }
+        &'pvectl;cluster;ha;help;rules;ls'= {
+        }
+        &'pvectl;cluster;ha;help;rules;add'= {
+        }
+        &'pvectl;cluster;ha;help;rules;update'= {
+        }
+        &'pvectl;cluster;ha;help;rules;rm'= {
         }
         &'pvectl;cluster;ha;help;add'= {
         }
@@ -4935,7 +5060,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;cluster;help;ha'= {
             cand ls 'List HA managed resources'
             cand groups 'List HA failover groups'
-            cand rules 'List HA affinity rules (Proxmox VE 9+)'
+            cand rules 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)'
             cand add 'Add a guest to HA management'
             cand update 'Update an HA managed resource'
             cand rm 'Remove a resource from HA management'
@@ -4945,6 +5070,18 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;cluster;help;ha;groups'= {
         }
         &'pvectl;cluster;help;ha;rules'= {
+            cand ls 'List HA affinity rules (Proxmox VE 9+)'
+            cand add 'Create an HA affinity rule (Proxmox VE 9+)'
+            cand update 'Update an HA affinity rule (Proxmox VE 9+)'
+            cand rm 'Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)'
+        }
+        &'pvectl;cluster;help;ha;rules;ls'= {
+        }
+        &'pvectl;cluster;help;ha;rules;add'= {
+        }
+        &'pvectl;cluster;help;ha;rules;update'= {
+        }
+        &'pvectl;cluster;help;ha;rules;rm'= {
         }
         &'pvectl;cluster;help;ha;add'= {
         }
@@ -6923,8 +7060,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --help 'Print help'
             cand ls 'List snapshots for a guest'
             cand create 'Create a snapshot'
-            cand rollback 'Rollback a guest to a snapshot'
-            cand del 'Delete a snapshot'
+            cand rollback 'Rollback a guest to a snapshot (requires --force/--yes)'
+            cand del 'Delete a snapshot (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;snap;ls'= {
@@ -6971,6 +7108,10 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -t 'Request/operation timeout in seconds (0 disables timeout)'
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
             cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
+            cand -f 'Confirm destructive snapshot rollback (required safety guard)'
+            cand -y 'Confirm destructive snapshot rollback (required safety guard)'
+            cand --force 'Confirm destructive snapshot rollback (required safety guard)'
+            cand --yes 'Confirm destructive snapshot rollback (required safety guard)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -6987,6 +7128,10 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -t 'Request/operation timeout in seconds (0 disables timeout)'
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
             cand --wait 'Wait for the Proxmox task to complete (bounded by --timeout)'
+            cand -f 'Confirm destructive snapshot deletion (required safety guard)'
+            cand -y 'Confirm destructive snapshot deletion (required safety guard)'
+            cand --force 'Confirm destructive snapshot deletion (required safety guard)'
+            cand --yes 'Confirm destructive snapshot deletion (required safety guard)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -6995,8 +7140,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;snap;help'= {
             cand ls 'List snapshots for a guest'
             cand create 'Create a snapshot'
-            cand rollback 'Rollback a guest to a snapshot'
-            cand del 'Delete a snapshot'
+            cand rollback 'Rollback a guest to a snapshot (requires --force/--yes)'
+            cand del 'Delete a snapshot (requires --force/--yes)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
         &'pvectl;snap;help;ls'= {
@@ -7014,6 +7159,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --service 'Filter syslog lines by service/tag substring'
             cand --limit 'Maximum log entries per node'
             cand --since 'Start time filter: ''now'', relative duration (e.g. ''0s'', ''30m'', ''1h'', ''2d''), ''YYYY-MM-DD[ HH:MM:SS]'', or ''all'' (defaults to config ''[defaults].logs_since'' or ''1h'')'
+            cand --until 'End time filter: ''now'', relative duration (e.g. ''0s'', ''30m'', ''1h'', ''2d''), or ''YYYY-MM-DD[ HH:MM:SS]'''
             cand -C 'Explicit configuration file path'
             cand --config 'Explicit configuration file path'
             cand -n 'Filter or target a specific Proxmox node'
@@ -7583,7 +7729,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand -h 'Print help'
             cand --help 'Print help'
             cand set 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)'
-            cand rm 'Remove a node API token from the OS keyring'
+            cand rm 'Remove a node API token from the OS keyring (requires --force/--yes)'
             cand status 'Show API token resolution status per configured node (env vs keyring vs missing)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -7609,6 +7755,10 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand --concurrency 'Maximum concurrent node/guest requests'
             cand -t 'Request/operation timeout in seconds (0 disables timeout)'
             cand --timeout 'Request/operation timeout in seconds (0 disables timeout)'
+            cand -f 'Confirm destructive keyring token removal (required safety guard)'
+            cand -y 'Confirm destructive keyring token removal (required safety guard)'
+            cand --force 'Confirm destructive keyring token removal (required safety guard)'
+            cand --yes 'Confirm destructive keyring token removal (required safety guard)'
             cand -k 'Accept self-signed Proxmox TLS certificates'
             cand --insecure 'Accept self-signed Proxmox TLS certificates'
             cand -h 'Print help'
@@ -7631,7 +7781,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;auth;help'= {
             cand set 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)'
-            cand rm 'Remove a node API token from the OS keyring'
+            cand rm 'Remove a node API token from the OS keyring (requires --force/--yes)'
             cand status 'Show API token resolution status per configured node (env vs keyring vs missing)'
             cand help 'Print this message or the help of the given subcommand(s)'
         }
@@ -7850,7 +8000,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand restart 'Reboot a QEMU VM (or multiple with --all / --match)'
             cand suspend 'Suspend a running QEMU VM'
             cand resume 'Resume a suspended QEMU VM'
-            cand reset 'Hard-reset a running QEMU VM'
+            cand reset 'Hard-reset a running QEMU VM (requires --force/--yes)'
             cand status 'Inspect QEMU VM status'
             cand config 'Inspect QEMU VM configuration'
             cand set 'Update QEMU VM configuration keys (key=value...)'
@@ -8099,7 +8249,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
             cand update 'Update an existing network interface (`PUT /nodes/{node}/network/{iface}`)'
             cand rm 'Remove a network interface (`DELETE /nodes/{node}/network/{iface}`)'
             cand apply 'Apply pending network configuration changes (`PUT /nodes/{node}/network`)'
-            cand revert 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`)'
+            cand revert 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`, requires --force/--yes)'
         }
         &'pvectl;help;node;net;ls'= {
         }
@@ -8248,7 +8398,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;help;cluster;ha'= {
             cand ls 'List HA managed resources'
             cand groups 'List HA failover groups'
-            cand rules 'List HA affinity rules (Proxmox VE 9+)'
+            cand rules 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)'
             cand add 'Add a guest to HA management'
             cand update 'Update an HA managed resource'
             cand rm 'Remove a resource from HA management'
@@ -8258,6 +8408,18 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;help;cluster;ha;groups'= {
         }
         &'pvectl;help;cluster;ha;rules'= {
+            cand ls 'List HA affinity rules (Proxmox VE 9+)'
+            cand add 'Create an HA affinity rule (Proxmox VE 9+)'
+            cand update 'Update an HA affinity rule (Proxmox VE 9+)'
+            cand rm 'Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)'
+        }
+        &'pvectl;help;cluster;ha;rules;ls'= {
+        }
+        &'pvectl;help;cluster;ha;rules;add'= {
+        }
+        &'pvectl;help;cluster;ha;rules;update'= {
+        }
+        &'pvectl;help;cluster;ha;rules;rm'= {
         }
         &'pvectl;help;cluster;ha;add'= {
         }
@@ -8558,8 +8720,8 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         &'pvectl;help;snap'= {
             cand ls 'List snapshots for a guest'
             cand create 'Create a snapshot'
-            cand rollback 'Rollback a guest to a snapshot'
-            cand del 'Delete a snapshot'
+            cand rollback 'Rollback a guest to a snapshot (requires --force/--yes)'
+            cand del 'Delete a snapshot (requires --force/--yes)'
         }
         &'pvectl;help;snap;ls'= {
         }
@@ -8640,7 +8802,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;help;auth'= {
             cand set 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)'
-            cand rm 'Remove a node API token from the OS keyring'
+            cand rm 'Remove a node API token from the OS keyring (requires --force/--yes)'
             cand status 'Show API token resolution status per configured node (env vs keyring vs missing)'
         }
         &'pvectl;help;auth;set'= {

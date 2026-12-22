@@ -19,7 +19,7 @@ use crate::commands::ct::{
     run_guest_stats, run_guest_status, run_guest_tag, run_guest_template, run_guest_wait,
 };
 use crate::commands::templates::ensure_no_conflicting_backup_tasks;
-use crate::commands::{require_force, resolve_secret_input};
+use crate::commands::{require_force, require_force_action, resolve_secret_input};
 use crate::config::{OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
@@ -49,7 +49,12 @@ pub async fn run(args: VmArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Res
         VmCommands::Resume { target, wait } => {
             run_guest_power(&target, GuestKind::Qemu, "resume", wait, cfg, out).await
         }
-        VmCommands::Reset { target, wait } => {
+        VmCommands::Reset {
+            target,
+            wait,
+            force,
+        } => {
+            require_force_action(force, "vm reset", "hard reset")?;
             run_guest_power(&target, GuestKind::Qemu, "reset", wait, cfg, out).await
         }
         VmCommands::Status { target } => run_guest_status(&target, GuestKind::Qemu, cfg, out).await,

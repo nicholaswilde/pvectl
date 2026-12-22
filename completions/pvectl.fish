@@ -557,7 +557,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_su
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from create start stop shutdown restart suspend resume reset status config set clone backup restore migrate template resize tag disk net cloudinit pci usb stats wait console move-disk pending agent rm help" -f -a "restart" -d 'Reboot a QEMU VM (or multiple with --all / --match)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from create start stop shutdown restart suspend resume reset status config set clone backup restore migrate template resize tag disk net cloudinit pci usb stats wait console move-disk pending agent rm help" -f -a "suspend" -d 'Suspend a running QEMU VM'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from create start stop shutdown restart suspend resume reset status config set clone backup restore migrate template resize tag disk net cloudinit pci usb stats wait console move-disk pending agent rm help" -f -a "resume" -d 'Resume a suspended QEMU VM'
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from create start stop shutdown restart suspend resume reset status config set clone backup restore migrate template resize tag disk net cloudinit pci usb stats wait console move-disk pending agent rm help" -f -a "reset" -d 'Hard-reset a running QEMU VM'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from create start stop shutdown restart suspend resume reset status config set clone backup restore migrate template resize tag disk net cloudinit pci usb stats wait console move-disk pending agent rm help" -f -a "reset" -d 'Hard-reset a running QEMU VM (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from create start stop shutdown restart suspend resume reset status config set clone backup restore migrate template resize tag disk net cloudinit pci usb stats wait console move-disk pending agent rm help" -f -a "status" -d 'Inspect QEMU VM status'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from create start stop shutdown restart suspend resume reset status config set clone backup restore migrate template resize tag disk net cloudinit pci usb stats wait console move-disk pending agent rm help" -f -a "config" -d 'Inspect QEMU VM configuration'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and not __fish_seen_subcommand_from create start stop shutdown restart suspend resume reset status config set clone backup restore migrate template resize tag disk net cloudinit pci usb stats wait console move-disk pending agent rm help" -f -a "set" -d 'Update QEMU VM configuration keys (key=value...)'
@@ -681,6 +681,7 @@ plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from reset" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from reset" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from reset" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from reset" -s f -s y -l force -l yes -d 'Confirm destructive hard reset (required safety guard)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from reset" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from reset" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from status" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -961,7 +962,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcom
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "restart" -d 'Reboot a QEMU VM (or multiple with --all / --match)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "suspend" -d 'Suspend a running QEMU VM'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "resume" -d 'Resume a suspended QEMU VM'
-complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "reset" -d 'Hard-reset a running QEMU VM'
+complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "reset" -d 'Hard-reset a running QEMU VM (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "status" -d 'Inspect QEMU VM status'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "config" -d 'Inspect QEMU VM configuration'
 complete -c pvectl -n "__fish_pvectl_using_subcommand vm; and __fish_seen_subcommand_from help" -f -a "set" -d 'Update QEMU VM configuration keys (key=value...)'
@@ -1153,7 +1154,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subc
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from net" -f -a "update" -d 'Update an existing network interface (`PUT /nodes/{node}/network/{iface}`)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from net" -f -a "rm" -d 'Remove a network interface (`DELETE /nodes/{node}/network/{iface}`)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from net" -f -a "apply" -d 'Apply pending network configuration changes (`PUT /nodes/{node}/network`)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from net" -f -a "revert" -d 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from net" -f -a "revert" -d 'Revert pending network configuration changes (`DELETE /nodes/{node}/network`, requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from net" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from stats" -l timeframe -d 'RRD aggregation timeframe' -r -f -a "hour\t''
 day\t''
@@ -1255,6 +1256,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l all -d 'Fan out across all configured nodes concurrently'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from help" -f -a "exec" -d 'Execute a command directly on one or all Proxmox host nodes over SSH'
@@ -1362,7 +1364,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_s
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "ls" -d 'List HA managed resources'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "groups" -d 'List HA failover groups'
-complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "rules" -d 'List HA affinity rules (Proxmox VE 9+)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "rules" -d 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "add" -d 'Add a guest to HA management'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "update" -d 'Update an HA managed resource'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "rm" -d 'Remove a resource from HA management'
@@ -1861,8 +1863,8 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and not __fish_seen_
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and not __fish_seen_subcommand_from ls create rollback del help" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and not __fish_seen_subcommand_from ls create rollback del help" -f -a "ls" -d 'List snapshots for a guest'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and not __fish_seen_subcommand_from ls create rollback del help" -f -a "create" -d 'Create a snapshot'
-complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and not __fish_seen_subcommand_from ls create rollback del help" -f -a "rollback" -d 'Rollback a guest to a snapshot'
-complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and not __fish_seen_subcommand_from ls create rollback del help" -f -a "del" -d 'Delete a snapshot'
+complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and not __fish_seen_subcommand_from ls create rollback del help" -f -a "rollback" -d 'Rollback a guest to a snapshot (requires --force/--yes)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and not __fish_seen_subcommand_from ls create rollback del help" -f -a "del" -d 'Delete a snapshot (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and not __fish_seen_subcommand_from ls create rollback del help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from ls" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from ls" -s n -l node -d 'Filter or target a specific Proxmox node' -r
@@ -1893,6 +1895,7 @@ plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from rollback" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from rollback" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from rollback" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from rollback" -s f -s y -l force -l yes -d 'Confirm destructive snapshot rollback (required safety guard)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from rollback" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from rollback" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from del" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -1903,12 +1906,13 @@ plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from del" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from del" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from del" -l wait -d 'Wait for the Proxmox task to complete (bounded by --timeout)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from del" -s f -s y -l force -l yes -d 'Confirm destructive snapshot deletion (required safety guard)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from del" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from del" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from help" -f -a "ls" -d 'List snapshots for a guest'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from help" -f -a "create" -d 'Create a snapshot'
-complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from help" -f -a "rollback" -d 'Rollback a guest to a snapshot'
-complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from help" -f -a "del" -d 'Delete a snapshot'
+complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from help" -f -a "rollback" -d 'Rollback a guest to a snapshot (requires --force/--yes)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from help" -f -a "del" -d 'Delete a snapshot (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l level -d 'Minimum severity level filter' -r -f -a "err\t''
 warn\t''
@@ -1916,6 +1920,7 @@ info\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l service -d 'Filter syslog lines by service/tag substring' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l limit -d 'Maximum log entries per node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l since -d 'Start time filter: \'now\', relative duration (e.g. \'0s\', \'30m\', \'1h\', \'2d\'), \'YYYY-MM-DD[ HH:MM:SS]\', or \'all\' (defaults to config \'[defaults].logs_since\' or \'1h\')' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l until -d 'End time filter: \'now\', relative duration (e.g. \'0s\', \'30m\', \'1h\', \'2d\'), or \'YYYY-MM-DD[ HH:MM:SS]\'' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -s n -l node -d 'Filter or target a specific Proxmox node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -s o -l output -d 'Output format' -r -f -a "table\t''
@@ -2279,7 +2284,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -f -a "set" -d 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -f -a "rm" -d 'Remove a node API token from the OS keyring'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -f -a "rm" -d 'Remove a node API token from the OS keyring (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -f -a "status" -d 'Show API token resolution status per configured node (env vs keyring vs missing)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and not __fish_seen_subcommand_from set rm status help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from set" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -2297,6 +2302,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from rm" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from rm" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from rm" -s f -s y -l force -l yes -d 'Confirm destructive keyring token removal (required safety guard)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from rm" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from rm" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from status" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -2309,7 +2315,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subc
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from status" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from status" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from help" -f -a "set" -d 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from help" -f -a "rm" -d 'Remove a node API token from the OS keyring'
+complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from help" -f -a "rm" -d 'Remove a node API token from the OS keyring (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from help" -f -a "status" -d 'Show API token resolution status per configured node (env vs keyring vs missing)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand auth; and __fish_seen_subcommand_from help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand doctor" -s C -l config -d 'Explicit configuration file path' -r -F
@@ -2407,7 +2413,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subc
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "restart" -d 'Reboot a QEMU VM (or multiple with --all / --match)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "suspend" -d 'Suspend a running QEMU VM'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "resume" -d 'Resume a suspended QEMU VM'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "reset" -d 'Hard-reset a running QEMU VM'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "reset" -d 'Hard-reset a running QEMU VM (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "status" -d 'Inspect QEMU VM status'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "config" -d 'Inspect QEMU VM configuration'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from vm" -f -a "set" -d 'Update QEMU VM configuration keys (key=value...)'
@@ -2485,8 +2491,8 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subc
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from access" -f -a "domains" -d 'List or sync authentication realms/domains'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from snap" -f -a "ls" -d 'List snapshots for a guest'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from snap" -f -a "create" -d 'Create a snapshot'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from snap" -f -a "rollback" -d 'Rollback a guest to a snapshot'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from snap" -f -a "del" -d 'Delete a snapshot'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from snap" -f -a "rollback" -d 'Rollback a guest to a snapshot (requires --force/--yes)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from snap" -f -a "del" -d 'Delete a snapshot (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from tasks" -f -a "status" -d 'Inspect status of a specific task UPID'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from tasks" -f -a "wait" -d 'Wait for a specific task UPID to complete'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from tasks" -f -a "log" -d 'Read log lines for a specific task UPID'
@@ -2507,5 +2513,5 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subc
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from templates" -f -a "prune" -d 'Prune older LXC templates while keeping the newest N per node/storage'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from templates" -f -a "refresh" -d 'Rebuild and sanitize an updated LXC OS template using a temporary builder container'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from auth" -f -a "set" -d 'Store a node API token in the OS keyring (reads from --stdin or hidden prompt)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from auth" -f -a "rm" -d 'Remove a node API token from the OS keyring'
+complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from auth" -f -a "rm" -d 'Remove a node API token from the OS keyring (requires --force/--yes)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand help; and __fish_seen_subcommand_from auth" -f -a "status" -d 'Show API token resolution status per configured node (env vs keyring vs missing)'

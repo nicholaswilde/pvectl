@@ -25,12 +25,12 @@ use crate::commands::exec::{
     parse_env_vars, resolve_exec_timeout, GuestCommand,
 };
 use crate::commands::logs::parse_non_negative_relative_duration;
-use crate::commands::require_force;
 use crate::commands::transfer::{
     build_qemu_mkdir_remote_cmd, build_qemu_pull_recursive_remote_cmd, build_qemu_pull_remote_cmd,
     build_qemu_push_remote_cmd, extract_tar_to_dir, parse_remote_spec, plan_push,
     resolve_pull_dest, trim_trailing_slashes, PlannedPushFile,
 };
+use crate::commands::{ensure_all_compatible, require_force, require_force_action};
 use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_bytes, format_uptime, style_prefix, style_status, write_output};
@@ -1725,7 +1725,12 @@ async fn run_net(args: NodeNetArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -
             let detail = task_status.or_else(|| upid.as_str().map(ToString::to_string));
             render_net_mutation(&node_cfg.name, "-", "applied", detail, cfg.output, out)
         }
-        NodeNetCommands::Revert { node } => {
+        NodeNetCommands::Revert { node, force } => {
+            require_force_action(
+                force,
+                "node net revert",
+                "reverting pending network changes",
+            )?;
             let (node_cfg, client) = resolve_single_node(cfg, node.as_deref())?;
             client.revert_node_network(&node_cfg.name).await?;
             render_net_mutation(&node_cfg.name, "-", "reverted", None, cfg.output, out)
@@ -2675,6 +2680,14 @@ async fn run_journal(
     cfg: &ResolvedConfig,
     out: &mut dyn Write,
 ) -> Result<()> {
+    if args.all {
+        ensure_all_compatible(true, cfg)?;
+        if args.node.is_some() {
+            return Err(PvectlError::InvalidInput(
+                "cannot specify both node and --all".to_string(),
+            ));
+        }
+    }
     if args.lastentries.is_some()
         && (args.since.is_some()
             || args.until.is_some()
@@ -2748,6 +2761,7 @@ async fn run_journal(
     if let Some(u) = until_ts {
         params.push(("until", u.to_string()));
     }
+    let has_cursor = startcursor.is_some() || endcursor.is_some();
     if let Some(c) = startcursor {
         params.push(("startcursor", c));
     }
@@ -2755,9 +2769,9 @@ async fn run_journal(
         params.push(("endcursor", c));
     }
 
-    let (node_cfg, client) = resolve_single_node(cfg, args.node.as_deref())?;
-    let lines = client.get_node_journal(&node_cfg.name, &params).await?;
-    let (start_cursor, end_cursor, entries) = split_journal_cursors(lines);
+    let node_filter = resolve_node_filter(cfg, args.node.as_deref())?;
+    let nodes = select_nodes(cfg, node_filter)?;
+    let is_fanout = args.all || (node_filter.is_none() && nodes.len() > 1);
 
     #[derive(Serialize)]
     struct JournalResponse {
@@ -2768,18 +2782,89 @@ async fn run_journal(
         end_cursor: Option<String>,
         entries: Vec<String>,
     }
-    let payload = JournalResponse {
-        node: node_cfg.name.clone(),
-        start_cursor,
-        end_cursor,
-        entries: entries.clone(),
-    };
-    let rows: Vec<Vec<String>> = entries
+
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    if !is_fanout {
+        let node_cfg = nodes[0];
+        let client = coord.client_for_node(node_cfg)?;
+        let lines = client.get_node_journal(&node_cfg.name, &params).await?;
+        let (start_cursor, end_cursor, entries) = split_journal_cursors(lines);
+        let payload = JournalResponse {
+            node: node_cfg.name.clone(),
+            start_cursor,
+            end_cursor,
+            entries: entries.clone(),
+        };
+        let rows: Vec<Vec<String>> = entries
+            .iter()
+            .enumerate()
+            .map(|(i, line)| vec![(i + 1).to_string(), line.clone()])
+            .collect();
+        return write_output(out, cfg.output, &["LINE", "ENTRY"], rows, &payload);
+    }
+
+    if has_cursor {
+        return Err(PvectlError::InvalidInput(
+            "--startcursor/--endcursor cannot be used with multi-node fan-out; specify a node name or pass -n/--node"
+                .to_string(),
+        ));
+    }
+
+    let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
+    let params_ref = &params;
+    let tasks = nodes.into_iter().map(|node_cfg| {
+        let sem = Arc::clone(&sem);
+        let node_cfg = node_cfg.clone();
+        let coord = &coord;
+        async move {
+            let _permit = sem.acquire().await.ok();
+            let client = coord.client_for_node(&node_cfg)?;
+            let lines = client.get_node_journal(&node_cfg.name, params_ref).await?;
+            let (start_cursor, end_cursor, entries) = split_journal_cursors(lines);
+            Ok::<JournalResponse, PvectlError>(JournalResponse {
+                node: node_cfg.name,
+                start_cursor,
+                end_cursor,
+                entries,
+            })
+        }
+    });
+
+    let results = join_all(tasks).await;
+    let mut succeeded = 0usize;
+    let mut responses = Vec::new();
+    let mut errors = Vec::new();
+    for res in results {
+        match res {
+            Ok(resp) => {
+                succeeded += 1;
+                responses.push(resp);
+            }
+            Err(e) => errors.push(e),
+        }
+    }
+    if succeeded == 0 && !errors.is_empty() {
+        return Err(errors.remove(0));
+    }
+    for err in errors {
+        eprintln!("warning: {err}");
+    }
+    let rows: Vec<Vec<String>> = responses
         .iter()
-        .enumerate()
-        .map(|(i, line)| vec![(i + 1).to_string(), line.clone()])
+        .flat_map(|resp| {
+            resp.entries
+                .iter()
+                .enumerate()
+                .map(|(i, line)| vec![resp.node.clone(), (i + 1).to_string(), line.clone()])
+        })
         .collect();
-    write_output(out, cfg.output, &["LINE", "ENTRY"], rows, &payload)
+    write_output(
+        out,
+        cfg.output,
+        &["NODE", "LINE", "ENTRY"],
+        rows,
+        &responses,
+    )
 }
 
 fn node_transfer_row(result: &NodeTransferResult) -> Vec<String> {

@@ -681,13 +681,16 @@ pub enum VmCommands {
         #[arg(long)]
         wait: bool,
     },
-    /// Hard-reset a running QEMU VM
+    /// Hard-reset a running QEMU VM (requires --force/--yes)
     Reset {
         /// VM hostname, VMID, or alias
         target: String,
         /// Wait for the Proxmox task to complete (bounded by --timeout)
         #[arg(long)]
         wait: bool,
+        /// Confirm destructive hard reset (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
     /// Inspect QEMU VM status
     Status {
@@ -1473,11 +1476,14 @@ pub enum NodeNetCommands {
         #[arg(long)]
         wait: bool,
     },
-    /// Revert pending network configuration changes (`DELETE /nodes/{node}/network`)
+    /// Revert pending network configuration changes (`DELETE /nodes/{node}/network`, requires --force/--yes)
     Revert {
         /// Configured Proxmox node name
         #[arg(id = "target_node", value_name = "NODE")]
         node: Option<String>,
+        /// Confirm reverting pending network changes (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -1840,8 +1846,8 @@ pub enum ClusterHaCommands {
     Ls(AllClustersArgs),
     /// List HA failover groups
     Groups(AllClustersArgs),
-    /// List HA affinity rules (Proxmox VE 9+)
-    Rules(AllClustersArgs),
+    /// Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)
+    Rules(ClusterHaRulesArgs),
     /// Add a guest to HA management
     Add(ClusterHaAddArgs),
     /// Update an HA managed resource
@@ -1867,7 +1873,7 @@ pub struct ClusterHaAddArgs {
     #[arg(long)]
     pub state: Option<String>,
 
-    /// HA group name
+    /// HA group name (deprecated on Proxmox VE 9+; use 'cluster ha rules')
     #[arg(long)]
     pub group: Option<String>,
 
@@ -1888,6 +1894,121 @@ pub struct ClusterHaAddArgs {
     pub extra: Vec<String>,
 }
 
+/// Arguments for `pvectl cluster ha rules`.
+#[derive(Args, Debug, Clone, Default)]
+pub struct ClusterHaRulesArgs {
+    /// Aggregate HA rules across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
+    #[command(subcommand)]
+    pub command: Option<ClusterHaRulesCommands>,
+}
+
+/// Subcommands for `pvectl cluster ha rules`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum ClusterHaRulesCommands {
+    /// List HA affinity rules (Proxmox VE 9+)
+    #[command(alias = "list")]
+    Ls(AllClustersArgs),
+    /// Create an HA affinity rule (Proxmox VE 9+)
+    #[command(alias = "create")]
+    Add(ClusterHaRuleAddArgs),
+    /// Update an HA affinity rule (Proxmox VE 9+)
+    Update(ClusterHaRuleUpdateArgs),
+    /// Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)
+    #[command(alias = "delete", alias = "del")]
+    Rm {
+        /// HA rule name
+        rule: String,
+        /// Confirm destructive HA rule deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
+    },
+}
+
+/// Arguments for `pvectl cluster ha rules add`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterHaRuleAddArgs {
+    /// HA rule name
+    pub rule: String,
+
+    /// Rule type (`node-affinity` or `resource-affinity`)
+    #[arg(long = "type", value_name = "TYPE")]
+    pub rule_type: String,
+
+    /// Comma-separated HA resource SIDs (e.g. 'vm:100,ct:101')
+    #[arg(long)]
+    pub resources: String,
+
+    /// Comma-separated target nodes with optional priority (e.g. 'pve01:2,pve02:1')
+    #[arg(long)]
+    pub nodes: Option<String>,
+
+    /// Resource affinity (`positive` or `negative`)
+    #[arg(long)]
+    pub affinity: Option<String>,
+
+    /// Enforce strict node affinity (`true` or `false`)
+    #[arg(long)]
+    pub strict: Option<bool>,
+
+    /// Disable (`true`) or enable (`false`) rule
+    #[arg(long)]
+    pub disable: Option<bool>,
+
+    /// Rule comment
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    /// Extra Proxmox HA rule parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl cluster ha rules update`.
+#[derive(Args, Debug, Clone)]
+pub struct ClusterHaRuleUpdateArgs {
+    /// HA rule name
+    pub rule: String,
+
+    /// Rule type (`node-affinity` or `resource-affinity`; required by Proxmox VE 9 API)
+    #[arg(long = "type", value_name = "TYPE")]
+    pub rule_type: String,
+
+    /// Comma-separated HA resource SIDs (e.g. 'vm:100,ct:101')
+    #[arg(long)]
+    pub resources: Option<String>,
+
+    /// Comma-separated target nodes with optional priority (e.g. 'pve01:2,pve02:1')
+    #[arg(long)]
+    pub nodes: Option<String>,
+
+    /// Resource affinity (`positive` or `negative`)
+    #[arg(long)]
+    pub affinity: Option<String>,
+
+    /// Enforce strict node affinity (`true` or `false`)
+    #[arg(long)]
+    pub strict: Option<bool>,
+
+    /// Disable (`true`) or enable (`false`) rule
+    #[arg(long)]
+    pub disable: Option<bool>,
+
+    /// Rule comment
+    #[arg(long)]
+    pub comment: Option<String>,
+
+    /// Comma-separated option names to remove
+    #[arg(long)]
+    pub delete: Option<String>,
+
+    /// Extra Proxmox HA rule parameters as `key=value`
+    #[arg(long = "extra", value_name = "KEY=VAL")]
+    pub extra: Vec<String>,
+}
+
 /// Arguments for `pvectl cluster ha update`.
 #[derive(Args, Debug, Clone)]
 pub struct ClusterHaUpdateArgs {
@@ -1898,7 +2019,7 @@ pub struct ClusterHaUpdateArgs {
     #[arg(long)]
     pub state: Option<String>,
 
-    /// HA group name
+    /// HA group name (deprecated on Proxmox VE 9+; use 'cluster ha rules')
     #[arg(long)]
     pub group: Option<String>,
 
@@ -2628,7 +2749,7 @@ pub enum SnapCommands {
         #[arg(long)]
         wait: bool,
     },
-    /// Rollback a guest to a snapshot
+    /// Rollback a guest to a snapshot (requires --force/--yes)
     Rollback {
         /// Guest hostname or VMID
         target: String,
@@ -2637,8 +2758,11 @@ pub enum SnapCommands {
         /// Wait for the Proxmox task to complete (bounded by --timeout)
         #[arg(long)]
         wait: bool,
+        /// Confirm destructive snapshot rollback (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
-    /// Delete a snapshot
+    /// Delete a snapshot (requires --force/--yes)
     #[command(alias = "delete", alias = "rm")]
     Del {
         /// Guest hostname or VMID
@@ -2648,6 +2772,9 @@ pub enum SnapCommands {
         /// Wait for the Proxmox task to complete (bounded by --timeout)
         #[arg(long)]
         wait: bool,
+        /// Confirm destructive snapshot deletion (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
 }
 
@@ -2675,6 +2802,10 @@ pub struct LogsArgs {
     /// Start time filter: 'now', relative duration (e.g. '0s', '30m', '1h', '2d'), 'YYYY-MM-DD[ HH:MM:SS]', or 'all' (defaults to config '[defaults].logs_since' or '1h')
     #[arg(long)]
     pub since: Option<String>,
+
+    /// End time filter: 'now', relative duration (e.g. '0s', '30m', '1h', '2d'), or 'YYYY-MM-DD[ HH:MM:SS]'
+    #[arg(long)]
+    pub until: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -3035,11 +3166,14 @@ pub enum AuthCommands {
         #[arg(long)]
         stdin: bool,
     },
-    /// Remove a node API token from the OS keyring
+    /// Remove a node API token from the OS keyring (requires --force/--yes)
     #[command(alias = "delete", alias = "del")]
     Rm {
         /// Node name from config (or keyring account fallback)
         node: String,
+        /// Confirm destructive keyring token removal (required safety guard)
+        #[arg(long, short = 'f', visible_alias = "yes", visible_short_alias = 'y')]
+        force: bool,
     },
     /// Show API token resolution status per configured node (env vs keyring vs missing)
     Status,
@@ -4683,6 +4817,10 @@ pub struct NodeJournalArgs {
     #[arg(id = "target_node", value_name = "NODE")]
     pub node: Option<String>,
 
+    /// Fan out across all configured nodes concurrently
+    #[arg(long)]
+    pub all: bool,
+
     /// Limit to last N journal entries
     #[arg(
         long,
@@ -6325,7 +6463,7 @@ mod tests {
                     .unwrap()
                     .command,
                 Commands::Auth(AuthArgs {
-                    command: AuthCommands::Rm { node }
+                    command: AuthCommands::Rm { node, force: false }
                 }) if node == "pve04"
             ));
         }
@@ -7345,7 +7483,12 @@ mod tests {
                 )
                 | (
                     Commands::Vm(VmArgs {
-                        command: VmCommands::Reset { target, wait: true },
+                        command:
+                            VmCommands::Reset {
+                                target,
+                                wait: true,
+                                force: false,
+                            },
                     }),
                     "reset",
                 ) => assert_eq!(target, "201"),
@@ -7912,7 +8055,10 @@ mod tests {
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Ha(ClusterHaArgs {
                     all: false,
-                    command: Some(ClusterHaCommands::Rules(AllClustersArgs { all: false })),
+                    command: Some(ClusterHaCommands::Rules(ClusterHaRulesArgs {
+                        all: false,
+                        command: None,
+                    })),
                 })
             })
         ));
@@ -7923,7 +8069,10 @@ mod tests {
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Ha(ClusterHaArgs {
                     all: false,
-                    command: Some(ClusterHaCommands::Rules(AllClustersArgs { all: true })),
+                    command: Some(ClusterHaCommands::Rules(ClusterHaRulesArgs {
+                        all: true,
+                        command: None,
+                    })),
                 })
             })
         ));
@@ -7934,10 +8083,137 @@ mod tests {
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Ha(ClusterHaArgs {
                     all: true,
-                    command: Some(ClusterHaCommands::Rules(AllClustersArgs { all: false })),
+                    command: Some(ClusterHaCommands::Rules(ClusterHaRulesArgs {
+                        all: false,
+                        command: None,
+                    })),
                 })
             })
         ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "logs", "--since", "1h", "--until", "now"])
+                .unwrap()
+                .command,
+            Commands::Logs(LogsArgs {
+                since: Some(ref s),
+                until: Some(ref u),
+                ..
+            }) if s == "1h" && u == "now"
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "node", "journal", "--all"])
+                .unwrap()
+                .command,
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Journal(NodeJournalArgs { all: true, .. })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "ha", "rules", "ls", "--all"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    command: Some(ClusterHaCommands::Rules(ClusterHaRulesArgs {
+                        command: Some(ClusterHaRulesCommands::Ls(AllClustersArgs { all: true })),
+                        ..
+                    })),
+                    ..
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl", "cluster", "ha", "rules", "add", "pin-prod",
+                "--type", "node-affinity", "--resources", "vm:100", "--nodes", "pve01:2"
+            ])
+            .unwrap()
+            .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    command: Some(ClusterHaCommands::Rules(ClusterHaRulesArgs {
+                        command: Some(ClusterHaRulesCommands::Add(ref a)),
+                        ..
+                    })),
+                    ..
+                })
+            }) if a.rule == "pin-prod" && a.rule_type == "node-affinity" && a.resources == "vm:100"
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "pvectl", "cluster", "ha", "rules", "update", "pin-prod",
+                "--type", "node-affinity", "--comment", "updated"
+            ])
+            .unwrap()
+            .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    command: Some(ClusterHaCommands::Rules(ClusterHaRulesArgs {
+                        command: Some(ClusterHaRulesCommands::Update(ref u)),
+                        ..
+                    })),
+                    ..
+                })
+            }) if u.rule == "pin-prod" && u.comment.as_deref() == Some("updated")
+        ));
+        for flag in ["-f", "--force", "-y", "--yes"] {
+            assert!(matches!(
+                Cli::try_parse_from(["pvectl", "cluster", "ha", "rules", "rm", "pin-prod", flag])
+                    .unwrap()
+                    .command,
+                Commands::Cluster(ClusterArgs {
+                    command: ClusterCommands::Ha(ClusterHaArgs {
+                        command: Some(ClusterHaCommands::Rules(ClusterHaRulesArgs {
+                            command: Some(ClusterHaRulesCommands::Rm { force: true, .. }),
+                            ..
+                        })),
+                        ..
+                    })
+                })
+            ));
+            assert!(matches!(
+                Cli::try_parse_from(["pvectl", "snap", "del", "101", "pre", flag])
+                    .unwrap()
+                    .command,
+                Commands::Snap(SnapArgs {
+                    command: SnapCommands::Del { force: true, .. }
+                })
+            ));
+            assert!(matches!(
+                Cli::try_parse_from(["pvectl", "snap", "rollback", "101", "pre", flag])
+                    .unwrap()
+                    .command,
+                Commands::Snap(SnapArgs {
+                    command: SnapCommands::Rollback { force: true, .. }
+                })
+            ));
+            assert!(matches!(
+                Cli::try_parse_from(["pvectl", "vm", "reset", "201", flag])
+                    .unwrap()
+                    .command,
+                Commands::Vm(VmArgs {
+                    command: VmCommands::Reset { force: true, .. }
+                })
+            ));
+            assert!(matches!(
+                Cli::try_parse_from(["pvectl", "node", "net", "revert", "pve01", flag])
+                    .unwrap()
+                    .command,
+                Commands::Node(NodeArgs {
+                    command: NodeCommands::Net(NodeNetArgs {
+                        command: Some(NodeNetCommands::Revert { force: true, .. })
+                    })
+                })
+            ));
+            assert!(matches!(
+                Cli::try_parse_from(["pvectl", "auth", "rm", "pve01", flag])
+                    .unwrap()
+                    .command,
+                Commands::Auth(AuthArgs {
+                    command: AuthCommands::Rm { force: true, .. }
+                })
+            ));
+        }
         assert!(matches!(
             Cli::try_parse_from(["pvectl", "cluster", "pool", "show", "prod"])
                 .unwrap()

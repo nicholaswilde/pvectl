@@ -21,7 +21,25 @@ pub struct NodeLogLine {
 }
 
 pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let since = resolve_effective_since(args.since.as_deref(), &cfg.logs_since, Local::now())?;
+    let now = Local::now();
+    let since = resolve_effective_since(args.since.as_deref(), &cfg.logs_since, now)?;
+    let until = args
+        .until
+        .as_deref()
+        .map(|u| resolve_until(u, now))
+        .transpose()?;
+    if let (Some(ref s), Some(ref u)) = (&since, &until) {
+        if let (Some(s_dt), Some(u_dt)) = (
+            parse_syslog_timestamp_for_cmp(s),
+            parse_syslog_timestamp_for_cmp(u),
+        ) {
+            if s_dt > u_dt {
+                return Err(PvectlError::InvalidInput(
+                    "--since must not be after --until".to_string(),
+                ));
+            }
+        }
+    }
     let coord = MultiNodeCoordinator::from_config(cfg);
     let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
     let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
@@ -31,11 +49,14 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
         let sem = Arc::clone(&sem);
         let node_cfg = node_cfg.clone();
         let since_ref = since.as_deref();
+        let until_ref = until.as_deref();
         let coord = &coord;
         async move {
             let _permit = sem.acquire().await.ok();
             let client = coord.client_for_node(&node_cfg)?;
-            let entries = client.get_syslog(&node_cfg.name, limit, since_ref).await?;
+            let entries = client
+                .get_syslog(&node_cfg.name, limit, since_ref, until_ref)
+                .await?;
             Ok::<(String, Vec<LogEntry>), PvectlError>((node_cfg.name, entries))
         }
     });
@@ -133,6 +154,45 @@ pub fn resolve_since(raw: &str, now: DateTime<Local>) -> Result<Option<String>> 
     Err(PvectlError::InvalidInput(format!(
         "invalid --since value '{raw}': expected 'all', 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
     )))
+}
+
+/// Resolve `--until` (`0s`, `30s`, `15m`, `1h`, `2d`, `now`, `YYYY-MM-DD`, or `YYYY-MM-DD HH:MM:SS`) into a Proxmox API timestamp.
+pub fn resolve_until(raw: &str, now: DateTime<Local>) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "invalid --until value '': expected 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'".to_string(),
+        ));
+    }
+
+    if trimmed.eq_ignore_ascii_case("now") {
+        return Ok(now.format("%Y-%m-%d %H:%M:%S").to_string());
+    }
+
+    if let Some(d) = parse_non_negative_relative_duration(trimmed) {
+        return Ok((now - d).format("%Y-%m-%d %H:%M:%S").to_string());
+    }
+
+    if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
+        return Ok(date.format("%Y-%m-%d").to_string());
+    }
+    if let Ok(dt) = NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%d %H:%M:%S") {
+        return Ok(dt.format("%Y-%m-%d %H:%M:%S").to_string());
+    }
+
+    Err(PvectlError::InvalidInput(format!(
+        "invalid --until value '{raw}': expected 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or 'YYYY-MM-DD[ HH:MM:SS]'"
+    )))
+}
+
+fn parse_syslog_timestamp_for_cmp(ts: &str) -> Option<NaiveDateTime> {
+    NaiveDateTime::parse_from_str(ts, "%Y-%m-%d %H:%M:%S")
+        .ok()
+        .or_else(|| {
+            NaiveDate::parse_from_str(ts, "%Y-%m-%d")
+                .ok()?
+                .and_hms_opt(0, 0, 0)
+        })
 }
 
 /// Resolve the effective `--since` timestamp from CLI flag override and configured `[defaults].logs_since`.
@@ -327,5 +387,30 @@ mod tests {
             resolve_effective_since(None, "invalid", now).unwrap_err(),
             PvectlError::InvalidInput(_)
         ));
+    }
+
+    #[test]
+    fn test_resolve_until() {
+        use chrono::TimeZone;
+        let now = Local.with_ymd_and_hms(2026, 12, 5, 22, 30, 0).unwrap();
+
+        for current in ["now", "NOW", " now ", "0s", "0m", "0h", "0d"] {
+            assert_eq!(resolve_until(current, now).unwrap(), "2026-12-05 22:30:00");
+        }
+        assert_eq!(resolve_until("30m", now).unwrap(), "2026-12-05 22:00:00");
+        assert_eq!(resolve_until("1h", now).unwrap(), "2026-12-05 21:30:00");
+        assert_eq!(resolve_until("2d", now).unwrap(), "2026-12-03 22:30:00");
+        assert_eq!(resolve_until("2026-12-05", now).unwrap(), "2026-12-05");
+        assert_eq!(
+            resolve_until("2026-12-05 22:00:00", now).unwrap(),
+            "2026-12-05 22:00:00"
+        );
+
+        for bad in ["", "all", "ALL", "-1h", "bad", "2026-99-99"] {
+            assert!(matches!(
+                resolve_until(bad, now).unwrap_err(),
+                PvectlError::InvalidInput(_)
+            ));
+        }
     }
 }

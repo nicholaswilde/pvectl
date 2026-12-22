@@ -5,6 +5,7 @@ use chrono::{DateTime, Utc};
 use serde::Serialize;
 
 use crate::cli::{SnapArgs, SnapCommands};
+use crate::commands::{require_force, require_force_action};
 use crate::config::{resolve_alias, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{style_status, write_output};
@@ -134,7 +135,13 @@ pub async fn run(args: SnapArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
                 .await?;
             finish_snap_action(&client, guest, name, "created", upid, wait, cfg, out).await
         }
-        SnapCommands::Rollback { target, name, wait } => {
+        SnapCommands::Rollback {
+            target,
+            name,
+            wait,
+            force,
+        } => {
+            require_force_action(force, "snap rollback", "rollback")?;
             let (guest, client, upid) =
                 run_with_snap_target(&coord, cfg, &target, GuestKind::Lxc, |c, n, k, id| {
                     let name = name.clone();
@@ -143,7 +150,13 @@ pub async fn run(args: SnapArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
                 .await?;
             finish_snap_action(&client, guest, name, "rolled back", upid, wait, cfg, out).await
         }
-        SnapCommands::Del { target, name, wait } => {
+        SnapCommands::Del {
+            target,
+            name,
+            wait,
+            force,
+        } => {
+            require_force(force, "snap del")?;
             let (guest, client, upid) =
                 run_with_snap_target(&coord, cfg, &target, GuestKind::Lxc, |c, n, k, id| {
                     let name = name.clone();

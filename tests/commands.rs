@@ -14,9 +14,9 @@ use pvectl::cli::{
     CephPoolRmArgs, CephPoolsArgs, CephPoolsCommands, Cli, CloudinitDumpType, ClusterArgs,
     ClusterBackupCreateArgs, ClusterBackupLsArgs, ClusterBackupScheduleArgs,
     ClusterBackupScheduleCommands, ClusterBackupUpdateArgs, ClusterCommands, ClusterCreateArgs,
-    ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands, ClusterHaUpdateArgs, ClusterJoinArgs,
-    ClusterLogArgs, ClusterMappingArgs, ClusterMappingCommands, ClusterMappingKind,
-    ClusterMappingKindArgs, ClusterMappingSetArgs, ClusterMetricCreateArgs,
+    ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands, ClusterHaRulesArgs, ClusterHaUpdateArgs,
+    ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs, ClusterMappingCommands,
+    ClusterMappingKind, ClusterMappingKindArgs, ClusterMappingSetArgs, ClusterMetricCreateArgs,
     ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands, ClusterNotificationsArgs,
     ClusterNotificationsCommands, ClusterOptionsArgs, ClusterOptionsCommands,
     ClusterOptionsSetArgs, ClusterPoolArgs, ClusterPoolCommands, ClusterPoolUpdateArgs,
@@ -858,11 +858,13 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
             target: "101".into(),
             name: "pre-upgrade".into(),
             wait: false,
+            force: true,
         },
         SnapCommands::Del {
             target: "101".into(),
             name: "pre-upgrade".into(),
             wait: false,
+            force: true,
         },
     ] {
         let mut out = Vec::new();
@@ -945,6 +947,7 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
                 service: Some("pvedaemon".into()),
                 limit: 50,
                 since: None,
+                until: None,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Plain),
@@ -964,6 +967,7 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
                 service: None,
                 limit: 25,
                 since: Some("2026-12-05 22:00:00".into()),
+                until: None,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Plain),
@@ -986,6 +990,7 @@ async fn test_run_ls_ip_snap_logs_templates_completions() {
                     service: None,
                     limit: 50,
                     since: Some("bad".into()),
+                    until: None,
                 }),
                 cfg_path.clone(),
                 None,
@@ -2354,6 +2359,7 @@ async fn test_wait_polling_and_tasks_command() {
                 target: "101".into(),
                 name: "pre-upgrade".into(),
                 wait: true,
+                force: true,
             },
             OutputFormat::Json,
         ),
@@ -2381,6 +2387,7 @@ async fn test_wait_polling_and_tasks_command() {
                     target: "101".into(),
                     name: "pre-upgrade".into(),
                     wait: true,
+                    force: true,
                 },
             }),
             cfg_path.clone(),
@@ -2912,6 +2919,7 @@ fn test_run_with_auth_set_rm_status() {
         AuthArgs {
             command: AuthCommands::Rm {
                 node: "pve04".into(),
+                force: true,
             },
         },
         &cfg,
@@ -3275,6 +3283,7 @@ async fn test_logs_default_since_and_tail_first_run() {
                 service: None,
                 limit: 5,
                 since: None,
+                until: None,
             }),
             cfg_path.clone(),
             Some(OutputFormat::Plain),
@@ -3324,6 +3333,7 @@ async fn test_logs_default_since_and_tail_first_run() {
                 service: None,
                 limit: 5,
                 since: Some("all".into()),
+                until: None,
             }),
             cfg_all,
             Some(OutputFormat::Plain),
@@ -3381,6 +3391,7 @@ insecure = true
                 service: None,
                 limit: 5,
                 since: None,
+                until: None,
             }),
             cfg_custom_path,
             Some(OutputFormat::Plain),
@@ -10624,11 +10635,13 @@ db = "pve04/201"
                 target: target.into(),
                 name: "pre-upgrade".into(),
                 wait: false,
+                force: true,
             },
             SnapCommands::Del {
                 target: target.into(),
                 name: "pre-upgrade".into(),
                 wait: false,
+                force: true,
             },
         ] {
             let mut out = Vec::new();
@@ -10699,11 +10712,13 @@ db = "pve04/201"
             target: "99999".into(),
             name: "pre-upgrade".into(),
             wait: false,
+            force: true,
         },
         SnapCommands::Del {
             target: "99999".into(),
             name: "pre-upgrade".into(),
             wait: false,
+            force: true,
         },
     ] {
         let mut out = Vec::new();
@@ -10730,6 +10745,7 @@ db = "pve04/201"
                     target: "101".into(),
                     name: "nope".into(),
                     wait: false,
+                    force: true,
                 },
             }),
             cfg_path.clone(),
@@ -10904,6 +10920,7 @@ async fn test_tier1_vm_lifecycle_parity_and_fast_path() {
             _ => VmCommands::Reset {
                 target: "201".into(),
                 wait: false,
+                force: true,
             },
         };
         let mut out = Vec::new();
@@ -12733,7 +12750,10 @@ async fn test_tier2_node_system_and_network() {
             node: None,
             wait: true,
         },
-        NodeNetCommands::Revert { node: None },
+        NodeNetCommands::Revert {
+            node: None,
+            force: true,
+        },
     ] {
         let mut out = Vec::new();
         pvectl::run(
@@ -15610,6 +15630,7 @@ async fn test_node_journal_separates_cursors_and_parses_durations() {
 
     let journal_args = || NodeJournalArgs {
         node: Some("pve04".into()),
+        all: false,
         lastentries: None,
         since: Some("1h".into()),
         until: Some("4102444800".into()),
@@ -17110,6 +17131,7 @@ insecure = true
         },
         AuthCommands::Rm {
             node: "pve04".into(),
+            force: true,
         },
     ] {
         let err = pvectl::run(
@@ -17860,7 +17882,7 @@ insecure = true
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Ha(ClusterHaArgs {
                     all: false,
-                    command: Some(ClusterHaCommands::Rules(AllClustersArgs::default())),
+                    command: Some(ClusterHaCommands::Rules(ClusterHaRulesArgs::default())),
                 }),
             }),
             cfg_path.clone(),
@@ -17936,7 +17958,7 @@ insecure = true
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Ha(ClusterHaArgs {
                     all: false,
-                    command: Some(ClusterHaCommands::Rules(AllClustersArgs::default())),
+                    command: Some(ClusterHaCommands::Rules(ClusterHaRulesArgs::default())),
                 }),
             }),
             cfg_path.clone(),
@@ -17958,7 +17980,7 @@ insecure = true
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Ha(ClusterHaArgs {
                     all: false,
-                    command: Some(ClusterHaCommands::Rules(AllClustersArgs::default())),
+                    command: Some(ClusterHaCommands::Rules(ClusterHaRulesArgs::default())),
                 }),
             }),
             cfg_path.clone(),
@@ -18027,7 +18049,7 @@ insecure = true
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Ha(ClusterHaArgs {
                     all: true,
-                    command: Some(ClusterHaCommands::Rules(AllClustersArgs::default())),
+                    command: Some(ClusterHaCommands::Rules(ClusterHaRulesArgs::default())),
                 }),
             }),
             cfg_path.clone(),
@@ -18049,7 +18071,7 @@ insecure = true
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Ha(ClusterHaArgs {
                     all: false,
-                    command: Some(ClusterHaCommands::Rules(AllClustersArgs::default())),
+                    command: Some(ClusterHaCommands::Rules(ClusterHaRulesArgs::default())),
                 }),
             }),
             cfg_path,
@@ -19226,6 +19248,12 @@ token_env = "{env_name}"
         &["cluster", "mapping", "usb", "rm", "zigbee"],
         &["cluster", "backup-schedule", "rm", "backup-1"],
         &["cluster", "ha", "rm", "vm:100"],
+        &["cluster", "ha", "rules", "rm", "pin-prod"],
+        &["snap", "del", "101", "pre"],
+        &["snap", "rollback", "101", "pre"],
+        &["vm", "reset", "201"],
+        &["node", "net", "revert", "pve01"],
+        &["auth", "rm", "pve01"],
         &["cluster", "pool", "rm", "prod"],
         &["cluster", "replication", "rm", "100-0"],
         &["cluster", "metrics", "rm", "influx1"],
@@ -19536,6 +19564,7 @@ async fn test_logs_no_entries_sentinel_renders_empty() {
             service: None,
             limit: 50,
             since: Some("2099-01-01".into()),
+            until: None,
         })
     };
 
@@ -19586,6 +19615,7 @@ async fn test_node_journal_empty_windows_and_pve9_error() {
         Commands::Node(NodeArgs {
             command: NodeCommands::Journal(NodeJournalArgs {
                 node: Some("pve04".into()),
+                all: false,
                 lastentries: None,
                 since: if cursor.is_none() {
                     Some("2099-01-01".into())
@@ -19660,6 +19690,571 @@ async fn test_node_journal_empty_windows_and_pve9_error() {
     .unwrap_err();
     assert_eq!(err.exit_code(), 1);
     assert!(matches!(err, PvectlError::Api { status: 200, .. }));
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_logs_until_support_and_validation() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_LOGS_UNTIL_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let server = MockServer::start().await;
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "json", false);
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 1,
+            "data": [{ "n": 1, "t": "log entry" }]
+        })))
+        .mount(&server)
+        .await;
+
+    // 1. --since > --until fails with zero HTTP requests
+    let bad_cli = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "-n", "pve04", "logs", "--since", "1h", "--until", "2h",
+    ])
+    .unwrap();
+    let err = pvectl::run(bad_cli, &mut Vec::new()).await.unwrap_err();
+    assert!(
+        matches!(err, PvectlError::InvalidInput(ref m) if m.contains("--since must not be after --until"))
+    );
+    assert!(server.received_requests().await.unwrap().is_empty());
+
+    // 2. --since 2h --until 1h sends both query params
+    let cli = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "-n", "pve04", "-o", "json", "logs", "--since", "2h",
+        "--until", "1h",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut Vec::new()).await.unwrap();
+
+    // 3. --since 0s --until now sends both query params
+    let cli = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "-n", "pve04", "-o", "json", "logs", "--since", "0s",
+        "--until", "now",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut Vec::new()).await.unwrap();
+
+    // 4. --since all --until 2026-12-05 omits since and sends only until
+    let cli = Cli::try_parse_from([
+        "pvectl",
+        "--config",
+        cfg_s,
+        "-n",
+        "pve04",
+        "-o",
+        "json",
+        "logs",
+        "--since",
+        "all",
+        "--until",
+        "2026-12-05",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut Vec::new()).await.unwrap();
+
+    let reqs = server.received_requests().await.unwrap();
+    assert_eq!(reqs.len(), 3);
+    let q0: std::collections::HashMap<_, _> = reqs[0].url.query_pairs().into_owned().collect();
+    assert!(q0.contains_key("since") && q0.contains_key("until"));
+    let q1: std::collections::HashMap<_, _> = reqs[1].url.query_pairs().into_owned().collect();
+    assert!(q1.contains_key("since") && q1.contains_key("until"));
+    let q2: std::collections::HashMap<_, _> = reqs[2].url.query_pairs().into_owned().collect();
+    assert!(!q2.contains_key("since"));
+    assert_eq!(q2.get("until").map(String::as_str), Some("2026-12-05"));
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_cluster_ha_rules_crud_and_pve8_guidance() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_HA_RULES_CRUD_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let pve9 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "type": "cluster", "name": "prod", "quorate": 1 }]
+        })))
+        .mount(&pve9)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api2/json/cluster/ha/rules"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(2)
+        .mount(&pve9)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api2/json/cluster/ha/rules/pin-prod"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(1)
+        .mount(&pve9)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/api2/json/cluster/ha/rules/pin-prod"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": null })))
+        .expect(1)
+        .mount(&pve9)
+        .await;
+
+    let pve8 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "type": "node", "name": "pve04" }]
+        })))
+        .mount(&pve8)
+        .await;
+    for m in ["POST", "PUT", "DELETE"] {
+        Mock::given(method(m))
+            .and(wiremock::matchers::path_regex(
+                "^/api2/json/cluster/ha/rules",
+            ))
+            .respond_with(ResponseTemplate::new(501).set_body_json(json!({
+                "data": null,
+                "message": "not implemented\n"
+            })))
+            .mount(&pve8)
+            .await;
+    }
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "json"
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{pve9}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve04"
+api_url = "{pve8}"
+token_env = "{env_name}"
+"#,
+            pve9 = pve9.uri(),
+            pve8 = pve8.uri(),
+        ),
+    )
+    .unwrap();
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    // Mixed cluster/standalone mutating call without -n must fail
+    let cli = Cli::try_parse_from([
+        "pvectl",
+        "--config",
+        cfg_s,
+        "cluster",
+        "ha",
+        "rules",
+        "add",
+        "pin-prod",
+        "--type",
+        "node-affinity",
+        "--resources",
+        "vm:100",
+        "--nodes",
+        "pve01:2",
+    ])
+    .unwrap();
+    let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+    assert!(matches!(err, PvectlError::InvalidInput(_)));
+
+    // Validation errors for missing type-specific fields
+    for bad_args in [
+        vec![
+            "pvectl",
+            "--config",
+            cfg_s,
+            "-n",
+            "pve01",
+            "cluster",
+            "ha",
+            "rules",
+            "add",
+            "r1",
+            "--type",
+            "node-affinity",
+            "--resources",
+            "vm:100",
+        ],
+        vec![
+            "pvectl",
+            "--config",
+            cfg_s,
+            "-n",
+            "pve01",
+            "cluster",
+            "ha",
+            "rules",
+            "add",
+            "r2",
+            "--type",
+            "resource-affinity",
+            "--resources",
+            "vm:100,vm:101",
+        ],
+        vec![
+            "pvectl",
+            "--config",
+            cfg_s,
+            "-n",
+            "pve01",
+            "cluster",
+            "ha",
+            "rules",
+            "update",
+            "r1",
+            "--type",
+            "node-affinity",
+        ],
+    ] {
+        let cli = Cli::try_parse_from(bad_args).unwrap();
+        let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+        assert!(matches!(err, PvectlError::InvalidInput(_)));
+    }
+
+    // Add node-affinity & resource-affinity
+    let mut out = Vec::new();
+    let cli = Cli::try_parse_from([
+        "pvectl",
+        "--config",
+        cfg_s,
+        "-n",
+        "pve01",
+        "cluster",
+        "ha",
+        "rules",
+        "add",
+        "pin-prod",
+        "--type",
+        "node-affinity",
+        "--resources",
+        "vm:100",
+        "--nodes",
+        "pve01:2,pve02:1",
+        "--strict",
+        "true",
+        "--disable",
+        "false",
+        "--comment",
+        "prod pin",
+        "--extra",
+        "foo=bar",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut out).await.unwrap();
+    assert!(String::from_utf8(out)
+        .unwrap()
+        .contains("\"action\": \"added\""));
+
+    let cli = Cli::try_parse_from([
+        "pvectl",
+        "--config",
+        cfg_s,
+        "-n",
+        "pve01",
+        "cluster",
+        "ha",
+        "rules",
+        "add",
+        "keep-apart",
+        "--type",
+        "resource-affinity",
+        "--resources",
+        "vm:100,vm:101",
+        "--affinity",
+        "negative",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut Vec::new()).await.unwrap();
+
+    // Update
+    let mut out = Vec::new();
+    let cli = Cli::try_parse_from([
+        "pvectl",
+        "--config",
+        cfg_s,
+        "-n",
+        "pve01",
+        "cluster",
+        "ha",
+        "rules",
+        "update",
+        "pin-prod",
+        "--type",
+        "node-affinity",
+        "--comment",
+        "updated",
+        "--delete",
+        "strict",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut out).await.unwrap();
+    assert!(String::from_utf8(out)
+        .unwrap()
+        .contains("\"action\": \"updated\""));
+
+    // Rm with --force
+    let mut out = Vec::new();
+    let cli = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "-n", "pve01", "cluster", "ha", "rules", "rm", "pin-prod",
+        "--force",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut out).await.unwrap();
+    assert!(String::from_utf8(out)
+        .unwrap()
+        .contains("\"action\": \"deleted\""));
+
+    // PVE 8 HTTP 501 guidance for add/update/rm
+    for argv in [
+        vec![
+            "pvectl",
+            "--config",
+            cfg_s,
+            "-n",
+            "pve04",
+            "cluster",
+            "ha",
+            "rules",
+            "add",
+            "pin-prod",
+            "--type",
+            "node-affinity",
+            "--resources",
+            "vm:100",
+            "--nodes",
+            "pve04:1",
+        ],
+        vec![
+            "pvectl",
+            "--config",
+            cfg_s,
+            "-n",
+            "pve04",
+            "cluster",
+            "ha",
+            "rules",
+            "update",
+            "pin-prod",
+            "--type",
+            "node-affinity",
+            "--comment",
+            "x",
+        ],
+        vec![
+            "pvectl", "--config", cfg_s, "-n", "pve04", "cluster", "ha", "rules", "rm", "pin-prod",
+            "--yes",
+        ],
+    ] {
+        let cli = Cli::try_parse_from(argv).unwrap();
+        let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+        assert!(
+            matches!(err, PvectlError::Other(ref m) if m.contains("requires Proxmox VE 9+") && m.contains("cluster ha groups")),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_node_journal_multinode_fanout_and_validation() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_NODE_JOURNAL_FANOUT_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!pvectl=secret");
+    }
+
+    let c1 =
+        "s=0123456789abcdef0123456789abcdef;i=1a2b;b=fedcba9876543210fedcba9876543210;m=1;t=2;x=3";
+    let c2 =
+        "s=0123456789abcdef0123456789abcdef;i=1a2c;b=fedcba9876543210fedcba9876543210;m=4;t=5;x=6";
+    let d1 =
+        "s=1123456789abcdef0123456789abcdef;i=2a2b;b=fedcba9876543210fedcba9876543210;m=1;t=2;x=3";
+    let d2 =
+        "s=1123456789abcdef0123456789abcdef;i=2a2d;b=fedcba9876543210fedcba9876543210;m=4;t=5;x=6";
+
+    let s1 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/journal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [c1, "pve01 line 1", c2]
+        })))
+        .mount(&s1)
+        .await;
+
+    let s2 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve02/journal"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [d1, "pve02 line 1", "pve02 line 2", d2]
+        })))
+        .mount(&s2)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "table"
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{s1}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve02"
+api_url = "{s2}"
+token_env = "{env_name}"
+"#,
+            s1 = s1.uri(),
+            s2 = s2.uri(),
+        ),
+    )
+    .unwrap();
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    // 1. Omitted node fans out across all configured nodes (table includes NODE column)
+    let mut table_out = Vec::new();
+    let cli = Cli::try_parse_from(["pvectl", "--config", cfg_s, "node", "journal"]).unwrap();
+    pvectl::run(cli, &mut table_out).await.unwrap();
+    let table_text = String::from_utf8(table_out).unwrap();
+    assert!(table_text.contains("NODE"));
+    assert!(table_text.contains("pve01 line 1"));
+    assert!(table_text.contains("pve02 line 2"));
+
+    // 2. --all JSON output returns per-node array
+    let mut json_out = Vec::new();
+    let cli = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "-o", "json", "node", "journal", "--all",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut json_out).await.unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&json_out).unwrap();
+    let arr = parsed.as_array().expect("expected JSON array for fan-out");
+    assert_eq!(arr.len(), 2);
+    assert_eq!(arr[0]["node"], "pve01");
+    assert_eq!(arr[0]["entries"], json!(["pve01 line 1"]));
+    assert_eq!(arr[1]["node"], "pve02");
+    assert_eq!(arr[1]["entries"], json!(["pve02 line 1", "pve02 line 2"]));
+
+    // 3. Single-node -n pve01 preserves legacy single-object JSON
+    let mut single_out = Vec::new();
+    let cli = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "-o", "json", "-n", "pve01", "node", "journal",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut single_out).await.unwrap();
+    let single: serde_json::Value = serde_json::from_slice(&single_out).unwrap();
+    assert!(single.is_object());
+    assert_eq!(single["node"], "pve01");
+    assert_eq!(single["entries"], json!(["pve01 line 1"]));
+
+    // 4. Reject --startcursor/--endcursor in fan-out and --all with -n/positional node
+    for bad in [
+        vec![
+            "pvectl",
+            "--config",
+            cfg_s,
+            "node",
+            "journal",
+            "--startcursor",
+            "s=abc",
+        ],
+        vec![
+            "pvectl",
+            "--config",
+            cfg_s,
+            "node",
+            "journal",
+            "--endcursor",
+            "s=def",
+        ],
+        vec![
+            "pvectl", "--config", cfg_s, "-n", "pve01", "node", "journal", "--all",
+        ],
+        vec![
+            "pvectl", "--config", cfg_s, "node", "journal", "pve01", "--all",
+        ],
+    ] {
+        let cli = Cli::try_parse_from(bad).unwrap();
+        let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+        assert!(matches!(err, PvectlError::InvalidInput(_)));
+    }
+
+    // 5. Partial failure warns and succeeds with surviving node
+    let s_fail = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve02/journal"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("boom"))
+        .mount(&s_fail)
+        .await;
+    let partial_cfg = dir.path().join("partial.toml");
+    fs::write(
+        &partial_cfg,
+        format!(
+            r#"[defaults]
+output = "json"
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{s1}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve02"
+api_url = "{s_fail}"
+token_env = "{env_name}"
+"#,
+            s1 = s1.uri(),
+            s_fail = s_fail.uri(),
+        ),
+    )
+    .unwrap();
+    let mut partial_out = Vec::new();
+    let cli = Cli::try_parse_from([
+        "pvectl",
+        "--config",
+        partial_cfg.to_str().unwrap(),
+        "node",
+        "journal",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut partial_out).await.unwrap();
+    let partial: serde_json::Value = serde_json::from_slice(&partial_out).unwrap();
+    let arr = partial.as_array().unwrap();
+    assert_eq!(arr.len(), 1);
+    assert_eq!(arr[0]["node"], "pve01");
 
     unsafe {
         std::env::remove_var(env_name);

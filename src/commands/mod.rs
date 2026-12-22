@@ -137,13 +137,18 @@ where
 }
 
 /// Require `-f`/`--force` (or `-y`/`--yes`) before executing a destructive command.
-pub(crate) fn require_force(force: bool, command: &str) -> Result<()> {
+pub(crate) fn require_force_action(force: bool, command: &str, action: &str) -> Result<()> {
     if !force {
         return Err(PvectlError::InvalidInput(format!(
-            "{command} requires --force/--yes to confirm deletion"
+            "{command} requires --force/--yes to confirm {action}"
         )));
     }
     Ok(())
+}
+
+/// Require `-f`/`--force` (or `-y`/`--yes`) before executing a destructive deletion command.
+pub(crate) fn require_force(force: bool, command: &str) -> Result<()> {
+    require_force_action(force, command, "deletion")
 }
 
 /// Resolve a secret (password or token) from a direct flag, an environment variable, or a shell command.

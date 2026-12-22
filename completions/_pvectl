@@ -1403,6 +1403,10 @@ _arguments "${_arguments_options[@]}" : \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
+'-f[Confirm destructive hard reset (required safety guard)]' \
+'-y[Confirm destructive hard reset (required safety guard)]' \
+'--force[Confirm destructive hard reset (required safety guard)]' \
+'--yes[Confirm destructive hard reset (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -3884,6 +3888,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm reverting pending network changes (required safety guard)]' \
+'-y[Confirm reverting pending network changes (required safety guard)]' \
+'--force[Confirm reverting pending network changes (required safety guard)]' \
+'--yes[Confirm reverting pending network changes (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -4723,6 +4731,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Fan out across all configured nodes concurrently]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -5795,6 +5804,32 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Aggregate HA rules across all independent clusters and standalone nodes]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules_commands" \
+"*::: :->rules" \
+&& ret=0
+
+    case $state in
+    (rules)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-cluster-ha-rules-command-$line[1]:"
+        case $line[1] in
+            (ls)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--all[Aggregate results across all independent clusters and standalone nodes]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
@@ -5804,8 +5839,123 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (add)
 _arguments "${_arguments_options[@]}" : \
+'--type=[Rule type (\`node-affinity\` or \`resource-affinity\`)]:TYPE:_default' \
+'--resources=[Comma-separated HA resource SIDs (e.g. '\''vm\:100,ct\:101'\'')]:RESOURCES:_default' \
+'--nodes=[Comma-separated target nodes with optional priority (e.g. '\''pve01\:2,pve02\:1'\'')]:NODES:_default' \
+'--affinity=[Resource affinity (\`positive\` or \`negative\`)]:AFFINITY:_default' \
+'--strict=[Enforce strict node affinity (\`true\` or \`false\`)]:STRICT:(true false)' \
+'--disable=[Disable (\`true\`) or enable (\`false\`) rule]:DISABLE:(true false)' \
+'--comment=[Rule comment]:COMMENT:_default' \
+'*--extra=[Extra Proxmox HA rule parameters as \`key=value\`]:KEY=VAL:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':rule -- HA rule name:_default' \
+&& ret=0
+;;
+(update)
+_arguments "${_arguments_options[@]}" : \
+'--type=[Rule type (\`node-affinity\` or \`resource-affinity\`; required by Proxmox VE 9 API)]:TYPE:_default' \
+'--resources=[Comma-separated HA resource SIDs (e.g. '\''vm\:100,ct\:101'\'')]:RESOURCES:_default' \
+'--nodes=[Comma-separated target nodes with optional priority (e.g. '\''pve01\:2,pve02\:1'\'')]:NODES:_default' \
+'--affinity=[Resource affinity (\`positive\` or \`negative\`)]:AFFINITY:_default' \
+'--strict=[Enforce strict node affinity (\`true\` or \`false\`)]:STRICT:(true false)' \
+'--disable=[Disable (\`true\`) or enable (\`false\`) rule]:DISABLE:(true false)' \
+'--comment=[Rule comment]:COMMENT:_default' \
+'--delete=[Comma-separated option names to remove]:DELETE:_default' \
+'*--extra=[Extra Proxmox HA rule parameters as \`key=value\`]:KEY=VAL:_default' \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':rule -- HA rule name:_default' \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+'-C+[Explicit configuration file path]:CONFIG:_files' \
+'--config=[Explicit configuration file path]:CONFIG:_files' \
+'-n+[Filter or target a specific Proxmox node]:NODE:_default' \
+'--node=[Filter or target a specific Proxmox node]:NODE:_default' \
+'-o+[Output format]:OUTPUT:(table json plain)' \
+'--output=[Output format]:OUTPUT:(table json plain)' \
+'--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
+'-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive HA rule deletion (required safety guard)]' \
+'-y[Confirm destructive HA rule deletion (required safety guard)]' \
+'--force[Confirm destructive HA rule deletion (required safety guard)]' \
+'--yes[Confirm destructive HA rule deletion (required safety guard)]' \
+'-k[Accept self-signed Proxmox TLS certificates]' \
+'--insecure[Accept self-signed Proxmox TLS certificates]' \
+'-h[Print help]' \
+'--help[Print help]' \
+':rule -- HA rule name:_default' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-cluster-ha-rules-help-command-$line[1]:"
+        case $line[1] in
+            (ls)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(update)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
 '--state=[Requested resource state (\`started\`, \`stopped\`, \`enabled\`, \`disabled\`, \`ignored\`)]:STATE:_default' \
-'--group=[HA group name]:GROUP:_default' \
+'--group=[HA group name (deprecated on Proxmox VE 9+; use '\''cluster ha rules'\'')]:GROUP:_default' \
 '--max-restart=[Maximum restart attempts]:MAX_RESTART:_default' \
 '--max-relocate=[Maximum relocate attempts]:MAX_RELOCATE:_default' \
 '--comment=[Resource comment]:COMMENT:_default' \
@@ -5829,7 +5979,7 @@ _arguments "${_arguments_options[@]}" : \
 (update)
 _arguments "${_arguments_options[@]}" : \
 '--state=[Requested resource state (\`started\`, \`stopped\`, \`enabled\`, \`disabled\`, \`ignored\`)]:STATE:_default' \
-'--group=[HA group name]:GROUP:_default' \
+'--group=[HA group name (deprecated on Proxmox VE 9+; use '\''cluster ha rules'\'')]:GROUP:_default' \
 '--max-restart=[Maximum restart attempts]:MAX_RESTART:_default' \
 '--max-relocate=[Maximum relocate attempts]:MAX_RELOCATE:_default' \
 '--comment=[Resource comment]:COMMENT:_default' \
@@ -5895,7 +6045,35 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (rules)
 _arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rules_commands" \
+"*::: :->rules" \
 && ret=0
+
+    case $state in
+    (rules)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-cluster-ha-help-rules-command-$line[1]:"
+        case $line[1] in
+            (ls)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(update)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
 ;;
 (add)
 _arguments "${_arguments_options[@]}" : \
@@ -6892,7 +7070,35 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (rules)
 _arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rules_commands" \
+"*::: :->rules" \
 && ret=0
+
+    case $state in
+    (rules)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-cluster-help-ha-rules-command-$line[1]:"
+        case $line[1] in
+            (ls)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(update)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
 ;;
 (add)
 _arguments "${_arguments_options[@]}" : \
@@ -9977,6 +10183,10 @@ _arguments "${_arguments_options[@]}" : \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
+'-f[Confirm destructive snapshot rollback (required safety guard)]' \
+'-y[Confirm destructive snapshot rollback (required safety guard)]' \
+'--force[Confirm destructive snapshot rollback (required safety guard)]' \
+'--yes[Confirm destructive snapshot rollback (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -9997,6 +10207,10 @@ _arguments "${_arguments_options[@]}" : \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--wait[Wait for the Proxmox task to complete (bounded by --timeout)]' \
+'-f[Confirm destructive snapshot deletion (required safety guard)]' \
+'-y[Confirm destructive snapshot deletion (required safety guard)]' \
+'--force[Confirm destructive snapshot deletion (required safety guard)]' \
+'--yes[Confirm destructive snapshot deletion (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -10051,6 +10265,7 @@ _arguments "${_arguments_options[@]}" : \
 '--service=[Filter syslog lines by service/tag substring]:SERVICE:_default' \
 '--limit=[Maximum log entries per node]:LIMIT:_default' \
 '--since=[Start time filter\: '\''now'\'', relative duration (e.g. '\''0s'\'', '\''30m'\'', '\''1h'\'', '\''2d'\''), '\''YYYY-MM-DD\[ HH\:MM\:SS\]'\'', or '\''all'\'' (defaults to config '\''\[defaults\].logs_since'\'' or '\''1h'\'')]:SINCE:_default' \
+'--until=[End time filter\: '\''now'\'', relative duration (e.g. '\''0s'\'', '\''30m'\'', '\''1h'\'', '\''2d'\''), or '\''YYYY-MM-DD\[ HH\:MM\:SS\]'\'']:UNTIL:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \
@@ -10801,6 +11016,10 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'-f[Confirm destructive keyring token removal (required safety guard)]' \
+'-y[Confirm destructive keyring token removal (required safety guard)]' \
+'--force[Confirm destructive keyring token removal (required safety guard)]' \
+'--yes[Confirm destructive keyring token removal (required safety guard)]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -12004,7 +12223,35 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (rules)
 _arguments "${_arguments_options[@]}" : \
+":: :_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rules_commands" \
+"*::: :->rules" \
 && ret=0
+
+    case $state in
+    (rules)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:pvectl-help-cluster-ha-rules-command-$line[1]:"
+        case $line[1] in
+            (ls)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(add)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(update)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(rm)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
 ;;
 (add)
 _arguments "${_arguments_options[@]}" : \
@@ -13485,7 +13732,7 @@ _pvectl__subcmd__access__subcmd__users__subcmd__rm_commands() {
 _pvectl__subcmd__auth_commands() {
     local commands; commands=(
 'set:Store a node API token in the OS keyring (reads from --stdin or hidden prompt)' \
-'rm:Remove a node API token from the OS keyring' \
+'rm:Remove a node API token from the OS keyring (requires --force/--yes)' \
 'status:Show API token resolution status per configured node (env vs keyring vs missing)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -13495,7 +13742,7 @@ _pvectl__subcmd__auth_commands() {
 _pvectl__subcmd__auth__subcmd__help_commands() {
     local commands; commands=(
 'set:Store a node API token in the OS keyring (reads from --stdin or hidden prompt)' \
-'rm:Remove a node API token from the OS keyring' \
+'rm:Remove a node API token from the OS keyring (requires --force/--yes)' \
 'status:Show API token resolution status per configured node (env vs keyring vs missing)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
@@ -13782,7 +14029,7 @@ _pvectl__subcmd__cluster__subcmd__ha_commands() {
     local commands; commands=(
 'ls:List HA managed resources' \
 'groups:List HA failover groups' \
-'rules:List HA affinity rules (Proxmox VE 9+)' \
+'rules:Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)' \
 'add:Add a guest to HA management' \
 'update:Update an HA managed resource' \
 'rm:Remove a resource from HA management' \
@@ -13805,7 +14052,7 @@ _pvectl__subcmd__cluster__subcmd__ha__subcmd__help_commands() {
     local commands; commands=(
 'ls:List HA managed resources' \
 'groups:List HA failover groups' \
-'rules:List HA affinity rules (Proxmox VE 9+)' \
+'rules:Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)' \
 'add:Add a guest to HA management' \
 'update:Update an HA managed resource' \
 'rm:Remove a resource from HA management' \
@@ -13840,8 +14087,33 @@ _pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rm_commands() {
 }
 (( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rules_commands] )) ||
 _pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rules_commands() {
-    local commands; commands=()
+    local commands; commands=(
+'ls:List HA affinity rules (Proxmox VE 9+)' \
+'add:Create an HA affinity rule (Proxmox VE 9+)' \
+'update:Update an HA affinity rule (Proxmox VE 9+)' \
+'rm:Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)' \
+    )
     _describe -t commands 'pvectl cluster ha help rules commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rules__subcmd__add_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rules__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha help rules add commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rules__subcmd__ls_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rules__subcmd__ls_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha help rules ls commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rules__subcmd__rm_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rules__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha help rules rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rules__subcmd__update_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__rules__subcmd__update_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha help rules update commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__update_commands] )) ||
 _pvectl__subcmd__cluster__subcmd__ha__subcmd__help__subcmd__update_commands() {
@@ -13860,8 +14132,70 @@ _pvectl__subcmd__cluster__subcmd__ha__subcmd__rm_commands() {
 }
 (( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules_commands] )) ||
 _pvectl__subcmd__cluster__subcmd__ha__subcmd__rules_commands() {
-    local commands; commands=()
+    local commands; commands=(
+'ls:List HA affinity rules (Proxmox VE 9+)' \
+'add:Create an HA affinity rule (Proxmox VE 9+)' \
+'update:Update an HA affinity rule (Proxmox VE 9+)' \
+'rm:Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
     _describe -t commands 'pvectl cluster ha rules commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__add_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha rules add commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__help_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__help_commands() {
+    local commands; commands=(
+'ls:List HA affinity rules (Proxmox VE 9+)' \
+'add:Create an HA affinity rule (Proxmox VE 9+)' \
+'update:Update an HA affinity rule (Proxmox VE 9+)' \
+'rm:Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'pvectl cluster ha rules help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__help__subcmd__add_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__help__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha rules help add commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__help__subcmd__help_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__help__subcmd__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha rules help help commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__help__subcmd__ls_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__help__subcmd__ls_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha rules help ls commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__help__subcmd__rm_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__help__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha rules help rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__help__subcmd__update_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__help__subcmd__update_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha rules help update commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__ls_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__ls_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha rules ls commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__rm_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha rules rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__update_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__update_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster ha rules update commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__cluster__subcmd__ha__subcmd__update_commands] )) ||
 _pvectl__subcmd__cluster__subcmd__ha__subcmd__update_commands() {
@@ -13929,7 +14263,7 @@ _pvectl__subcmd__cluster__subcmd__help__subcmd__ha_commands() {
     local commands; commands=(
 'ls:List HA managed resources' \
 'groups:List HA failover groups' \
-'rules:List HA affinity rules (Proxmox VE 9+)' \
+'rules:Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)' \
 'add:Add a guest to HA management' \
 'update:Update an HA managed resource' \
 'rm:Remove a resource from HA management' \
@@ -13958,8 +14292,33 @@ _pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rm_commands() {
 }
 (( $+functions[_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rules_commands] )) ||
 _pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rules_commands() {
-    local commands; commands=()
+    local commands; commands=(
+'ls:List HA affinity rules (Proxmox VE 9+)' \
+'add:Create an HA affinity rule (Proxmox VE 9+)' \
+'update:Update an HA affinity rule (Proxmox VE 9+)' \
+'rm:Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)' \
+    )
     _describe -t commands 'pvectl cluster help ha rules commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rules__subcmd__add_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rules__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster help ha rules add commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rules__subcmd__ls_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rules__subcmd__ls_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster help ha rules ls commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rules__subcmd__rm_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rules__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster help ha rules rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rules__subcmd__update_commands] )) ||
+_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__rules__subcmd__update_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl cluster help ha rules update commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__update_commands] )) ||
 _pvectl__subcmd__cluster__subcmd__help__subcmd__ha__subcmd__update_commands() {
@@ -16019,7 +16378,7 @@ _pvectl__subcmd__help__subcmd__access__subcmd__users__subcmd__rm_commands() {
 _pvectl__subcmd__help__subcmd__auth_commands() {
     local commands; commands=(
 'set:Store a node API token in the OS keyring (reads from --stdin or hidden prompt)' \
-'rm:Remove a node API token from the OS keyring' \
+'rm:Remove a node API token from the OS keyring (requires --force/--yes)' \
 'status:Show API token resolution status per configured node (env vs keyring vs missing)' \
     )
     _describe -t commands 'pvectl help auth commands' commands "$@"
@@ -16154,7 +16513,7 @@ _pvectl__subcmd__help__subcmd__cluster__subcmd__ha_commands() {
     local commands; commands=(
 'ls:List HA managed resources' \
 'groups:List HA failover groups' \
-'rules:List HA affinity rules (Proxmox VE 9+)' \
+'rules:Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)' \
 'add:Add a guest to HA management' \
 'update:Update an HA managed resource' \
 'rm:Remove a resource from HA management' \
@@ -16183,8 +16542,33 @@ _pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rm_commands() {
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rules_commands] )) ||
 _pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rules_commands() {
-    local commands; commands=()
+    local commands; commands=(
+'ls:List HA affinity rules (Proxmox VE 9+)' \
+'add:Create an HA affinity rule (Proxmox VE 9+)' \
+'update:Update an HA affinity rule (Proxmox VE 9+)' \
+'rm:Delete an HA affinity rule (Proxmox VE 9+; requires --force/--yes)' \
+    )
     _describe -t commands 'pvectl help cluster ha rules commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__add_commands] )) ||
+_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__add_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help cluster ha rules add commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__ls_commands] )) ||
+_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__ls_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help cluster ha rules ls commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__rm_commands] )) ||
+_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__rm_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help cluster ha rules rm commands' commands "$@"
+}
+(( $+functions[_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__update_commands] )) ||
+_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__rules__subcmd__update_commands() {
+    local commands; commands=()
+    _describe -t commands 'pvectl help cluster ha rules update commands' commands "$@"
 }
 (( $+functions[_pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__update_commands] )) ||
 _pvectl__subcmd__help__subcmd__cluster__subcmd__ha__subcmd__update_commands() {
@@ -17037,7 +17421,7 @@ _pvectl__subcmd__help__subcmd__node__subcmd__net_commands() {
 'update:Update an existing network interface (\`PUT /nodes/{node}/network/{iface}\`)' \
 'rm:Remove a network interface (\`DELETE /nodes/{node}/network/{iface}\`)' \
 'apply:Apply pending network configuration changes (\`PUT /nodes/{node}/network\`)' \
-'revert:Revert pending network configuration changes (\`DELETE /nodes/{node}/network\`)' \
+'revert:Revert pending network configuration changes (\`DELETE /nodes/{node}/network\`, requires --force/--yes)' \
     )
     _describe -t commands 'pvectl help node net commands' commands "$@"
 }
@@ -17314,8 +17698,8 @@ _pvectl__subcmd__help__subcmd__snap_commands() {
     local commands; commands=(
 'ls:List snapshots for a guest' \
 'create:Create a snapshot' \
-'rollback:Rollback a guest to a snapshot' \
-'del:Delete a snapshot' \
+'rollback:Rollback a guest to a snapshot (requires --force/--yes)' \
+'del:Delete a snapshot (requires --force/--yes)' \
     )
     _describe -t commands 'pvectl help snap commands' commands "$@"
 }
@@ -17486,7 +17870,7 @@ _pvectl__subcmd__help__subcmd__vm_commands() {
 'restart:Reboot a QEMU VM (or multiple with --all / --match)' \
 'suspend:Suspend a running QEMU VM' \
 'resume:Resume a suspended QEMU VM' \
-'reset:Hard-reset a running QEMU VM' \
+'reset:Hard-reset a running QEMU VM (requires --force/--yes)' \
 'status:Inspect QEMU VM status' \
 'config:Inspect QEMU VM configuration' \
 'set:Update QEMU VM configuration keys (key=value...)' \
@@ -18382,7 +18766,7 @@ _pvectl__subcmd__node__subcmd__help__subcmd__net_commands() {
 'update:Update an existing network interface (\`PUT /nodes/{node}/network/{iface}\`)' \
 'rm:Remove a network interface (\`DELETE /nodes/{node}/network/{iface}\`)' \
 'apply:Apply pending network configuration changes (\`PUT /nodes/{node}/network\`)' \
-'revert:Revert pending network configuration changes (\`DELETE /nodes/{node}/network\`)' \
+'revert:Revert pending network configuration changes (\`DELETE /nodes/{node}/network\`, requires --force/--yes)' \
     )
     _describe -t commands 'pvectl node help net commands' commands "$@"
 }
@@ -18634,7 +19018,7 @@ _pvectl__subcmd__node__subcmd__net_commands() {
 'update:Update an existing network interface (\`PUT /nodes/{node}/network/{iface}\`)' \
 'rm:Remove a network interface (\`DELETE /nodes/{node}/network/{iface}\`)' \
 'apply:Apply pending network configuration changes (\`PUT /nodes/{node}/network\`)' \
-'revert:Revert pending network configuration changes (\`DELETE /nodes/{node}/network\`)' \
+'revert:Revert pending network configuration changes (\`DELETE /nodes/{node}/network\`, requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'pvectl node net commands' commands "$@"
@@ -18663,7 +19047,7 @@ _pvectl__subcmd__node__subcmd__net__subcmd__help_commands() {
 'update:Update an existing network interface (\`PUT /nodes/{node}/network/{iface}\`)' \
 'rm:Remove a network interface (\`DELETE /nodes/{node}/network/{iface}\`)' \
 'apply:Apply pending network configuration changes (\`PUT /nodes/{node}/network\`)' \
-'revert:Revert pending network configuration changes (\`DELETE /nodes/{node}/network\`)' \
+'revert:Revert pending network configuration changes (\`DELETE /nodes/{node}/network\`, requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'pvectl node net help commands' commands "$@"
@@ -19258,8 +19642,8 @@ _pvectl__subcmd__snap_commands() {
     local commands; commands=(
 'ls:List snapshots for a guest' \
 'create:Create a snapshot' \
-'rollback:Rollback a guest to a snapshot' \
-'del:Delete a snapshot' \
+'rollback:Rollback a guest to a snapshot (requires --force/--yes)' \
+'del:Delete a snapshot (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'pvectl snap commands' commands "$@"
@@ -19279,8 +19663,8 @@ _pvectl__subcmd__snap__subcmd__help_commands() {
     local commands; commands=(
 'ls:List snapshots for a guest' \
 'create:Create a snapshot' \
-'rollback:Rollback a guest to a snapshot' \
-'del:Delete a snapshot' \
+'rollback:Rollback a guest to a snapshot (requires --force/--yes)' \
+'del:Delete a snapshot (requires --force/--yes)' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'pvectl snap help commands' commands "$@"
@@ -19620,7 +20004,7 @@ _pvectl__subcmd__vm_commands() {
 'restart:Reboot a QEMU VM (or multiple with --all / --match)' \
 'suspend:Suspend a running QEMU VM' \
 'resume:Resume a suspended QEMU VM' \
-'reset:Hard-reset a running QEMU VM' \
+'reset:Hard-reset a running QEMU VM (requires --force/--yes)' \
 'status:Inspect QEMU VM status' \
 'config:Inspect QEMU VM configuration' \
 'set:Update QEMU VM configuration keys (key=value...)' \
@@ -19883,7 +20267,7 @@ _pvectl__subcmd__vm__subcmd__help_commands() {
 'restart:Reboot a QEMU VM (or multiple with --all / --match)' \
 'suspend:Suspend a running QEMU VM' \
 'resume:Resume a suspended QEMU VM' \
-'reset:Hard-reset a running QEMU VM' \
+'reset:Hard-reset a running QEMU VM (requires --force/--yes)' \
 'status:Inspect QEMU VM status' \
 'config:Inspect QEMU VM configuration' \
 'set:Update QEMU VM configuration keys (key=value...)' \

@@ -9,9 +9,10 @@ use crate::cli::{
     AllClustersArgs, ClusterArgs, ClusterBackupCreateArgs, ClusterBackupLsArgs,
     ClusterBackupScheduleArgs, ClusterBackupScheduleCommands, ClusterBackupUpdateArgs,
     ClusterCommands, ClusterCreateArgs, ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands,
-    ClusterHaUpdateArgs, ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs,
-    ClusterMappingCommands, ClusterMappingKind, ClusterMappingSetArgs, ClusterMetricCreateArgs,
-    ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands, ClusterNotificationsArgs,
+    ClusterHaRuleAddArgs, ClusterHaRuleUpdateArgs, ClusterHaRulesCommands, ClusterHaUpdateArgs,
+    ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs, ClusterMappingCommands,
+    ClusterMappingKind, ClusterMappingSetArgs, ClusterMetricCreateArgs, ClusterMetricUpdateArgs,
+    ClusterMetricsArgs, ClusterMetricsCommands, ClusterNotificationsArgs,
     ClusterNotificationsCommands, ClusterOptionsArgs, ClusterOptionsCommands,
     ClusterOptionsSetArgs, ClusterPoolArgs, ClusterPoolCommands, ClusterPoolUpdateArgs,
     ClusterReplicationArgs, ClusterReplicationCommands, ClusterReplicationCreateArgs,
@@ -812,6 +813,134 @@ pub(crate) fn build_ha_update_payload(args: &ClusterHaUpdateArgs) -> Result<Valu
     Ok(Value::Object(map))
 }
 
+fn map_ha_rules_error(err: PvectlError) -> PvectlError {
+    if is_not_implemented_error(&err) {
+        if let PvectlError::Api { node, .. } = &err {
+            return PvectlError::Other(format!(
+                "HA rules are not supported on node '{node}' (requires Proxmox VE 9+); use `pvectl cluster ha groups` instead"
+            ));
+        }
+    }
+    err
+}
+
+fn normalize_ha_rule_type(raw: &str) -> Result<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "node-affinity" => Ok("node-affinity"),
+        "resource-affinity" => Ok("resource-affinity"),
+        _ => Err(PvectlError::InvalidInput(format!(
+            "invalid HA rule type '{raw}': expected 'node-affinity' or 'resource-affinity'"
+        ))),
+    }
+}
+
+fn normalize_ha_rule_affinity(raw: &str) -> Result<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "positive" => Ok("positive"),
+        "negative" => Ok("negative"),
+        _ => Err(PvectlError::InvalidInput(format!(
+            "invalid HA rule affinity '{raw}': expected 'positive' or 'negative'"
+        ))),
+    }
+}
+
+pub(crate) fn build_ha_rule_add_payload(args: &ClusterHaRuleAddArgs) -> Result<Value> {
+    let rule = args.rule.trim();
+    if rule.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "HA rule name must not be empty".to_string(),
+        ));
+    }
+    let rule_type = normalize_ha_rule_type(&args.rule_type)?;
+    let resources = args.resources.trim();
+    if resources.is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "HA rule --resources must not be empty".to_string(),
+        ));
+    }
+    let mut map = Map::new();
+    map.insert("rule".to_string(), Value::String(rule.to_string()));
+    map.insert("type".to_string(), Value::String(rule_type.to_string()));
+    map.insert(
+        "resources".to_string(),
+        Value::String(resources.to_string()),
+    );
+    if let Some(n) = &args.nodes {
+        let trimmed = n.trim();
+        if trimmed.is_empty() {
+            return Err(PvectlError::InvalidInput(
+                "HA rule --nodes must not be empty".to_string(),
+            ));
+        }
+        map.insert("nodes".to_string(), Value::String(trimmed.to_string()));
+    }
+    if let Some(a) = &args.affinity {
+        let norm = normalize_ha_rule_affinity(a)?;
+        map.insert("affinity".to_string(), Value::String(norm.to_string()));
+    }
+    if let Some(s) = args.strict {
+        map.insert("strict".to_string(), Value::from(u8::from(s)));
+    }
+    if let Some(d) = args.disable {
+        map.insert("disable".to_string(), Value::from(u8::from(d)));
+    }
+    if let Some(c) = &args.comment {
+        map.insert("comment".to_string(), Value::String(c.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    if rule_type == "node-affinity" && !map.contains_key("nodes") {
+        return Err(PvectlError::InvalidInput(
+            "node-affinity HA rule requires --nodes (e.g. 'pve01:2,pve02:1')".to_string(),
+        ));
+    }
+    if rule_type == "resource-affinity" && !map.contains_key("affinity") {
+        return Err(PvectlError::InvalidInput(
+            "resource-affinity HA rule requires --affinity positive|negative".to_string(),
+        ));
+    }
+    Ok(Value::Object(map))
+}
+
+pub(crate) fn build_ha_rule_update_payload(args: &ClusterHaRuleUpdateArgs) -> Result<Value> {
+    if args.rule.trim().is_empty() {
+        return Err(PvectlError::InvalidInput(
+            "HA rule name must not be empty".to_string(),
+        ));
+    }
+    let rule_type = normalize_ha_rule_type(&args.rule_type)?;
+    let mut map = Map::new();
+    map.insert("type".to_string(), Value::String(rule_type.to_string()));
+    if let Some(r) = &args.resources {
+        map.insert("resources".to_string(), Value::String(r.trim().to_string()));
+    }
+    if let Some(n) = &args.nodes {
+        map.insert("nodes".to_string(), Value::String(n.trim().to_string()));
+    }
+    if let Some(a) = &args.affinity {
+        let norm = normalize_ha_rule_affinity(a)?;
+        map.insert("affinity".to_string(), Value::String(norm.to_string()));
+    }
+    if let Some(s) = args.strict {
+        map.insert("strict".to_string(), Value::from(u8::from(s)));
+    }
+    if let Some(d) = args.disable {
+        map.insert("disable".to_string(), Value::from(u8::from(d)));
+    }
+    if let Some(c) = &args.comment {
+        map.insert("comment".to_string(), Value::String(c.clone()));
+    }
+    if let Some(del) = &args.delete {
+        map.insert("delete".to_string(), Value::String(del.clone()));
+    }
+    insert_extra_json_pairs(&args.extra, &mut map)?;
+    if map.len() <= 1 {
+        return Err(PvectlError::InvalidInput(
+            "cluster ha rules update requires at least one field to update".to_string(),
+        ));
+    }
+    Ok(Value::Object(map))
+}
+
 async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
     match args
         .command
@@ -941,75 +1070,158 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
             write_output(out, cfg.output, headers, rows, &groups)
         }
         ClusterHaCommands::Rules(r_args) => {
-            let all = args.all || r_args.all;
-            let mut rules = run_cluster_list_op(
-                all,
-                cfg,
-                |client| async move {
-                    client.get_ha_rules().await.map_err(|err| {
-                        if is_not_implemented_error(&err) {
-                            if let PvectlError::Api { node, .. } = &err {
-                                return PvectlError::Other(format!(
-                                    "HA rules are not supported on node '{node}' (requires Proxmox VE 9+); use `pvectl cluster ha groups` instead"
-                                ));
+            match r_args
+                .command
+                .unwrap_or_else(|| ClusterHaRulesCommands::Ls(AllClustersArgs::default()))
+            {
+                ClusterHaRulesCommands::Ls(ls_args) => {
+                    let all = args.all || r_args.all || ls_args.all;
+                    let mut rules =
+                        run_cluster_list_op(
+                            all,
+                            cfg,
+                            |client| async move {
+                                client.get_ha_rules().await.map_err(map_ha_rules_error)
+                            },
+                            |r| r.rule.clone(),
+                            |r, label| r.cluster = Some(label),
+                        )
+                        .await?;
+                    rules.sort_by(|a, b| {
+                        a.cluster.cmp(&b.cluster).then_with(|| a.rule.cmp(&b.rule))
+                    });
+                    let rows: Vec<Vec<String>> = rules
+                        .iter()
+                        .map(|r| {
+                            let mut row = vec![
+                                r.rule.clone(),
+                                opt_str(r.rule_type.as_deref()),
+                                opt_str(r.resources.as_deref()),
+                                opt_str(r.nodes.as_deref()),
+                                opt_str(r.affinity.as_deref()),
+                                r.strict
+                                    .map(|v| if v { "yes" } else { "no" }.to_string())
+                                    .unwrap_or_else(|| "-".to_string()),
+                                r.disable
+                                    .map(|v| if v { "yes" } else { "no" }.to_string())
+                                    .unwrap_or_else(|| "-".to_string()),
+                                opt_str(r.comment.as_deref()),
+                            ];
+                            if all {
+                                row.insert(0, opt_str(r.cluster.as_deref()));
                             }
-                        }
-                        err
-                    })
-                },
-                |r| r.rule.clone(),
-                |r, label| r.cluster = Some(label),
-            )
-            .await?;
-            rules.sort_by(|a, b| a.cluster.cmp(&b.cluster).then_with(|| a.rule.cmp(&b.rule)));
-            let rows: Vec<Vec<String>> = rules
-                .iter()
-                .map(|r| {
-                    let mut row = vec![
-                        r.rule.clone(),
-                        opt_str(r.rule_type.as_deref()),
-                        opt_str(r.resources.as_deref()),
-                        opt_str(r.nodes.as_deref()),
-                        opt_str(r.affinity.as_deref()),
-                        r.strict
-                            .map(|v| if v { "yes" } else { "no" }.to_string())
-                            .unwrap_or_else(|| "-".to_string()),
-                        r.disable
-                            .map(|v| if v { "yes" } else { "no" }.to_string())
-                            .unwrap_or_else(|| "-".to_string()),
-                        opt_str(r.comment.as_deref()),
-                    ];
-                    if all {
-                        row.insert(0, opt_str(r.cluster.as_deref()));
+                            row
+                        })
+                        .collect();
+                    let headers: &[&str] = if all {
+                        &[
+                            "CLUSTER",
+                            "RULE",
+                            "TYPE",
+                            "RESOURCES",
+                            "NODES",
+                            "AFFINITY",
+                            "STRICT",
+                            "DISABLED",
+                            "COMMENT",
+                        ]
+                    } else {
+                        &[
+                            "RULE",
+                            "TYPE",
+                            "RESOURCES",
+                            "NODES",
+                            "AFFINITY",
+                            "STRICT",
+                            "DISABLED",
+                            "COMMENT",
+                        ]
+                    };
+                    write_output(out, cfg.output, headers, rows, &rules)
+                }
+                ClusterHaRulesCommands::Add(add_args) => {
+                    if args.all || r_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for listing HA rules".to_string(),
+                        ));
                     }
-                    row
-                })
-                .collect();
-            let headers: &[&str] = if all {
-                &[
-                    "CLUSTER",
-                    "RULE",
-                    "TYPE",
-                    "RESOURCES",
-                    "NODES",
-                    "AFFINITY",
-                    "STRICT",
-                    "DISABLED",
-                    "COMMENT",
-                ]
-            } else {
-                &[
-                    "RULE",
-                    "TYPE",
-                    "RESOURCES",
-                    "NODES",
-                    "AFFINITY",
-                    "STRICT",
-                    "DISABLED",
-                    "COMMENT",
-                ]
-            };
-            write_output(out, cfg.output, headers, rows, &rules)
+                    let payload = build_ha_rule_add_payload(&add_args)?;
+                    let rule_type = normalize_ha_rule_type(&add_args.rule_type)?;
+                    run_cluster_write_op(cfg, |client| {
+                        let payload = payload.clone();
+                        async move {
+                            client
+                                .add_ha_rule(&payload)
+                                .await
+                                .map_err(map_ha_rules_error)
+                        }
+                    })
+                    .await?;
+                    render_cluster_action(
+                        "ha-rule",
+                        add_args.rule.trim(),
+                        "added",
+                        Some(rule_type),
+                        cfg.output,
+                        out,
+                    )
+                }
+                ClusterHaRulesCommands::Update(update_args) => {
+                    if args.all || r_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for listing HA rules".to_string(),
+                        ));
+                    }
+                    let payload = build_ha_rule_update_payload(&update_args)?;
+                    let rule_type = normalize_ha_rule_type(&update_args.rule_type)?;
+                    let rule_owned = update_args.rule.trim().to_string();
+                    run_cluster_write_op(cfg, |client| {
+                        let rule_owned = rule_owned.clone();
+                        let payload = payload.clone();
+                        async move {
+                            client
+                                .update_ha_rule(&rule_owned, &payload)
+                                .await
+                                .map_err(map_ha_rules_error)
+                        }
+                    })
+                    .await?;
+                    render_cluster_action(
+                        "ha-rule",
+                        update_args.rule.trim(),
+                        "updated",
+                        Some(rule_type),
+                        cfg.output,
+                        out,
+                    )
+                }
+                ClusterHaRulesCommands::Rm { rule, force } => {
+                    if args.all || r_args.all {
+                        return Err(PvectlError::InvalidInput(
+                            "--all is only supported for listing HA rules".to_string(),
+                        ));
+                    }
+                    let trimmed = rule.trim();
+                    if trimmed.is_empty() {
+                        return Err(PvectlError::InvalidInput(
+                            "HA rule name must not be empty".to_string(),
+                        ));
+                    }
+                    require_force(force, "cluster ha rules rm")?;
+                    let rule_owned = trimmed.to_string();
+                    run_cluster_write_op(cfg, |client| {
+                        let rule_owned = rule_owned.clone();
+                        async move {
+                            client
+                                .delete_ha_rule(&rule_owned)
+                                .await
+                                .map_err(map_ha_rules_error)
+                        }
+                    })
+                    .await?;
+                    render_cluster_action("ha-rule", trimmed, "deleted", None, cfg.output, out)
+                }
+            }
         }
         ClusterHaCommands::Add(add_args) => {
             if args.all {

@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::cli::{AuthArgs, AuthCommands};
 use crate::commands::node::resolve_node_filter;
+use crate::commands::require_force;
 use crate::config::{
     normalize_api_token_with_id, select_nodes, NodeConfig, OutputFormat, ResolvedConfig,
     KEYRING_SERVICE,
@@ -169,9 +170,10 @@ where
             };
             write_action_result(cfg.output, res, out)
         }
-        AuthCommands::Rm { node } => {
+        AuthCommands::Rm { node, force } => {
             let node = validate_node_name(&node)?;
             resolve_node_filter(cfg, Some(node))?;
+            require_force(force, "auth rm")?;
             let account = resolve_account(cfg, node);
             store.delete(account)?;
             let res = AuthActionResult {
@@ -610,10 +612,31 @@ mod tests {
         );
 
         let mut out = Vec::new();
+        let err = run_with(
+            AuthArgs {
+                command: AuthCommands::Rm {
+                    node: "pve04".to_string(),
+                    force: false,
+                },
+            },
+            &cfg,
+            &store,
+            &mut Cursor::new(b""),
+            |_| unreachable!(),
+            |_| None,
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, PvectlError::InvalidInput(ref m) if m.contains("requires --force/--yes"))
+        );
+        assert!(store.entries.borrow().contains_key("custom-user"));
+
         run_with(
             AuthArgs {
                 command: AuthCommands::Rm {
                     node: "pve04".to_string(),
+                    force: true,
                 },
             },
             &cfg,
@@ -635,6 +658,7 @@ mod tests {
             AuthArgs {
                 command: AuthCommands::Rm {
                     node: "pve04".to_string(),
+                    force: true,
                 },
             },
             &cfg,
@@ -653,6 +677,7 @@ mod tests {
             AuthArgs {
                 command: AuthCommands::Rm {
                     node: "  ".to_string(),
+                    force: true,
                 },
             },
             &cfg,
@@ -676,6 +701,7 @@ mod tests {
                 AuthArgs {
                     command: AuthCommands::Rm {
                         node: "pve03".to_string(),
+                        force: true,
                     },
                 },
                 &cfg_fmt,
@@ -1110,6 +1136,7 @@ mod tests {
             AuthArgs {
                 command: AuthCommands::Rm {
                     node: "pve04".to_string(),
+                    force: true,
                 },
             },
             &cfg,
@@ -1141,6 +1168,7 @@ mod tests {
             AuthArgs {
                 command: AuthCommands::Rm {
                     node: "pve01".to_string(),
+                    force: true,
                 },
             },
             &cfg,

@@ -98,7 +98,7 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 
 - `pvectl vm create <NAME> [--vmid <ID>] [--memory <MIB>] [--cores <N>] [--sockets <N>] [--ostype <TYPE>] [--scsihw <HW>] [--storage <STORAGE>] [--disk-gb <GIB>] [--bridge <BRIDGE>] [--iso <VOLID>] [--no-agent] [--start] [--set <KEY=VAL>] [--wait] [--dry-run]`: Create a QEMU VM (`POST /nodes/{node}/qemu`).
 - `pvectl vm start|stop|shutdown|restart [TARGET] [--all] [--match <GLOB>] [--wait]`: Control QEMU VM power state (single target or bulk `--all`/`--match`).
-- `pvectl vm suspend|resume|reset <TARGET> [--wait]`: Suspend, resume, or hard-reset a QEMU VM.
+- `pvectl vm suspend|resume|reset <TARGET> [--wait]`: Suspend or resume a QEMU VM (`reset` requires `-f|--force|-y|--yes`).
 - `pvectl vm status <TARGET>`: Inspect live QEMU VM status.
 - `pvectl vm config <TARGET>`: Print QEMU VM configuration.
 - `pvectl vm set <TARGET> <KEY=VALUE>...`: Update QEMU VM configuration keys.
@@ -136,7 +136,7 @@ Passing conflicting global `-n`/`--node` and positional `[NODE]` values is rejec
 - `pvectl node dns get [NODE]` / `pvectl node dns set [NODE] [--search <DOMAIN>] [--dns1 <IP>] [--dns2 <IP>] [--dns3 <IP>]`: Inspect or update node DNS settings.
 - `pvectl node hosts get [NODE]` / `pvectl node hosts set [NODE] [--data <TEXT>|--file <PATH>] [--digest <DIGEST>]`: Inspect or update `/etc/hosts` (`POST /nodes/{node}/hosts`).
 - `pvectl node time get [NODE]` / `pvectl node time set <TIMEZONE> [NODE]`: Inspect or update node timezone.
-- `pvectl node journal [NODE] [--lastentries <N>] [--since <SINCE>] [--until <UNTIL>] [--startcursor <CURSOR>] [--endcursor <CURSOR>]`: Read systemd journal entries. `--since`/`--until` accept UNIX epoch seconds, `now`, relative durations (e.g. `0s`, `30m`, `1h`, `2d`), or `YYYY-MM-DD[ HH:MM:SS]`. Raw leading/trailing systemd cursor strings are omitted from table/plain output and exposed as `start_cursor`/`end_cursor` in JSON.
+- `pvectl node journal [NODE] [--all] [--lastentries <N>] [--since <SINCE>] [--until <UNTIL>] [--startcursor <CURSOR>] [--endcursor <CURSOR>]`: Read systemd journal entries (fans out across all configured nodes concurrently when `NODE` is omitted or `--all` is set; single-node preserves cursor output). `--since`/`--until` accept UNIX epoch seconds, `now`, relative durations (e.g. `0s`, `30m`, `1h`, `2d`), or `YYYY-MM-DD[ HH:MM:SS]`. Raw leading/trailing systemd cursor strings are omitted from table/plain output and exposed as `start_cursor`/`end_cursor` in JSON.
 - `pvectl node disks ls [NODE] [--include-partitions] [--skip-smart] [--type <TYPE>]`: List physical disks on a node.
 - `pvectl node disks smart <DISK> [NODE] [--health-only]`: Show SMART health/attributes for a disk.
 - `pvectl node disks zfs ls [NODE]` / `show <NAME> [NODE]` / `create <NAME> [NODE] [--devices <DEV>] [--raidlevel <LVL>] [--ashift <N>] [--compression <ALG>] [--add-storage] [--wait]`: Manage node ZFS pools (sends Proxmox integer `1`/`0` for `--add-storage`).
@@ -148,7 +148,7 @@ Passing conflicting global `-n`/`--node` and positional `[NODE]` values is rejec
 - `pvectl node repo ls [NODE]` / `add <HANDLE> [NODE]` / `enable|disable <PATH> <INDEX> [NODE]`: Manage APT repositories via API.
 - `pvectl node cert ls [NODE]` / `renew [NODE] [--force] [--order] [--wait]` / `upload --cert <PATH> --key <PATH> [NODE] [--force] [--restart]`: Manage TLS certificates via API.
 - `pvectl node subscription get [NODE]` / `set <KEY> [NODE]` / `update [NODE] [--force]`: Inspect, set, or refresh Proxmox subscription status (sends Proxmox integer `1`/`0` for `--force`).
-- `pvectl node net ls [NODE] [--type <TYPE>]` / `bridge <IFACE> [NODE]` / `bond <IFACE> [NODE]` / `update --type <TYPE> <IFACE> [NODE]` / `rm <IFACE> [NODE] -f|--force|--yes` / `apply [NODE] [--wait]` / `revert [NODE]`: Manage node network interfaces (`/nodes/{node}/network`).
+- `pvectl node net ls [NODE] [--type <TYPE>]` / `bridge <IFACE> [NODE]` / `bond <IFACE> [NODE]` / `update --type <TYPE> <IFACE> [NODE]` / `rm <IFACE> [NODE] -f|--force|--yes` / `apply [NODE] [--wait]` / `revert [NODE] -f|--force|--yes`: Manage node network interfaces (`/nodes/{node}/network`).
 - `pvectl node stats [NODE] [--timeframe hour|day|week|month|year]`: Inspect node live and RRD performance stats.
 
 ### Cluster Operations (`cluster`)
@@ -162,7 +162,7 @@ Cluster-scoped commands automatically fail over across configured nodes with std
 - `pvectl cluster mapping pci|usb ls` / `set <ID> --map <SPEC> [--description <TEXT>] [--extra <KEY=VAL>]` / `rm <ID> -f|--force|--yes`: Manage cluster PCI/USB hardware mappings.
 - `pvectl cluster log [--limit <N>] [--all]`: Show cluster event log (`--all` aggregates across independent clusters and standalone nodes).
 - `pvectl cluster backup-schedule [ls [--all]]` / `create --schedule <SCHED> --storage <STORAGE> [--vmid] [--all] [--target-node] [--mode] [--compress] [--enabled] [--comment] [--extra]` / `update <ID> ...` / `rm <ID> -f|--force|--yes`: Manage cluster backup schedules (`ls --all` aggregates across independent clusters and standalone nodes).
-- `pvectl cluster ha ls` / `groups` / `rules` / `add <SID> [--state] [--group] [--max-restart] [--max-relocate] [--comment] [--extra]` / `update <SID> ...` / `rm <SID> -f|--force|--yes`: Manage HA resources, groups, and rules.
+- `pvectl cluster ha ls` / `groups` / `rules [ls [--all]|add <RULE> --type <node-affinity|resource-affinity> --resources <SIDS> [--nodes <NODES>] [--affinity <positive|negative>] [--strict <BOOL>] [--disable <BOOL>] [--comment] [--extra]|update <RULE> --type <TYPE> ...|rm <RULE> -f|--force|--yes]` / `add <SID> [--state] [--group] [--max-restart] [--max-relocate] [--comment] [--extra]` / `update <SID> ...` / `rm <SID> -f|--force|--yes`: Manage HA resources, groups, and Proxmox VE 9+ affinity rules.
 - `pvectl cluster pool ls` / `show <POOLID>` / `create <POOLID> [--comment]` / `update <POOLID> [--comment] [--vms] [--storage] [--delete] [--allow-move]` / `rm <POOLID> -f|--force|--yes`: Manage resource pools.
 - `pvectl cluster replication ls` / `create <ID> --target <TARGET> [--type] [--schedule] [--rate] [--disable] [--comment] [--extra]` / `update <ID> ...` / `rm <ID> -f|--force|--yes [--force-remove] [--keep]`: Manage storage replication jobs.
 - `pvectl cluster metrics ls` / `show <ID>` / `create <ID> --type <TYPE> --server <SERVER> --port <PORT> [--proto] [--disable] [--server-timeout] [--mtu] [--bucket] [--organization] [--token|--token-env|--token-cmd] [--influxdbproto] [--path] [--extra]` / `update <ID> ...` / `rm <ID> -f|--force|--yes`: Manage external metric servers (InfluxDB/Graphite).
@@ -200,9 +200,9 @@ Cluster-scoped commands automatically fail over across configured nodes with std
 
 - `pvectl snap ls <TARGET>`: List snapshots for an LXC container or QEMU VM.
 - `pvectl snap create <TARGET> <NAME> [--description <TEXT>] [--vmstate] [--wait]`: Create a guest snapshot (`--vmstate` for QEMU RAM state).
-- `pvectl snap rollback <TARGET> <NAME> [--wait]`: Roll back a guest to a snapshot.
-- `pvectl snap del <TARGET> <NAME> [--wait]` (aliases `delete`, `rm`): Delete a snapshot.
-- `pvectl logs [--level err|warn|info] [--service <TAG>] [--limit <N>] [--since <SINCE>]`: Fetch and filter node syslog entries (defaults to `--since 1h`; pass `--since all` for full history).
+- `pvectl snap rollback <TARGET> <NAME> -f|--force|--yes [--wait]`: Roll back a guest to a snapshot.
+- `pvectl snap del <TARGET> <NAME> -f|--force|--yes [--wait]` (aliases `delete`, `rm`): Delete a snapshot.
+- `pvectl logs [--level err|warn|info] [--service <TAG>] [--limit <N>] [--since <SINCE>] [--until <UNTIL>]`: Fetch and filter node syslog entries (defaults to `--since 1h`; supports `now`, `0s`/relative durations, `YYYY-MM-DD[ HH:MM:SS]`; pass `--since all` for full history).
 - `pvectl tasks [--limit <N>] [--status running|ok|error] [--errors]`: List recent, running, or failed node tasks across configured nodes.
 - `pvectl tasks status <UPID>` / `wait <UPID> [--timeout <SECS>]` / `log <UPID> [--limit <N>]` / `stop <UPID>`: Inspect, wait for, read log output of, or cancel a task UPID.
 - `pvectl storage [--content <TYPE>] [--active]`: Inspect node storage pools, status, and capacity across configured nodes.
@@ -225,7 +225,7 @@ Cluster-scoped commands automatically fail over across configured nodes with std
 
 - `pvectl init [--force]`: Write a starter `.pvectl.toml` in the current working directory.
 - `pvectl auth set <NODE> [--stdin]`: Store a node API token in the OS keyring via hidden prompt or `--stdin` (never as a CLI argument).
-- `pvectl auth rm <NODE>` (aliases `delete`, `del`): Remove a node API token from the OS keyring.
+- `pvectl auth rm <NODE> -f|--force|--yes` (aliases `delete`, `del`): Remove a node API token from the OS keyring.
 - `pvectl auth status`: Show token resolution status per configured node (`env`, `keyring`, `invalid`, or `missing`) without printing secrets.
 - `pvectl doctor`: Verify config discovery, `ssh` binary, API token resolution, Proxmox API `/version`, SSH reachability, and `[aliases]` targets.
 - `pvectl completions <SHELL>`: Generate shell completion scripts (`bash`, `zsh`, `fish`, `powershell`, `elvish`).
