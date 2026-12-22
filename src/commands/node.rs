@@ -2784,26 +2784,7 @@ async fn run_journal(
     }
 
     let coord = MultiNodeCoordinator::from_config(cfg);
-    if !is_fanout {
-        let node_cfg = nodes[0];
-        let client = coord.client_for_node(node_cfg)?;
-        let lines = client.get_node_journal(&node_cfg.name, &params).await?;
-        let (start_cursor, end_cursor, entries) = split_journal_cursors(lines);
-        let payload = JournalResponse {
-            node: node_cfg.name.clone(),
-            start_cursor,
-            end_cursor,
-            entries: entries.clone(),
-        };
-        let rows: Vec<Vec<String>> = entries
-            .iter()
-            .enumerate()
-            .map(|(i, line)| vec![(i + 1).to_string(), line.clone()])
-            .collect();
-        return write_output(out, cfg.output, &["LINE", "ENTRY"], rows, &payload);
-    }
-
-    if has_cursor {
+    if is_fanout && has_cursor {
         return Err(PvectlError::InvalidInput(
             "--startcursor/--endcursor cannot be used with multi-node fan-out; specify a node name or pass -n/--node"
                 .to_string(),

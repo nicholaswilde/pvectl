@@ -25069,13 +25069,17 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__node__subcmd__journal)
-            opts="-C -n -o -t -k -h --all --lastentries --since --until --startcursor --endcursor --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --all --limit --lastentries --since --until --startcursor --endcursor --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
                 --lastentries)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --limit)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

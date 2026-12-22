@@ -3480,6 +3480,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;node;journal'= {
             cand --lastentries 'Limit to last N journal entries'
+            cand --limit 'Limit to last N journal entries'
             cand --since 'Start time as UNIX epoch seconds, ''now'', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]'
             cand --until 'End time as UNIX epoch seconds, ''now'', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]'
             cand --startcursor 'Journal start cursor'
@@ -7156,7 +7157,7 @@ set edit:completion:arg-completer[pvectl] = {|@words|
         }
         &'pvectl;logs'= {
             cand --level 'Minimum severity level filter'
-            cand --service 'Filter syslog lines by service/tag substring'
+            cand --service 'Filter syslog entries by systemd service name (forwarded to Proxmox API)'
             cand --limit 'Maximum log entries per node'
             cand --since 'Start time filter: ''now'', relative duration (e.g. ''0s'', ''30m'', ''1h'', ''2d''), ''YYYY-MM-DD[ HH:MM:SS]'', or ''all'' (defaults to config ''[defaults].logs_since'' or ''1h'')'
             cand --until 'End time filter: ''now'', relative duration (e.g. ''0s'', ''30m'', ''1h'', ''2d''), or ''YYYY-MM-DD[ HH:MM:SS]'''

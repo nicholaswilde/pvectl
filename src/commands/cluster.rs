@@ -911,10 +911,22 @@ pub(crate) fn build_ha_rule_update_payload(args: &ClusterHaRuleUpdateArgs) -> Re
     let mut map = Map::new();
     map.insert("type".to_string(), Value::String(rule_type.to_string()));
     if let Some(r) = &args.resources {
-        map.insert("resources".to_string(), Value::String(r.trim().to_string()));
+        let trimmed = r.trim();
+        if trimmed.is_empty() {
+            return Err(PvectlError::InvalidInput(
+                "HA rule --resources must not be empty".to_string(),
+            ));
+        }
+        map.insert("resources".to_string(), Value::String(trimmed.to_string()));
     }
     if let Some(n) = &args.nodes {
-        map.insert("nodes".to_string(), Value::String(n.trim().to_string()));
+        let trimmed = n.trim();
+        if trimmed.is_empty() {
+            return Err(PvectlError::InvalidInput(
+                "HA rule --nodes must not be empty".to_string(),
+            ));
+        }
+        map.insert("nodes".to_string(), Value::String(trimmed.to_string()));
     }
     if let Some(a) = &args.affinity {
         let norm = normalize_ha_rule_affinity(a)?;
@@ -930,7 +942,13 @@ pub(crate) fn build_ha_rule_update_payload(args: &ClusterHaRuleUpdateArgs) -> Re
         map.insert("comment".to_string(), Value::String(c.clone()));
     }
     if let Some(del) = &args.delete {
-        map.insert("delete".to_string(), Value::String(del.clone()));
+        let trimmed = del.trim();
+        if trimmed.is_empty() {
+            return Err(PvectlError::InvalidInput(
+                "HA rule --delete must not be empty".to_string(),
+            ));
+        }
+        map.insert("delete".to_string(), Value::String(trimmed.to_string()));
     }
     insert_extra_json_pairs(&args.extra, &mut map)?;
     if map.len() <= 1 {
@@ -2718,5 +2736,56 @@ mod tests {
         assert_eq!(opts["keyboard"], "en-us");
         assert_eq!(opts["max_workers"], 4);
         assert!(build_cluster_options_payload(&ClusterOptionsSetArgs::default()).is_err());
+    }
+
+    #[test]
+    fn test_build_ha_rule_update_payload_rejects_empty_fields() {
+        let base = || ClusterHaRuleUpdateArgs {
+            rule: "testrule".into(),
+            rule_type: "node-affinity".into(),
+            resources: None,
+            nodes: None,
+            affinity: None,
+            strict: None,
+            disable: None,
+            comment: None,
+            delete: None,
+            extra: vec![],
+        };
+
+        for bad in ["", "   "] {
+            assert!(matches!(
+                build_ha_rule_update_payload(&ClusterHaRuleUpdateArgs {
+                    resources: Some(bad.into()),
+                    ..base()
+                }),
+                Err(PvectlError::InvalidInput(msg)) if msg.contains("--resources")
+            ));
+            assert!(matches!(
+                build_ha_rule_update_payload(&ClusterHaRuleUpdateArgs {
+                    nodes: Some(bad.into()),
+                    ..base()
+                }),
+                Err(PvectlError::InvalidInput(msg)) if msg.contains("--nodes")
+            ));
+            assert!(matches!(
+                build_ha_rule_update_payload(&ClusterHaRuleUpdateArgs {
+                    delete: Some(bad.into()),
+                    ..base()
+                }),
+                Err(PvectlError::InvalidInput(msg)) if msg.contains("--delete")
+            ));
+        }
+
+        let ok = build_ha_rule_update_payload(&ClusterHaRuleUpdateArgs {
+            resources: Some("  vm:100,ct:101  ".into()),
+            nodes: Some("  pve01:2  ".into()),
+            delete: Some("  comment  ".into()),
+            ..base()
+        })
+        .unwrap();
+        assert_eq!(ok["resources"], "vm:100,ct:101");
+        assert_eq!(ok["nodes"], "pve01:2");
+        assert_eq!(ok["delete"], "comment");
     }
 }

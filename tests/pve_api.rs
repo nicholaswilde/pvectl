@@ -180,11 +180,14 @@ async fn test_snapshots_syslog_templates_and_agent_exec() {
         .await
         .unwrap();
 
-    let logs = client.get_syslog("pve04", 50, None, None).await.unwrap();
+    let logs = client
+        .get_syslog("pve04", 50, None, None, None)
+        .await
+        .unwrap();
     assert_eq!(logs.len(), 3);
 
     let logs_since = client
-        .get_syslog("pve04", 10, Some("2026-12-05 22:00:00"), None)
+        .get_syslog("pve04", 10, Some("2026-12-05 22:00:00"), None, None)
         .await
         .unwrap();
     assert_eq!(logs_since.len(), 3);
@@ -690,7 +693,7 @@ async fn test_syslog_tail_first_pagination() {
         .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
 
     let tail = client
-        .get_syslog("pve04", 5, Some("2026-12-05 22:00:00"), None)
+        .get_syslog("pve04", 5, Some("2026-12-05 22:00:00"), None, None)
         .await
         .unwrap();
     assert_eq!(tail.len(), 2);
@@ -728,7 +731,10 @@ async fn test_syslog_tail_first_pagination() {
     let client_str = ProxmoxClient::new("pve04", &server_str.uri(), true, 10)
         .unwrap()
         .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
-    let tail_str = client_str.get_syslog("pve04", 5, None, None).await.unwrap();
+    let tail_str = client_str
+        .get_syslog("pve04", 5, None, None, None)
+        .await
+        .unwrap();
     assert_eq!(tail_str.len(), 1);
     assert_eq!(tail_str[0].n, 20);
     assert_eq!(tail_str[0].t, "latest string total");
@@ -755,7 +761,7 @@ async fn test_syslog_tail_first_pagination() {
         .unwrap()
         .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
     let small = client_small
-        .get_syslog("pve04", 50, None, None)
+        .get_syslog("pve04", 50, None, None, None)
         .await
         .unwrap();
     assert_eq!(small.len(), 3);
@@ -778,7 +784,7 @@ async fn test_syslog_tail_first_pagination() {
         .unwrap()
         .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
     let zero_limit = client_zero
-        .get_syslog("pve04", 0, None, None)
+        .get_syslog("pve04", 0, None, None, None)
         .await
         .unwrap();
     assert_eq!(zero_limit.len(), 1);
@@ -3666,7 +3672,7 @@ async fn test_syslog_filters_no_entries_sentinel() {
         .unwrap()
         .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
     assert!(c1
-        .get_syslog("pve04", 50, None, None)
+        .get_syslog("pve04", 50, None, None, None)
         .await
         .unwrap()
         .is_empty());
@@ -3684,7 +3690,7 @@ async fn test_syslog_filters_no_entries_sentinel() {
         .unwrap()
         .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
     assert!(c2
-        .get_syslog("pve04", 50, None, None)
+        .get_syslog("pve04", 50, None, None, None)
         .await
         .unwrap()
         .is_empty());
@@ -3705,7 +3711,7 @@ async fn test_syslog_filters_no_entries_sentinel() {
     let c3 = ProxmoxClient::new("pve04", &s3.uri(), true, 10)
         .unwrap()
         .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
-    let both = c3.get_syslog("pve04", 50, None, None).await.unwrap();
+    let both = c3.get_syslog("pve04", 50, None, None, None).await.unwrap();
     assert_eq!(both.len(), 2);
     assert_eq!(both[0].t, "-- No entries --");
     assert_eq!(both[1].t, "real");
@@ -3755,6 +3761,7 @@ async fn test_syslog_until_and_tail_pagination() {
             2,
             Some("2026-12-05 20:00:00"),
             Some("2026-12-05 21:00:00"),
+            None,
         )
         .await
         .unwrap();
@@ -3809,4 +3816,53 @@ async fn test_ha_rules_crud_endpoints() {
         .await
         .unwrap();
     client.delete_ha_rule("pin-prod").await.unwrap();
+}
+
+#[tokio::test]
+async fn test_get_syslog_forwards_and_encodes_service_on_tail_pagination() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "2"))
+        .and(query_param("service", "user@1000.service"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 5,
+            "data": [
+                {"n": 1, "t": "old 1"},
+                {"n": 2, "t": "old 2"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("start", "3"))
+        .and(query_param("limit", "2"))
+        .and(query_param("service", "user@1000.service"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 5,
+            "data": [
+                {"n": 4, "t": "tail 4"},
+                {"n": 5, "t": "tail 5"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let client = ProxmoxClient::new("pve04", &server.uri(), true, 10)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=tok123");
+
+    let entries = client
+        .get_syslog("pve04", 2, None, None, Some("user@1000.service"))
+        .await
+        .unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].n, 4);
+    assert_eq!(entries[1].t, "tail 5");
 }

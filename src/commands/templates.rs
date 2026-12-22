@@ -188,17 +188,24 @@ async fn fetch_templates(
     });
 
     let results = join_all(tasks).await;
+    let mut succeeded = 0usize;
     let mut templates = Vec::new();
     let mut errors = Vec::new();
     for res in results {
         match res {
-            Ok(mut items) => templates.append(&mut items),
+            Ok(mut items) => {
+                succeeded += 1;
+                templates.append(&mut items);
+            }
             Err(e) => errors.push(e),
         }
     }
 
-    if templates.is_empty() && !errors.is_empty() {
+    if succeeded == 0 && !errors.is_empty() {
         return Err(errors.remove(0));
+    }
+    for err in errors {
+        eprintln!("warning: {err}");
     }
 
     templates.sort_by(|a, b| a.node.cmp(&b.node).then_with(|| a.volid.cmp(&b.volid)));
@@ -910,17 +917,21 @@ async fn run_refresh(
     })
     .await;
 
+    let mut succeeded = 0usize;
     let mut results = Vec::new();
     let mut errors = Vec::new();
     for (node_name, res) in outcomes {
         match res {
-            Ok(item) => results.push(item),
+            Ok(item) => {
+                succeeded += 1;
+                results.push(item);
+            }
             Err(err) => errors.push((node_name, err)),
         }
     }
 
     errors.sort_by(|a, b| a.0.cmp(&b.0));
-    if results.is_empty() && !errors.is_empty() {
+    if succeeded == 0 && !errors.is_empty() {
         if errors.len() == 1 {
             return Err(errors.remove(0).1);
         }
@@ -1523,17 +1534,21 @@ async fn run_upload(
         }
     });
 
+    let mut succeeded = 0usize;
     let mut results = Vec::new();
     let mut errors = Vec::new();
     for (node_name, res) in join_all(tasks).await {
         match res {
-            Ok(item) => results.push(item),
+            Ok(item) => {
+                succeeded += 1;
+                results.push(item);
+            }
             Err(err) => errors.push((node_name, err)),
         }
     }
 
     errors.sort_by(|a, b| a.0.cmp(&b.0));
-    if results.is_empty() && !errors.is_empty() {
+    if succeeded == 0 && !errors.is_empty() {
         if errors.len() == 1 {
             return Err(errors.remove(0).1);
         }

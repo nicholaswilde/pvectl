@@ -269,19 +269,21 @@ async fn run_list(args: TasksArgs, cfg: &ResolvedConfig, out: &mut dyn Write) ->
     });
 
     let results = join_all(futures).await;
+    let mut succeeded = 0usize;
     let mut all_tasks = Vec::new();
     let mut errors = Vec::new();
 
     for res in results {
         match res {
             Ok(entries) => {
+                succeeded += 1;
                 all_tasks.extend(filter_tasks(&entries, effective_status));
             }
             Err(e) => errors.push(e),
         }
     }
 
-    if all_tasks.is_empty() && !errors.is_empty() {
+    if succeeded == 0 && !errors.is_empty() {
         return Err(errors.remove(0));
     }
     for err in errors {

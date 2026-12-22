@@ -40,6 +40,18 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
             }
         }
     }
+    let service = match args.service.as_deref() {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "--service must not be empty".to_string(),
+                ));
+            }
+            Some(trimmed.to_string())
+        }
+        None => None,
+    };
     let coord = MultiNodeCoordinator::from_config(cfg);
     let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
     let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
@@ -50,25 +62,28 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
         let node_cfg = node_cfg.clone();
         let since_ref = since.as_deref();
         let until_ref = until.as_deref();
+        let service_ref = service.as_deref();
         let coord = &coord;
         async move {
             let _permit = sem.acquire().await.ok();
             let client = coord.client_for_node(&node_cfg)?;
             let entries = client
-                .get_syslog(&node_cfg.name, limit, since_ref, until_ref)
+                .get_syslog(&node_cfg.name, limit, since_ref, until_ref, service_ref)
                 .await?;
             Ok::<(String, Vec<LogEntry>), PvectlError>((node_cfg.name, entries))
         }
     });
 
     let results = join_all(tasks).await;
+    let mut succeeded = 0usize;
     let mut all_lines = Vec::new();
     let mut errors = Vec::new();
 
     for res in results {
         match res {
             Ok((node, entries)) => {
-                let filtered = filter_logs(&entries, args.level, args.service.as_deref());
+                succeeded += 1;
+                let filtered = filter_logs(&entries, args.level, None);
                 for e in filtered {
                     all_lines.push(NodeLogLine {
                         node: node.clone(),
@@ -81,7 +96,7 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
         }
     }
 
-    if all_lines.is_empty() && !errors.is_empty() {
+    if succeeded == 0 && !errors.is_empty() {
         return Err(errors.remove(0));
     }
     for err in errors {

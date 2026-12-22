@@ -2791,7 +2791,7 @@ pub struct LogsArgs {
     #[arg(long, value_enum)]
     pub level: Option<LogLevel>,
 
-    /// Filter syslog lines by service/tag substring
+    /// Filter syslog entries by systemd service name (forwarded to Proxmox API)
     #[arg(long)]
     pub service: Option<String>,
 
@@ -4824,7 +4824,7 @@ pub struct NodeJournalArgs {
     /// Limit to last N journal entries
     #[arg(
         long,
-        alias = "limit",
+        visible_alias = "limit",
         conflicts_with_all = ["since", "until", "startcursor", "endcursor"]
     )]
     pub lastentries: Option<usize>,
@@ -8900,6 +8900,16 @@ mod tests {
                 "expected valid journal args: {valid:?}"
             );
         }
+        // #115: node journal --help exposes --limit alias alongside --lastentries.
+        let mut cmd = Cli::command();
+        let node_cmd = cmd.find_subcommand_mut("node").unwrap();
+        let journal_cmd = node_cmd.find_subcommand_mut("journal").unwrap();
+        let help = journal_cmd.render_help().to_string();
+        assert!(help.contains("--lastentries"), "help:\n{help}");
+        assert!(
+            help.contains("limit") && help.contains("alias"),
+            "expected visible --limit alias in node journal help:\n{help}"
+        );
         // #87: wake --check-only conflicts with --force and --wait.
         for bad in [
             vec!["pvectl", "wake", "pve04", "--check-only", "--force"],

@@ -617,6 +617,7 @@ impl ProxmoxClient {
         limit: usize,
         since: Option<&str>,
         until: Option<&str>,
+        service: Option<&str>,
     ) -> Result<(Vec<LogEntry>, Option<usize>)> {
         let mut path = match start {
             Some(offset) => format!("nodes/{node}/syslog?start={offset}&limit={limit}"),
@@ -630,6 +631,13 @@ impl ProxmoxClient {
             path.push_str("&until=");
             path.push_str(&u.replace(' ', "%20"));
         }
+        if let Some(svc) = service {
+            let encoded = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("service", svc)
+                .finish();
+            path.push('&');
+            path.push_str(&encoded);
+        }
         let val = self.request_raw(Method::GET, &path, None).await?;
         let (entries, total) = Self::parse_log_page(val)?;
         Ok((entries, total.and_then(|n| usize::try_from(n).ok())))
@@ -642,15 +650,16 @@ impl ProxmoxClient {
         limit: usize,
         since: Option<&str>,
         until: Option<&str>,
+        service: Option<&str>,
     ) -> Result<Vec<LogEntry>> {
         let (entries, total) = self
-            .get_syslog_page(node, None, limit, since, until)
+            .get_syslog_page(node, None, limit, since, until, service)
             .await?;
         if let Some(total) = total {
             if limit > 0 && total > limit {
                 let tail_start = total - limit;
                 let (tail, _) = self
-                    .get_syslog_page(node, Some(tail_start), limit, since, until)
+                    .get_syslog_page(node, Some(tail_start), limit, since, until, service)
                     .await?;
                 return Ok(tail);
             }

@@ -1244,7 +1244,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subc
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from time" -f -a "get" -d 'Read node timezone and system time'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from time" -f -a "set" -d 'Set node timezone'
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from time" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l lastentries -d 'Limit to last N journal entries' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l lastentries -l limit -d 'Limit to last N journal entries' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l since -d 'Start time as UNIX epoch seconds, \'now\', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l until -d 'End time as UNIX epoch seconds, \'now\', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand node; and __fish_seen_subcommand_from journal" -l startcursor -d 'Journal start cursor' -r
@@ -1917,7 +1917,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand snap; and __fish_seen_subc
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l level -d 'Minimum severity level filter' -r -f -a "err\t''
 warn\t''
 info\t''"
-complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l service -d 'Filter syslog lines by service/tag substring' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l service -d 'Filter syslog entries by systemd service name (forwarded to Proxmox API)' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l limit -d 'Maximum log entries per node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l since -d 'Start time filter: \'now\', relative duration (e.g. \'0s\', \'30m\', \'1h\', \'2d\'), \'YYYY-MM-DD[ HH:MM:SS]\', or \'all\' (defaults to config \'[defaults].logs_since\' or \'1h\')' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l until -d 'End time filter: \'now\', relative duration (e.g. \'0s\', \'30m\', \'1h\', \'2d\'), or \'YYYY-MM-DD[ HH:MM:SS]\'' -r

@@ -3842,6 +3842,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         }
         'pvectl;node;journal' {
             [CompletionResult]::new('--lastentries', '--lastentries', [CompletionResultType]::ParameterName, 'Limit to last N journal entries')
+            [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Limit to last N journal entries')
             [CompletionResult]::new('--since', '--since', [CompletionResultType]::ParameterName, 'Start time as UNIX epoch seconds, ''now'', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]')
             [CompletionResult]::new('--until', '--until', [CompletionResultType]::ParameterName, 'End time as UNIX epoch seconds, ''now'', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]')
             [CompletionResult]::new('--startcursor', '--startcursor', [CompletionResultType]::ParameterName, 'Journal start cursor')
@@ -8012,7 +8013,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         }
         'pvectl;logs' {
             [CompletionResult]::new('--level', '--level', [CompletionResultType]::ParameterName, 'Minimum severity level filter')
-            [CompletionResult]::new('--service', '--service', [CompletionResultType]::ParameterName, 'Filter syslog lines by service/tag substring')
+            [CompletionResult]::new('--service', '--service', [CompletionResultType]::ParameterName, 'Filter syslog entries by systemd service name (forwarded to Proxmox API)')
             [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Maximum log entries per node')
             [CompletionResult]::new('--since', '--since', [CompletionResultType]::ParameterName, 'Start time filter: ''now'', relative duration (e.g. ''0s'', ''30m'', ''1h'', ''2d''), ''YYYY-MM-DD[ HH:MM:SS]'', or ''all'' (defaults to config ''[defaults].logs_since'' or ''1h'')')
             [CompletionResult]::new('--until', '--until', [CompletionResultType]::ParameterName, 'End time filter: ''now'', relative duration (e.g. ''0s'', ''30m'', ''1h'', ''2d''), or ''YYYY-MM-DD[ HH:MM:SS]''')

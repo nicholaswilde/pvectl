@@ -4718,6 +4718,7 @@ esac
 (journal)
 _arguments "${_arguments_options[@]}" : \
 '(--since --until --startcursor --endcursor)--lastentries=[Limit to last N journal entries]:LASTENTRIES:_default' \
+'(--since --until --startcursor --endcursor)--limit=[Limit to last N journal entries]:LASTENTRIES:_default' \
 '(--startcursor)--since=[Start time as UNIX epoch seconds, '\''now'\'', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:SINCE:_default' \
 '(--endcursor)--until=[End time as UNIX epoch seconds, '\''now'\'', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:UNTIL:_default' \
 '(--since)--startcursor=[Journal start cursor]:STARTCURSOR:_default' \
@@ -10262,7 +10263,7 @@ esac
 (logs)
 _arguments "${_arguments_options[@]}" : \
 '--level=[Minimum severity level filter]:LEVEL:(err warn info)' \
-'--service=[Filter syslog lines by service/tag substring]:SERVICE:_default' \
+'--service=[Filter syslog entries by systemd service name (forwarded to Proxmox API)]:SERVICE:_default' \
 '--limit=[Maximum log entries per node]:LIMIT:_default' \
 '--since=[Start time filter\: '\''now'\'', relative duration (e.g. '\''0s'\'', '\''30m'\'', '\''1h'\'', '\''2d'\''), '\''YYYY-MM-DD\[ HH\:MM\:SS\]'\'', or '\''all'\'' (defaults to config '\''\[defaults\].logs_since'\'' or '\''1h'\'')]:SINCE:_default' \
 '--until=[End time filter\: '\''now'\'', relative duration (e.g. '\''0s'\'', '\''30m'\'', '\''1h'\'', '\''2d'\''), or '\''YYYY-MM-DD\[ HH\:MM\:SS\]'\'']:UNTIL:_default' \

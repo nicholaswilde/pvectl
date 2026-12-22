@@ -305,15 +305,19 @@ impl MultiNodeCoordinator {
         });
 
         let results = join_all(tasks).await;
+        let mut succeeded = 0usize;
         let mut items = Vec::new();
         let mut errors = Vec::new();
         for res in results {
             match res {
-                Ok(v) => items.push(v),
+                Ok(v) => {
+                    succeeded += 1;
+                    items.push(v);
+                }
                 Err(e) => errors.push(e),
             }
         }
-        if items.is_empty() && !errors.is_empty() {
+        if succeeded == 0 && !errors.is_empty() {
             return Err(errors.remove(0));
         }
         let warnings = errors.into_iter().map(|e| e.to_string()).collect();
@@ -432,6 +436,7 @@ impl MultiNodeCoordinator {
         });
 
         let results = join_all(tasks).await;
+        let mut succeeded = 0usize;
         let mut seen: HashSet<(String, u64)> = HashSet::new();
         let mut guests = Vec::new();
         let mut errors = Vec::new();
@@ -440,6 +445,7 @@ impl MultiNodeCoordinator {
         for res in results {
             match res {
                 Ok((list, used_cache)) => {
+                    succeeded += 1;
                     any_from_cache |= used_cache;
                     for g in list {
                         if seen.insert((g.node.clone(), g.vmid)) {
@@ -451,7 +457,7 @@ impl MultiNodeCoordinator {
             }
         }
 
-        if guests.is_empty() && !errors.is_empty() {
+        if succeeded == 0 && !errors.is_empty() {
             return Err(errors.remove(0));
         }
 
@@ -688,6 +694,7 @@ impl MultiNodeCoordinator {
         });
 
         let results = join_all(tasks).await;
+        let mut succeeded = 0usize;
         let mut clusters: Vec<ClusterTarget> = Vec::new();
         let mut key_to_idx: HashMap<String, usize> = HashMap::new();
         let mut warnings = Vec::new();
@@ -696,6 +703,7 @@ impl MultiNodeCoordinator {
         for (node_cfg, res) in node_list.into_iter().zip(results) {
             match res {
                 Ok(entries) => {
+                    succeeded += 1;
                     let status = ClusterStatus::from_entries(&entries);
                     let (label, key, clustered, members) = if status.clustered {
                         let label = status
@@ -736,6 +744,7 @@ impl MultiNodeCoordinator {
                     errors.push(err);
                 }
                 Err(_) => {
+                    succeeded += 1;
                     // Non-reachability errors (e.g. narrow token lacking /cluster/status permission)
                     // fall back to treating the node as a singleton target so the requested endpoint
                     // is still attempted.
@@ -758,7 +767,7 @@ impl MultiNodeCoordinator {
             }
         }
 
-        if clusters.is_empty() && !errors.is_empty() {
+        if succeeded == 0 && !errors.is_empty() {
             return Err(errors.remove(0));
         }
         Ok((clusters, warnings))
@@ -813,12 +822,14 @@ impl MultiNodeCoordinator {
         });
 
         let results = join_all(tasks).await;
+        let mut succeeded = 0usize;
         let mut items = Vec::new();
         let mut errors = Vec::new();
 
         for res in results {
             match res {
                 Ok((pair, local_warnings)) => {
+                    succeeded += 1;
                     warnings.extend(local_warnings);
                     items.push(pair);
                 }
@@ -829,7 +840,7 @@ impl MultiNodeCoordinator {
             }
         }
 
-        if items.is_empty() && !errors.is_empty() {
+        if succeeded == 0 && !errors.is_empty() {
             return Err(errors.remove(0));
         }
         warnings.extend(errors.into_iter().map(|e| e.to_string()));
