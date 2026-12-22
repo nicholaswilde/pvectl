@@ -4586,7 +4586,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA managed resources')
-            [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List HA failover groups')
+            [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List HA failover groups (defaults to listing groups)')
             [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)')
             [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Add a guest to HA management')
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an HA managed resource')
@@ -4621,11 +4621,41 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
             [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate HA failover groups across all independent clusters and standalone nodes')
+            [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
+            [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA failover groups')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;cluster;ha;groups;ls' {
+            [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
+            [CompletionResult]::new('-n', '-n', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('--node', '--node', [CompletionResultType]::ParameterName, 'Filter or target a specific Proxmox node')
+            [CompletionResult]::new('-o', '-o', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--output', '--output', [CompletionResultType]::ParameterName, 'Output format')
+            [CompletionResult]::new('--concurrency', '--concurrency', [CompletionResultType]::ParameterName, 'Maximum concurrent node/guest requests')
+            [CompletionResult]::new('-t', '-t', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
+            [CompletionResult]::new('--timeout', '--timeout', [CompletionResultType]::ParameterName, 'Request/operation timeout in seconds (0 disables timeout)')
             [CompletionResult]::new('--all', '--all', [CompletionResultType]::ParameterName, 'Aggregate results across all independent clusters and standalone nodes')
             [CompletionResult]::new('-k', '-k', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('--insecure', '--insecure', [CompletionResultType]::ParameterName, 'Accept self-signed Proxmox TLS certificates')
             [CompletionResult]::new('-h', '-h', [CompletionResultType]::ParameterName, 'Print help')
             [CompletionResult]::new('--help', '--help', [CompletionResultType]::ParameterName, 'Print help')
+            break
+        }
+        'pvectl;cluster;ha;groups;help' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA failover groups')
+            [CompletionResult]::new('help', 'help', [CompletionResultType]::ParameterValue, 'Print this message or the help of the given subcommand(s)')
+            break
+        }
+        'pvectl;cluster;ha;groups;help;ls' {
+            break
+        }
+        'pvectl;cluster;ha;groups;help;help' {
             break
         }
         'pvectl;cluster;ha;rules' {
@@ -4826,7 +4856,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         }
         'pvectl;cluster;ha;help' {
             [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA managed resources')
-            [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List HA failover groups')
+            [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List HA failover groups (defaults to listing groups)')
             [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)')
             [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Add a guest to HA management')
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an HA managed resource')
@@ -4838,6 +4868,10 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;cluster;ha;help;groups' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA failover groups')
+            break
+        }
+        'pvectl;cluster;ha;help;groups;ls' {
             break
         }
         'pvectl;cluster;ha;help;rules' {
@@ -5633,7 +5667,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         }
         'pvectl;cluster;help;ha' {
             [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA managed resources')
-            [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List HA failover groups')
+            [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List HA failover groups (defaults to listing groups)')
             [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)')
             [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Add a guest to HA management')
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an HA managed resource')
@@ -5644,6 +5678,10 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;cluster;help;ha;groups' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA failover groups')
+            break
+        }
+        'pvectl;cluster;help;ha;groups;ls' {
             break
         }
         'pvectl;cluster;help;ha;rules' {
@@ -8015,7 +8053,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             [CompletionResult]::new('--level', '--level', [CompletionResultType]::ParameterName, 'Minimum severity level filter')
             [CompletionResult]::new('--service', '--service', [CompletionResultType]::ParameterName, 'Filter syslog entries by systemd service name (forwarded to Proxmox API)')
             [CompletionResult]::new('--limit', '--limit', [CompletionResultType]::ParameterName, 'Maximum log entries per node')
-            [CompletionResult]::new('--since', '--since', [CompletionResultType]::ParameterName, 'Start time filter: ''now'', relative duration (e.g. ''0s'', ''30m'', ''1h'', ''2d''), ''YYYY-MM-DD[ HH:MM:SS]'', or ''all'' (defaults to config ''[defaults].logs_since'' or ''1h'')')
+            [CompletionResult]::new('--since', '--since', [CompletionResultType]::ParameterName, 'Start time filter: ''now'', relative duration (e.g. ''0s'', ''30m'', ''1h'', ''2d''), ''YYYY-MM-DD[ HH:MM:SS]'', or ''all'' (defaults to config ''[defaults].logs_since'' or ''1h''; ''all'' scans the full Proxmox journal and may time out on large journals—prefer a bounded window or increase -t/--timeout)')
             [CompletionResult]::new('--until', '--until', [CompletionResultType]::ParameterName, 'End time filter: ''now'', relative duration (e.g. ''0s'', ''30m'', ''1h'', ''2d''), or ''YYYY-MM-DD[ HH:MM:SS]''')
             [CompletionResult]::new('-C', '-C ', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
             [CompletionResult]::new('--config', '--config', [CompletionResultType]::ParameterName, 'Explicit configuration file path')
@@ -9489,7 +9527,7 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
         }
         'pvectl;help;cluster;ha' {
             [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA managed resources')
-            [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List HA failover groups')
+            [CompletionResult]::new('groups', 'groups', [CompletionResultType]::ParameterValue, 'List HA failover groups (defaults to listing groups)')
             [CompletionResult]::new('rules', 'rules', [CompletionResultType]::ParameterValue, 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)')
             [CompletionResult]::new('add', 'add', [CompletionResultType]::ParameterValue, 'Add a guest to HA management')
             [CompletionResult]::new('update', 'update', [CompletionResultType]::ParameterValue, 'Update an HA managed resource')
@@ -9500,6 +9538,10 @@ Register-ArgumentCompleter -Native -CommandName 'pvectl' -ScriptBlock {
             break
         }
         'pvectl;help;cluster;ha;groups' {
+            [CompletionResult]::new('ls', 'ls', [CompletionResultType]::ParameterValue, 'List HA failover groups')
+            break
+        }
+        'pvectl;help;cluster;ha;groups;ls' {
             break
         }
         'pvectl;help;cluster;ha;rules' {

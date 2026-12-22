@@ -14,40 +14,40 @@ use pvectl::cli::{
     CephPoolRmArgs, CephPoolsArgs, CephPoolsCommands, Cli, CloudinitDumpType, ClusterArgs,
     ClusterBackupCreateArgs, ClusterBackupLsArgs, ClusterBackupScheduleArgs,
     ClusterBackupScheduleCommands, ClusterBackupUpdateArgs, ClusterCommands, ClusterCreateArgs,
-    ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands, ClusterHaRulesArgs, ClusterHaUpdateArgs,
-    ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs, ClusterMappingCommands,
-    ClusterMappingKind, ClusterMappingKindArgs, ClusterMappingSetArgs, ClusterMetricCreateArgs,
-    ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands, ClusterNotificationsArgs,
-    ClusterNotificationsCommands, ClusterOptionsArgs, ClusterOptionsCommands,
-    ClusterOptionsSetArgs, ClusterPoolArgs, ClusterPoolCommands, ClusterPoolUpdateArgs,
-    ClusterReplicationArgs, ClusterReplicationCommands, ClusterReplicationCreateArgs,
-    ClusterReplicationUpdateArgs, ClusterResourceType, ClusterResourcesArgs, Commands, ConsoleType,
-    CtArgs, CtBackupArgs, CtCommands, CtConvertArgs, CtCreateArgs, CtExportArgs, CtMountAddArgs,
-    CtMountArgs, CtMountCommands, CtMoveVolumeArgs, CtRestoreArgs, ExecArgs, ExportCompress,
-    FirewallAliasCreateArgs, FirewallAliasRmArgs, FirewallAliasUpdateArgs, FirewallAliasesArgs,
-    FirewallAliasesCommands, FirewallArgs, FirewallCommands, FirewallGroupRulesArgs,
-    FirewallGroupRulesCommands, FirewallGroupsArgs, FirewallGroupsCommands,
-    FirewallIpsetAddEntryArgs, FirewallIpsetArgs, FirewallIpsetCommands, FirewallIpsetCreateArgs,
-    FirewallIpsetEntriesArgs, FirewallIpsetRmArgs, FirewallIpsetRmEntryArgs, FirewallLogArgs,
-    FirewallOptionsArgs, FirewallOptionsCommands, FirewallOptionsSetArgs, FirewallReadTargetArgs,
-    FirewallRuleAddArgs, FirewallRulePayloadArgs, FirewallRuleRmArgs, FirewallRulesArgs,
-    FirewallRulesCommands, FirewallScope, FirewallTargetArgs, GuestBackupArgs, GuestCloneArgs,
-    GuestConsoleArgs, GuestMigrateArgs, GuestNetAddArgs, GuestNetArgs, GuestNetCommands,
-    GuestPendingArgs, GuestPowerArgs, GuestResizeArgs, GuestRmArgs, GuestSetArgs, GuestStatsArgs,
-    GuestTagArgs, GuestTagCommands, GuestTypeFilter, GuestWaitArgs, IpArgs, LogLevel, LogsArgs,
-    LsArgs, NodeAptArgs, NodeAptCommands, NodeArgs, NodeCertArgs, NodeCertCommands,
-    NodeCertUploadArgs, NodeCommands, NodeDisksArgs, NodeDisksCommands, NodeDisksLsArgs,
-    NodeDisksSmartArgs, NodeDisksWipeArgs, NodeDisksZfsArgs, NodeDisksZfsCommands,
-    NodeDisksZfsCreateArgs, NodeDnsArgs, NodeDnsCommands, NodeDnsSetArgs, NodeExecArgs,
-    NodeHostsArgs, NodeHostsCommands, NodeHostsSetArgs, NodeJournalArgs, NodeNetArgs,
-    NodeNetBondArgs, NodeNetBridgeArgs, NodeNetCommands, NodeNetUpdateArgs, NodePciArgs,
-    NodePowerArgs, NodePowerCommands, NodePullArgs, NodePushArgs, NodeRepoArgs, NodeRepoCommands,
-    NodeServiceActionArgs, NodeServicesArgs, NodeServicesCommands, NodeStatsArgs,
-    NodeSubscriptionArgs, NodeSubscriptionCommands, NodeTimeArgs, NodeTimeCommands, NodeUsbArgs,
-    PullArgs, PushArgs, ResolveArgs, ResourceTypeFilter, RrdTimeframe, SdnArgs, SdnCommands,
-    SdnVnetCreateArgs, SdnVnetsArgs, SdnVnetsCommands, SdnZoneCreateArgs, SdnZonesArgs,
-    SdnZonesCommands, SnapArgs, SnapCommands, StatusFilter, StorageArgs, StorageCommands,
-    StorageContentArgs, StorageDefAddArgs, StorageDefUpdateArgs, StorageDefsArgs,
+    ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands, ClusterHaGroupsArgs, ClusterHaRulesArgs,
+    ClusterHaUpdateArgs, ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs,
+    ClusterMappingCommands, ClusterMappingKind, ClusterMappingKindArgs, ClusterMappingSetArgs,
+    ClusterMetricCreateArgs, ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands,
+    ClusterNotificationsArgs, ClusterNotificationsCommands, ClusterOptionsArgs,
+    ClusterOptionsCommands, ClusterOptionsSetArgs, ClusterPoolArgs, ClusterPoolCommands,
+    ClusterPoolUpdateArgs, ClusterReplicationArgs, ClusterReplicationCommands,
+    ClusterReplicationCreateArgs, ClusterReplicationUpdateArgs, ClusterResourceType,
+    ClusterResourcesArgs, Commands, ConsoleType, CtArgs, CtBackupArgs, CtCommands, CtConvertArgs,
+    CtCreateArgs, CtExportArgs, CtMountAddArgs, CtMountArgs, CtMountCommands, CtMoveVolumeArgs,
+    CtRestoreArgs, ExecArgs, ExportCompress, FirewallAliasCreateArgs, FirewallAliasRmArgs,
+    FirewallAliasUpdateArgs, FirewallAliasesArgs, FirewallAliasesCommands, FirewallArgs,
+    FirewallCommands, FirewallGroupRulesArgs, FirewallGroupRulesCommands, FirewallGroupsArgs,
+    FirewallGroupsCommands, FirewallIpsetAddEntryArgs, FirewallIpsetArgs, FirewallIpsetCommands,
+    FirewallIpsetCreateArgs, FirewallIpsetEntriesArgs, FirewallIpsetRmArgs,
+    FirewallIpsetRmEntryArgs, FirewallLogArgs, FirewallOptionsArgs, FirewallOptionsCommands,
+    FirewallOptionsSetArgs, FirewallReadTargetArgs, FirewallRuleAddArgs, FirewallRulePayloadArgs,
+    FirewallRuleRmArgs, FirewallRulesArgs, FirewallRulesCommands, FirewallScope,
+    FirewallTargetArgs, GuestBackupArgs, GuestCloneArgs, GuestConsoleArgs, GuestMigrateArgs,
+    GuestNetAddArgs, GuestNetArgs, GuestNetCommands, GuestPendingArgs, GuestPowerArgs,
+    GuestResizeArgs, GuestRmArgs, GuestSetArgs, GuestStatsArgs, GuestTagArgs, GuestTagCommands,
+    GuestTypeFilter, GuestWaitArgs, IpArgs, LogLevel, LogsArgs, LsArgs, NodeAptArgs,
+    NodeAptCommands, NodeArgs, NodeCertArgs, NodeCertCommands, NodeCertUploadArgs, NodeCommands,
+    NodeDisksArgs, NodeDisksCommands, NodeDisksLsArgs, NodeDisksSmartArgs, NodeDisksWipeArgs,
+    NodeDisksZfsArgs, NodeDisksZfsCommands, NodeDisksZfsCreateArgs, NodeDnsArgs, NodeDnsCommands,
+    NodeDnsSetArgs, NodeExecArgs, NodeHostsArgs, NodeHostsCommands, NodeHostsSetArgs,
+    NodeJournalArgs, NodeNetArgs, NodeNetBondArgs, NodeNetBridgeArgs, NodeNetCommands,
+    NodeNetUpdateArgs, NodePciArgs, NodePowerArgs, NodePowerCommands, NodePullArgs, NodePushArgs,
+    NodeRepoArgs, NodeRepoCommands, NodeServiceActionArgs, NodeServicesArgs, NodeServicesCommands,
+    NodeStatsArgs, NodeSubscriptionArgs, NodeSubscriptionCommands, NodeTimeArgs, NodeTimeCommands,
+    NodeUsbArgs, PullArgs, PushArgs, ResolveArgs, ResourceTypeFilter, RrdTimeframe, SdnArgs,
+    SdnCommands, SdnVnetCreateArgs, SdnVnetsArgs, SdnVnetsCommands, SdnZoneCreateArgs,
+    SdnZonesArgs, SdnZonesCommands, SnapArgs, SnapCommands, StatusFilter, StorageArgs,
+    StorageCommands, StorageContentArgs, StorageDefAddArgs, StorageDefUpdateArgs, StorageDefsArgs,
     StorageDownloadArgs, StoragePruneBackupsArgs, StorageRmArgs, StorageScanArgs, StorageScanType,
     StorageUploadArgs, StorageUploadContent, TaskStatusFilter, TasksArgs, TasksCommands,
     TemplatesArgs, TemplatesCommands, TemplatesPruneArgs, TemplatesRefreshArgs,
@@ -12974,7 +12974,7 @@ async fn test_tier2_cluster_day2() {
         }),
         ClusterCommands::Ha(ClusterHaArgs {
             all: false,
-            command: Some(ClusterHaCommands::Groups(AllClustersArgs::default())),
+            command: Some(ClusterHaCommands::Groups(ClusterHaGroupsArgs::default())),
         }),
         ClusterCommands::Ha(ClusterHaArgs {
             all: false,
@@ -18010,7 +18010,7 @@ insecure = true
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Ha(ClusterHaArgs {
                     all: false,
-                    command: Some(ClusterHaCommands::Groups(AllClustersArgs::default())),
+                    command: Some(ClusterHaCommands::Groups(ClusterHaGroupsArgs::default())),
                 }),
             }),
             cfg_path.clone(),
@@ -18033,7 +18033,7 @@ insecure = true
             Commands::Cluster(ClusterArgs {
                 command: ClusterCommands::Ha(ClusterHaArgs {
                     all: true,
-                    command: Some(ClusterHaCommands::Groups(AllClustersArgs::default())),
+                    command: Some(ClusterHaCommands::Groups(ClusterHaGroupsArgs::default())),
                 }),
             }),
             cfg_path.clone(),
@@ -18134,7 +18134,7 @@ async fn test_multi_cluster_all_fanout_remaining_views() {
             (
                 "/api2/json/cluster/ha/groups",
                 json!([{ "group": format!("grp-{tag}"), "nodes": "pve01" }]),
-                1,
+                2,
             ),
             (
                 "/api2/json/pools",
@@ -18285,6 +18285,7 @@ token_env = "{env_name}"
         vec!["cluster", "status", "--all"],
         vec!["cluster", "ha", "--all"],
         vec!["cluster", "ha", "groups", "--all"],
+        vec!["cluster", "ha", "groups", "ls", "--all"],
         vec!["cluster", "pool", "--all"],
         vec!["cluster", "pool", "show", "prod", "--all"],
         vec!["cluster", "mapping", "pci", "--all"],
@@ -20530,6 +20531,128 @@ async fn test_issue_114_ha_rule_update_rejects_empty_fields_without_http() {
         );
     }
     assert!(server.received_requests().await.unwrap().is_empty());
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_cluster_ha_groups_ls_and_list_subcommands() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_HA_GROUPS_LS_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ha/groups"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "group": "prod", "nodes": "pve01:2" }]
+        })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = write_cfg(dir.path(), &server.uri(), env_name, "json", false);
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    for argv in [
+        vec![
+            "pvectl", "--config", cfg_s, "-n", "pve04", "cluster", "ha", "groups",
+        ],
+        vec![
+            "pvectl", "--config", cfg_s, "-n", "pve04", "cluster", "ha", "groups", "ls",
+        ],
+        vec![
+            "pvectl", "--config", cfg_s, "-n", "pve04", "cluster", "ha", "groups", "list",
+        ],
+    ] {
+        let cli = Cli::try_parse_from(argv).unwrap();
+        let mut out = Vec::new();
+        pvectl::run(cli, &mut out).await.unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(val.as_array().unwrap().len(), 1);
+        assert_eq!(val[0]["group"], "prod");
+    }
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_logs_since_all_timeout_emits_hint() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_LOGS_TIMEOUT_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!test=secret-token");
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/syslog"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_secs(2))
+                .set_body_json(json!({ "data": [], "total": 0 })),
+        )
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[defaults]
+output = "json"
+timeout_secs = 1
+
+[[nodes]]
+name = "pve01"
+api_url = "{}"
+token_env = "{env_name}"
+"#,
+            server.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    // --since all timeout emits actionable hint
+    let cli_all = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "-n", "pve01", "-t", "1", "logs", "--since", "all",
+    ])
+    .unwrap();
+    let err_all = pvectl::run(cli_all, &mut Vec::new()).await.unwrap_err();
+    let msg_all = err_all.to_string();
+    assert!(
+        msg_all.contains("network error talking to node 'pve01'"),
+        "unexpected error: {msg_all}"
+    );
+    assert!(
+        msg_all.contains("--since all") && msg_all.contains("-t`/`--timeout"),
+        "missing timeout hint: {msg_all}"
+    );
+
+    // Bounded --since 1h timeout does NOT emit --since all hint
+    let cli_bounded = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "-n", "pve01", "-t", "1", "logs", "--since", "1h",
+    ])
+    .unwrap();
+    let err_bounded = pvectl::run(cli_bounded, &mut Vec::new()).await.unwrap_err();
+    let msg_bounded = err_bounded.to_string();
+    assert!(
+        msg_bounded.contains("network error talking to node 'pve01'"),
+        "unexpected error: {msg_bounded}"
+    );
+    assert!(
+        !msg_bounded.contains("--since all"),
+        "unexpected hint for bounded --since: {msg_bounded}"
+    );
 
     unsafe {
         std::env::remove_var(env_name);

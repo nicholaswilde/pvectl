@@ -92,7 +92,7 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
                     });
                 }
             }
-            Err(e) => errors.push(e),
+            Err(e) => errors.push(enrich_unbounded_since_timeout(e, since.is_none())),
         }
     }
 
@@ -115,6 +115,25 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
         rows,
         &all_lines,
     )
+}
+
+fn is_timeout_error(err: &PvectlError) -> bool {
+    match err {
+        PvectlError::Timeout { .. } => true,
+        PvectlError::Network { source, .. } => source.is_timeout(),
+        PvectlError::Api { status, .. } => matches!(*status, 504 | 596),
+        _ => false,
+    }
+}
+
+fn enrich_unbounded_since_timeout(err: PvectlError, unbounded_since: bool) -> PvectlError {
+    if unbounded_since && is_timeout_error(&err) {
+        PvectlError::Other(format!(
+            "{err} (hint: `--since all` scans the full Proxmox journal and may time out on large journals; use a bounded `--since` window such as `--since 24h` or increase `-t`/`--timeout`)"
+        ))
+    } else {
+        err
+    }
 }
 
 /// Parse a non-negative relative duration (`0s`, `30s`, `15m`, `1h`, `2d`) into a `chrono::Duration`.
@@ -427,5 +446,61 @@ mod tests {
                 PvectlError::InvalidInput(_)
             ));
         }
+    }
+
+    #[test]
+    fn test_enrich_unbounded_since_timeout() {
+        let timeout = PvectlError::Timeout {
+            secs: 30,
+            context: "syslog".to_string(),
+        };
+        let enriched = enrich_unbounded_since_timeout(timeout, true);
+        let msg = enriched.to_string();
+        assert!(msg.contains("--since all"), "unexpected msg: {msg}");
+        assert!(msg.contains("-t`/`--timeout"), "unexpected msg: {msg}");
+
+        for status in [504u16, 596] {
+            let api = PvectlError::Api {
+                node: "pve01".to_string(),
+                status,
+                message: "timeout".to_string(),
+            };
+            let msg = enrich_unbounded_since_timeout(api, true).to_string();
+            assert!(msg.contains("--since all"), "status {status}: {msg}");
+        }
+
+        // Bounded --since leaves timeout errors untouched
+        let bounded = enrich_unbounded_since_timeout(
+            PvectlError::Timeout {
+                secs: 30,
+                context: "syslog".to_string(),
+            },
+            false,
+        );
+        assert!(matches!(bounded, PvectlError::Timeout { .. }));
+
+        // Non-timeout errors remain untouched even with unbounded --since
+        let api_500 = enrich_unbounded_since_timeout(
+            PvectlError::Api {
+                node: "pve01".to_string(),
+                status: 500,
+                message: "boom".to_string(),
+            },
+            true,
+        );
+        assert!(matches!(api_500, PvectlError::Api { status: 500, .. }));
+
+        let auth = enrich_unbounded_since_timeout(
+            PvectlError::Auth {
+                node: "pve01".to_string(),
+                message: "denied".to_string(),
+            },
+            true,
+        );
+        assert!(matches!(auth, PvectlError::Auth { .. }));
+
+        let invalid =
+            enrich_unbounded_since_timeout(PvectlError::InvalidInput("bad".to_string()), true);
+        assert!(matches!(invalid, PvectlError::InvalidInput(_)));
     }
 }

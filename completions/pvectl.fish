@@ -1363,7 +1363,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_s
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "ls" -d 'List HA managed resources'
-complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "groups" -d 'List HA failover groups'
+complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "groups" -d 'List HA failover groups (defaults to listing groups)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "rules" -d 'Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "add" -d 'Add a guest to HA management'
 complete -c pvectl -n "__fish_pvectl_using_subcommand cluster; and __fish_seen_subcommand_from ha" -f -a "update" -d 'Update an HA managed resource'
@@ -1919,7 +1919,7 @@ warn\t''
 info\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l service -d 'Filter syslog entries by systemd service name (forwarded to Proxmox API)' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l limit -d 'Maximum log entries per node' -r
-complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l since -d 'Start time filter: \'now\', relative duration (e.g. \'0s\', \'30m\', \'1h\', \'2d\'), \'YYYY-MM-DD[ HH:MM:SS]\', or \'all\' (defaults to config \'[defaults].logs_since\' or \'1h\')' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l since -d 'Start time filter: \'now\', relative duration (e.g. \'0s\', \'30m\', \'1h\', \'2d\'), \'YYYY-MM-DD[ HH:MM:SS]\', or \'all\' (defaults to config \'[defaults].logs_since\' or \'1h\'; \'all\' scans the full Proxmox journal and may time out on large journals—prefer a bounded window or increase -t/--timeout)' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -l until -d 'End time filter: \'now\', relative duration (e.g. \'0s\', \'30m\', \'1h\', \'2d\'), or \'YYYY-MM-DD[ HH:MM:SS]\'' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand logs" -s n -l node -d 'Filter or target a specific Proxmox node' -r

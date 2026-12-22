@@ -1844,8 +1844,8 @@ pub enum ClusterHaCommands {
     /// List HA managed resources
     #[command(alias = "list")]
     Ls(AllClustersArgs),
-    /// List HA failover groups
-    Groups(AllClustersArgs),
+    /// List HA failover groups (defaults to listing groups)
+    Groups(ClusterHaGroupsArgs),
     /// Manage HA affinity rules (Proxmox VE 9+; defaults to listing rules)
     Rules(ClusterHaRulesArgs),
     /// Add a guest to HA management
@@ -1892,6 +1892,25 @@ pub struct ClusterHaAddArgs {
     /// Extra Proxmox HA parameters as `key=value`
     #[arg(long = "extra", value_name = "KEY=VAL")]
     pub extra: Vec<String>,
+}
+
+/// Arguments for `pvectl cluster ha groups`.
+#[derive(Args, Debug, Clone, Default)]
+pub struct ClusterHaGroupsArgs {
+    /// Aggregate HA failover groups across all independent clusters and standalone nodes
+    #[arg(long)]
+    pub all: bool,
+
+    #[command(subcommand)]
+    pub command: Option<ClusterHaGroupsCommands>,
+}
+
+/// Subcommands for `pvectl cluster ha groups`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum ClusterHaGroupsCommands {
+    /// List HA failover groups
+    #[command(alias = "list")]
+    Ls(AllClustersArgs),
 }
 
 /// Arguments for `pvectl cluster ha rules`.
@@ -2799,7 +2818,7 @@ pub struct LogsArgs {
     #[arg(long, default_value_t = 50)]
     pub limit: usize,
 
-    /// Start time filter: 'now', relative duration (e.g. '0s', '30m', '1h', '2d'), 'YYYY-MM-DD[ HH:MM:SS]', or 'all' (defaults to config '[defaults].logs_since' or '1h')
+    /// Start time filter: 'now', relative duration (e.g. '0s', '30m', '1h', '2d'), 'YYYY-MM-DD[ HH:MM:SS]', or 'all' (defaults to config '[defaults].logs_since' or '1h'; 'all' scans the full Proxmox journal and may time out on large journals—prefer a bounded window or increase -t/--timeout)
     #[arg(long)]
     pub since: Option<String>,
 
@@ -8109,6 +8128,117 @@ mod tests {
             })
         ));
         assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "ha", "groups"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Groups(ClusterHaGroupsArgs {
+                        all: false,
+                        command: None,
+                    })),
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "ha", "groups", "ls"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Groups(ClusterHaGroupsArgs {
+                        all: false,
+                        command: Some(ClusterHaGroupsCommands::Ls(AllClustersArgs { all: false })),
+                    })),
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "ha", "groups", "list"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Groups(ClusterHaGroupsArgs {
+                        all: false,
+                        command: Some(ClusterHaGroupsCommands::Ls(AllClustersArgs { all: false })),
+                    })),
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "ha", "groups", "--all"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Groups(ClusterHaGroupsArgs {
+                        all: true,
+                        command: None,
+                    })),
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "ha", "groups", "ls", "--all"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Groups(ClusterHaGroupsArgs {
+                        all: false,
+                        command: Some(ClusterHaGroupsCommands::Ls(AllClustersArgs { all: true })),
+                    })),
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "ha", "groups", "--all", "ls"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: false,
+                    command: Some(ClusterHaCommands::Groups(ClusterHaGroupsArgs {
+                        all: true,
+                        command: Some(ClusterHaGroupsCommands::Ls(AllClustersArgs { all: false })),
+                    })),
+                })
+            })
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["pvectl", "cluster", "ha", "--all", "groups", "ls"])
+                .unwrap()
+                .command,
+            Commands::Cluster(ClusterArgs {
+                command: ClusterCommands::Ha(ClusterHaArgs {
+                    all: true,
+                    command: Some(ClusterHaCommands::Groups(ClusterHaGroupsArgs {
+                        all: false,
+                        command: Some(ClusterHaGroupsCommands::Ls(AllClustersArgs { all: false })),
+                    })),
+                })
+            })
+        ));
+        let mut cmd = Cli::command();
+        let logs_cmd = cmd.find_subcommand_mut("logs").unwrap();
+        let mut help_buf = Vec::new();
+        logs_cmd.write_long_help(&mut help_buf).unwrap();
+        let help = String::from_utf8(help_buf).unwrap();
+        assert!(
+            help.contains("full Proxmox journal"),
+            "unexpected logs help: {help}"
+        );
+        assert!(
+            help.contains("-t/--timeout"),
+            "unexpected logs help: {help}"
+        );
+        assert!(matches!(
             Cli::try_parse_from(["pvectl", "cluster", "ha", "rules", "ls", "--all"])
                 .unwrap()
                 .command,
@@ -9214,6 +9344,7 @@ mod tests {
             &["pvectl", "cluster", "ha", "--all"],
             &["pvectl", "cluster", "ha", "ls", "--all"],
             &["pvectl", "cluster", "ha", "groups", "--all"],
+            &["pvectl", "cluster", "ha", "groups", "ls", "--all"],
             &["pvectl", "cluster", "pool", "--all"],
             &["pvectl", "cluster", "pool", "ls", "--all"],
             &["pvectl", "cluster", "pool", "show", "prod", "--all"],

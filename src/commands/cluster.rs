@@ -9,10 +9,10 @@ use crate::cli::{
     AllClustersArgs, ClusterArgs, ClusterBackupCreateArgs, ClusterBackupLsArgs,
     ClusterBackupScheduleArgs, ClusterBackupScheduleCommands, ClusterBackupUpdateArgs,
     ClusterCommands, ClusterCreateArgs, ClusterHaAddArgs, ClusterHaArgs, ClusterHaCommands,
-    ClusterHaRuleAddArgs, ClusterHaRuleUpdateArgs, ClusterHaRulesCommands, ClusterHaUpdateArgs,
-    ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs, ClusterMappingCommands,
-    ClusterMappingKind, ClusterMappingSetArgs, ClusterMetricCreateArgs, ClusterMetricUpdateArgs,
-    ClusterMetricsArgs, ClusterMetricsCommands, ClusterNotificationsArgs,
+    ClusterHaGroupsCommands, ClusterHaRuleAddArgs, ClusterHaRuleUpdateArgs, ClusterHaRulesCommands,
+    ClusterHaUpdateArgs, ClusterJoinArgs, ClusterLogArgs, ClusterMappingArgs,
+    ClusterMappingCommands, ClusterMappingKind, ClusterMappingSetArgs, ClusterMetricCreateArgs,
+    ClusterMetricUpdateArgs, ClusterMetricsArgs, ClusterMetricsCommands, ClusterNotificationsArgs,
     ClusterNotificationsCommands, ClusterOptionsArgs, ClusterOptionsCommands,
     ClusterOptionsSetArgs, ClusterPoolArgs, ClusterPoolCommands, ClusterPoolUpdateArgs,
     ClusterReplicationArgs, ClusterReplicationCommands, ClusterReplicationCreateArgs,
@@ -1028,7 +1028,13 @@ async fn run_ha(args: ClusterHaArgs, cfg: &ResolvedConfig, out: &mut dyn Write) 
             write_output(out, cfg.output, headers, rows, &items)
         }
         ClusterHaCommands::Groups(g_args) => {
-            let all = args.all || g_args.all;
+            let ls_all = match g_args
+                .command
+                .unwrap_or_else(|| ClusterHaGroupsCommands::Ls(AllClustersArgs::default()))
+            {
+                ClusterHaGroupsCommands::Ls(ls_args) => ls_args.all,
+            };
+            let all = args.all || g_args.all || ls_all;
             let mut groups = run_cluster_list_op(
                 all,
                 cfg,
