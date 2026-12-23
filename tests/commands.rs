@@ -20658,3 +20658,320 @@ token_env = "{env_name}"
         std::env::remove_var(env_name);
     }
 }
+
+#[tokio::test]
+async fn test_issue_121_ceph_not_installed_returns_actionable_error() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_ISSUE_121_TOK";
+    unsafe {
+        std::env::set_var(env_name, "PVEAPIToken=root@pam!pvectl=tok123");
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/ceph/status"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "message": "binary not installed: /usr/bin/ceph-mon\n",
+            "data": null
+        })))
+        .expect(2)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/cluster/ceph/status"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "not initialized\n"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/ceph/osd"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "data": null,
+            "message": "rados monitor timeout\n"
+        })))
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[defaults]
+output = "json"
+timeout_secs = 5
+
+[[nodes]]
+name = "pve01"
+api_url = "{}"
+token_env = "{env_name}"
+"#,
+            server.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    for sub in ["status", "health"] {
+        let cli =
+            Cli::try_parse_from(["pvectl", "--config", cfg_s, "-n", "pve01", "ceph", sub]).unwrap();
+        let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Ceph is not installed or configured on node 'pve01'"
+        );
+    }
+
+    let cli_cluster = Cli::try_parse_from(["pvectl", "--config", cfg_s, "ceph", "status"]).unwrap();
+    let err_cluster = pvectl::run(cli_cluster, &mut Vec::new()).await.unwrap_err();
+    assert_eq!(
+        err_cluster.to_string(),
+        "Ceph is not installed or configured on node 'pve01'"
+    );
+
+    let cli_osd =
+        Cli::try_parse_from(["pvectl", "--config", cfg_s, "-n", "pve01", "ceph", "osds"]).unwrap();
+    let err_osd = pvectl::run(cli_osd, &mut Vec::new()).await.unwrap_err();
+    assert!(
+        err_osd
+            .to_string()
+            .contains("Proxmox API error on node 'pve01' (HTTP 500)"),
+        "unexpected error: {err_osd}"
+    );
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_issue_122_logs_level_filter_applied_before_limit_truncation() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_ISSUE_122_TOK";
+    unsafe {
+        std::env::set_var(env_name, "PVEAPIToken=root@pam!pvectl=tok123");
+    }
+
+    let server = MockServer::start().await;
+    // Probe with limit=50 returns head containing 1 WARN (n=10) and total=500.
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/syslog"))
+        .and(query_param("limit", "50"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 500,
+            "data": (1..=50).map(|n| {
+                let msg = if n == 10 { "WARNING: head warning" } else { "INFO: normal" };
+                json!({ "n": n, "t": msg })
+            }).collect::<Vec<_>>()
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // Backward tail scan fetches start=50&limit=450; tail 50 lines are all INFO, earlier have 2 WARNs.
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/syslog"))
+        .and(query_param("start", "50"))
+        .and(query_param("limit", "450"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 500,
+            "data": (51..=500).map(|n| {
+                let msg = match n {
+                    120 => "WARNING: mid warning 1",
+                    200 => "WARNING: mid warning 2",
+                    _ => "INFO: normal",
+                };
+                json!({ "n": n, "t": msg })
+            }).collect::<Vec<_>>()
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[defaults]
+output = "json"
+timeout_secs = 5
+
+[[nodes]]
+name = "pve01"
+api_url = "{}"
+token_env = "{env_name}"
+"#,
+            server.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    // 1. --level warn --limit 50 returns all 3 warnings in ascending n order.
+    let mut out = Vec::new();
+    let cli = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "-n", "pve01", "-o", "json", "logs", "--since", "24h",
+        "--level", "warn", "--limit", "50",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut out).await.unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let ns: Vec<u64> = parsed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["n"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ns, vec![10, 120, 200]);
+
+    // 2. --level warn --limit 2 returns only newest 2 warnings ([120, 200]).
+    let server_cap = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/syslog"))
+        .and(query_param("limit", "2"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 500,
+            "data": [
+                {"n": 1, "t": "WARNING: oldest"},
+                {"n": 2, "t": "INFO: ok"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server_cap)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/syslog"))
+        .and(query_param("start", "2"))
+        .and(query_param("limit", "498"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 500,
+            "data": [
+                {"n": 120, "t": "WARNING: mid warning 1"},
+                {"n": 200, "t": "WARNING: mid warning 2"},
+                {"n": 500, "t": "INFO: tail"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server_cap)
+        .await;
+    let cfg_cap = dir.path().join("cap.toml");
+    fs::write(
+        &cfg_cap,
+        format!(
+            r#"
+[defaults]
+output = "json"
+timeout_secs = 5
+
+[[nodes]]
+name = "pve01"
+api_url = "{}"
+token_env = "{env_name}"
+"#,
+            server_cap.uri()
+        ),
+    )
+    .unwrap();
+    let mut out_cap = Vec::new();
+    let cli_cap = Cli::try_parse_from([
+        "pvectl",
+        "--config",
+        cfg_cap.to_str().unwrap(),
+        "-n",
+        "pve01",
+        "-o",
+        "json",
+        "logs",
+        "--since",
+        "24h",
+        "--level",
+        "warn",
+        "--limit",
+        "2",
+    ])
+    .unwrap();
+    pvectl::run(cli_cap, &mut out_cap).await.unwrap();
+    let parsed_cap: serde_json::Value = serde_json::from_slice(&out_cap).unwrap();
+    let ns_cap: Vec<u64> = parsed_cap
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["n"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ns_cap, vec![120, 200]);
+
+    // 3. --level info uses standard tail pagination (start = total - limit).
+    let server_info = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/syslog"))
+        .and(query_param("limit", "5"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 100,
+            "data": [{"n": 1, "t": "INFO: head"}]
+        })))
+        .expect(1)
+        .mount(&server_info)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/syslog"))
+        .and(query_param("start", "95"))
+        .and(query_param("limit", "5"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 100,
+            "data": [{"n": 100, "t": "INFO: tail"}]
+        })))
+        .expect(1)
+        .mount(&server_info)
+        .await;
+    let cfg_info = dir.path().join("info.toml");
+    fs::write(
+        &cfg_info,
+        format!(
+            r#"
+[defaults]
+output = "json"
+timeout_secs = 5
+
+[[nodes]]
+name = "pve01"
+api_url = "{}"
+token_env = "{env_name}"
+"#,
+            server_info.uri()
+        ),
+    )
+    .unwrap();
+    let mut out_info = Vec::new();
+    let cli_info = Cli::try_parse_from([
+        "pvectl",
+        "--config",
+        cfg_info.to_str().unwrap(),
+        "-n",
+        "pve01",
+        "-o",
+        "json",
+        "logs",
+        "--since",
+        "24h",
+        "--level",
+        "info",
+        "--limit",
+        "5",
+    ])
+    .unwrap();
+    pvectl::run(cli_info, &mut out_info).await.unwrap();
+    let parsed_info: serde_json::Value = serde_json::from_slice(&out_info).unwrap();
+    assert_eq!(parsed_info[0]["n"], 100);
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}

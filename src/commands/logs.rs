@@ -57,6 +57,8 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
     let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
     let limit = args.limit;
 
+    let level = args.level;
+
     let tasks = nodes.into_iter().map(|node_cfg| {
         let sem = Arc::clone(&sem);
         let node_cfg = node_cfg.clone();
@@ -67,9 +69,25 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
         async move {
             let _permit = sem.acquire().await.ok();
             let client = coord.client_for_node(&node_cfg)?;
-            let entries = client
-                .get_syslog(&node_cfg.name, limit, since_ref, until_ref, service_ref)
-                .await?;
+            let entries = match level {
+                Some(min_lvl) if min_lvl < LogLevel::Info => {
+                    client
+                        .get_syslog_filtered(
+                            &node_cfg.name,
+                            limit,
+                            since_ref,
+                            until_ref,
+                            service_ref,
+                            |e| matches_log_level(&e.t, min_lvl),
+                        )
+                        .await?
+                }
+                _ => {
+                    client
+                        .get_syslog(&node_cfg.name, limit, since_ref, until_ref, service_ref)
+                        .await?
+                }
+            };
             Ok::<(String, Vec<LogEntry>), PvectlError>((node_cfg.name, entries))
         }
     });
@@ -83,8 +101,7 @@ pub async fn run(args: LogsArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
         match res {
             Ok((node, entries)) => {
                 succeeded += 1;
-                let filtered = filter_logs(&entries, args.level, None);
-                for e in filtered {
+                for e in entries {
                     all_lines.push(NodeLogLine {
                         node: node.clone(),
                         n: e.n,
@@ -248,8 +265,7 @@ pub fn filter_logs(
         .iter()
         .filter(|entry| {
             if let Some(min_lvl) = level {
-                let detected = detect_log_level(&entry.t);
-                if detected > min_lvl {
+                if !matches_log_level(&entry.t, min_lvl) {
                     return false;
                 }
             }
@@ -263,6 +279,10 @@ pub fn filter_logs(
         })
         .cloned()
         .collect()
+}
+
+fn matches_log_level(line: &str, min_lvl: LogLevel) -> bool {
+    detect_log_level(line) <= min_lvl
 }
 
 fn detect_log_level(line: &str) -> LogLevel {

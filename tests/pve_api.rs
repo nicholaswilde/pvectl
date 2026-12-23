@@ -3866,3 +3866,162 @@ async fn test_get_syslog_forwards_and_encodes_service_on_tail_pagination() {
     assert_eq!(entries[0].n, 4);
     assert_eq!(entries[1].t, "tail 5");
 }
+
+#[tokio::test]
+async fn test_get_syslog_filtered_paginates_backward_and_preserves_order() {
+    let client_for = |uri: &str| {
+        ProxmoxClient::new("pve04", uri, true, 10)
+            .unwrap()
+            .with_api_token("PVEAPIToken=root@pam!pvectl=tok123")
+    };
+
+    // 1. Multi-chunk backward scan (total=2500, limit=2) collects WARN from middle chunk + head
+    //    without re-fetching start=0, forwarding since/until/service on tail pages.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "2"))
+        .and(query_param("since", "2026-12-22 00:00:00"))
+        .and(query_param("until", "2026-12-22 23:59:59"))
+        .and(query_param("service", "user@1000.service"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 2500,
+            "data": [
+                {"n": 1, "t": "INFO: head 1"},
+                {"n": 2, "t": "WARNING: head warn 2"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("start", "1500"))
+        .and(query_param("limit", "1000"))
+        .and(query_param("since", "2026-12-22 00:00:00"))
+        .and(query_param("until", "2026-12-22 23:59:59"))
+        .and(query_param("service", "user@1000.service"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 2500,
+            "data": [
+                {"n": 2499, "t": "INFO: recent 1"},
+                {"n": 2500, "t": "INFO: recent 2"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("start", "500"))
+        .and(query_param("limit", "1000"))
+        .and(query_param("since", "2026-12-22 00:00:00"))
+        .and(query_param("until", "2026-12-22 23:59:59"))
+        .and(query_param("service", "user@1000.service"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 2500,
+            "data": [
+                {"n": 900, "t": "WARNING: mid warn 900"},
+                {"n": 901, "t": "INFO: mid info 901"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("start", "2"))
+        .and(query_param("limit", "498"))
+        .and(query_param("since", "2026-12-22 00:00:00"))
+        .and(query_param("until", "2026-12-22 23:59:59"))
+        .and(query_param("service", "user@1000.service"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 2500,
+            "data": [
+                {"n": 100, "t": "INFO: early info"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let res = client_for(&server.uri())
+        .get_syslog_filtered(
+            "pve04",
+            2,
+            Some("2026-12-22 00:00:00"),
+            Some("2026-12-22 23:59:59"),
+            Some("user@1000.service"),
+            |e| e.t.contains("WARNING"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.len(), 2);
+    assert_eq!(res[0].n, 2);
+    assert_eq!(res[1].n, 900);
+
+    // 2. Early termination when newest tail chunk already satisfies `limit`.
+    let server_early = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "2"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 2500,
+            "data": [
+                {"n": 1, "t": "WARNING: old head"},
+                {"n": 2, "t": "INFO: head"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server_early)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("start", "1500"))
+        .and(query_param("limit", "1000"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 2500,
+            "data": [
+                {"n": 1800, "t": "WARNING: w1"},
+                {"n": 1900, "t": "WARNING: w2"},
+                {"n": 2000, "t": "WARNING: w3"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server_early)
+        .await;
+
+    let res_early = client_for(&server_early.uri())
+        .get_syslog_filtered("pve04", 2, None, None, None, |e| e.t.contains("WARNING"))
+        .await
+        .unwrap();
+    assert_eq!(res_early.len(), 2);
+    assert_eq!(res_early[0].n, 1900);
+    assert_eq!(res_early[1].n, 2000);
+
+    // 3. Single-page fast path when total <= head_entries.len().
+    let server_single = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/syslog"))
+        .and(query_param("limit", "5"))
+        .and(query_param_is_missing("start"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 2,
+            "data": [
+                {"n": 1, "t": "INFO: ok"},
+                {"n": 2, "t": "WARNING: single"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server_single)
+        .await;
+
+    let res_single = client_for(&server_single.uri())
+        .get_syslog_filtered("pve04", 5, None, None, None, |e| e.t.contains("WARNING"))
+        .await
+        .unwrap();
+    assert_eq!(res_single.len(), 1);
+    assert_eq!(res_single[0].n, 2);
+}

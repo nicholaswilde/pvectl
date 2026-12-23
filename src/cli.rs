@@ -6,6 +6,16 @@ use serde::Serialize;
 
 use crate::config::{CliOverrides, OutputFormat};
 
+fn parse_positive_usize(s: &str) -> std::result::Result<usize, String> {
+    let n = s
+        .parse::<usize>()
+        .map_err(|_| format!("invalid integer '{s}': value must be at least 1"))?;
+    if n == 0 {
+        return Err("value must be at least 1".to_string());
+    }
+    Ok(n)
+}
+
 /// Fast, agent-friendly CLI for Proxmox VE.
 #[derive(Parser, Debug, Clone)]
 #[command(name = "pvectl")]
@@ -1686,7 +1696,7 @@ pub struct ClusterMappingSetArgs {
 #[derive(Args, Debug, Clone)]
 pub struct ClusterLogArgs {
     /// Maximum log entries to return
-    #[arg(long, default_value_t = 50)]
+    #[arg(long, default_value_t = 50, value_parser = parse_positive_usize)]
     pub limit: usize,
 
     /// Aggregate cluster logs across all independent clusters and standalone nodes
@@ -2815,7 +2825,7 @@ pub struct LogsArgs {
     pub service: Option<String>,
 
     /// Maximum log entries per node
-    #[arg(long, default_value_t = 50)]
+    #[arg(long, default_value_t = 50, value_parser = parse_positive_usize)]
     pub limit: usize,
 
     /// Start time filter: 'now', relative duration (e.g. '0s', '30m', '1h', '2d'), 'YYYY-MM-DD[ HH:MM:SS]', or 'all' (defaults to config '[defaults].logs_since' or '1h'; 'all' scans the full Proxmox journal and may time out on large journals—prefer a bounded window or increase -t/--timeout)
@@ -2838,7 +2848,7 @@ pub enum TaskStatusFilter {
 #[command(args_conflicts_with_subcommands = false)]
 pub struct TasksArgs {
     /// Maximum tasks to fetch per node
-    #[arg(long, default_value_t = 50)]
+    #[arg(long, default_value_t = 50, value_parser = parse_positive_usize)]
     pub limit: usize,
 
     /// Filter tasks by status
@@ -2873,7 +2883,7 @@ pub enum TasksCommands {
         /// Proxmox task UPID (e.g. UPID:pve04:...)
         upid: String,
         /// Maximum log lines to fetch
-        #[arg(long)]
+        #[arg(long, value_parser = parse_positive_usize)]
         limit: Option<usize>,
     },
     /// Cancel/stop a running task UPID (`DELETE /nodes/{node}/tasks/{upid}`)
@@ -3531,7 +3541,7 @@ pub struct FirewallLogArgs {
     pub node: Option<String>,
 
     /// Maximum log entries to return
-    #[arg(long, default_value_t = 50)]
+    #[arg(long, default_value_t = 50, value_parser = parse_positive_usize)]
     pub limit: usize,
 
     /// Starting line offset for pagination
@@ -4844,6 +4854,7 @@ pub struct NodeJournalArgs {
     #[arg(
         long,
         visible_alias = "limit",
+        value_parser = parse_positive_usize,
         conflicts_with_all = ["since", "until", "startcursor", "endcursor"]
     )]
     pub lastentries: Option<usize>,
@@ -9668,6 +9679,40 @@ mod tests {
                 _ => None,
             },
             _ => None,
+        }
+    }
+
+    #[test]
+    fn test_issue_118_rejects_zero_limit_and_lastentries() {
+        for argv in [
+            vec!["pvectl", "logs", "--limit", "0"],
+            vec!["pvectl", "node", "journal", "pve04", "--limit", "0"],
+            vec!["pvectl", "node", "journal", "pve04", "--lastentries", "0"],
+            vec!["pvectl", "cluster", "log", "--limit", "0"],
+            vec!["pvectl", "tasks", "--limit", "0"],
+            vec!["pvectl", "tasks", "log", "UPID:pve04:1", "--limit", "0"],
+            vec!["pvectl", "firewall", "log", "--limit", "0"],
+        ] {
+            let err = Cli::try_parse_from(&argv).unwrap_err().to_string();
+            assert!(
+                err.contains("at least 1"),
+                "expected 'at least 1' error for {argv:?}, got: {err}"
+            );
+        }
+
+        for argv in [
+            vec!["pvectl", "logs", "--limit", "1"],
+            vec!["pvectl", "node", "journal", "pve04", "--limit", "1"],
+            vec!["pvectl", "node", "journal", "pve04", "--lastentries", "1"],
+            vec!["pvectl", "cluster", "log", "--limit", "1"],
+            vec!["pvectl", "tasks", "--limit", "1"],
+            vec!["pvectl", "tasks", "log", "UPID:pve04:1", "--limit", "1"],
+            vec!["pvectl", "firewall", "log", "--limit", "1"],
+        ] {
+            assert!(
+                Cli::try_parse_from(&argv).is_ok(),
+                "expected valid parse for {argv:?}"
+            );
         }
     }
 }

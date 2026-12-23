@@ -11,6 +11,7 @@ use crate::commands::run_cluster_op;
 use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_bytes, style_status, write_output};
+use crate::pve::client::is_ceph_not_installed_error;
 use crate::pve::models::{CephOsd, CephOsdsReport};
 use crate::pve::MultiNodeCoordinator;
 
@@ -20,6 +21,17 @@ const CEPH_CHECK_MESSAGE_MAX_BYTES: usize = 120;
 const CEPH_NAME_MAX_BYTES: usize = 64;
 const CEPH_SOURCE_MAX_BYTES: usize = 96;
 const CEPH_SHORT_MAX_BYTES: usize = 11;
+
+fn map_ceph_error(err: PvectlError) -> PvectlError {
+    if is_ceph_not_installed_error(&err) {
+        if let PvectlError::Api { node, .. } = &err {
+            return PvectlError::Other(format!(
+                "Ceph is not installed or configured on node '{node}'"
+            ));
+        }
+    }
+    err
+}
 
 /// Dispatch `pvectl ceph` subcommands.
 pub async fn run(args: CephArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
@@ -37,6 +49,7 @@ pub async fn run(args: CephArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> R
         CephCommands::Osds(target) => run_osds(target.node.as_deref(), cfg, out).await,
         CephCommands::Monitors(target) => run_monitors(target.node.as_deref(), cfg, out).await,
     }
+    .map_err(map_ceph_error)
 }
 
 async fn fetch_ceph_status(
@@ -903,5 +916,28 @@ mod tests {
         assert_eq!(report2.osds[0].status.as_deref(), Some("down"));
 
         assert!(flatten_ceph_osds("pve01", &json!({ "unexpected": true })).is_err());
+    }
+
+    #[test]
+    fn test_map_ceph_error() {
+        let not_installed = PvectlError::Api {
+            node: "pve01".to_string(),
+            status: 500,
+            message: r#"{"message":"binary not installed: /usr/bin/ceph-mon\n","data":null}"#
+                .to_string(),
+        };
+        assert_eq!(
+            map_ceph_error(not_installed).to_string(),
+            "Ceph is not installed or configured on node 'pve01'"
+        );
+
+        let unrelated = PvectlError::Api {
+            node: "pve01".to_string(),
+            status: 500,
+            message: r#"{"data":null,"message":"rados monitor timeout\n"}"#.to_string(),
+        };
+        assert!(map_ceph_error(unrelated)
+            .to_string()
+            .contains("Proxmox API error on node 'pve01' (HTTP 500)"));
     }
 }

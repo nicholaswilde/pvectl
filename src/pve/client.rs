@@ -667,6 +667,74 @@ impl ProxmoxClient {
         Ok(entries)
     }
 
+    /// Fetch node syslog entries matching `predicate`, walking backward from the newest entries
+    /// so client-side filtering happens before `--limit` truncation.
+    pub async fn get_syslog_filtered<F>(
+        &self,
+        node: &str,
+        limit: usize,
+        since: Option<&str>,
+        until: Option<&str>,
+        service: Option<&str>,
+        predicate: F,
+    ) -> Result<Vec<LogEntry>>
+    where
+        F: Fn(&LogEntry) -> bool,
+    {
+        const SYSLOG_FILTER_PAGE_SIZE: usize = 1000;
+        // ponytail: cap backward syslog filter scan at 20 tail pages (20k+ lines) to avoid unbounded API loops on huge journals -> lift or make configurable if deeper historical level scans are needed
+        const SYSLOG_FILTER_MAX_TAIL_PAGES: usize = 20;
+
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+
+        let (head_entries, total) = self
+            .get_syslog_page(node, None, limit, since, until, service)
+            .await?;
+        let head_covered = head_entries.len();
+
+        let mut matched: Vec<LogEntry> = if total.is_none_or(|t| t <= head_covered) {
+            head_entries.into_iter().filter(&predicate).collect()
+        } else {
+            let total = total.unwrap();
+            let page_size = limit.max(SYSLOG_FILTER_PAGE_SIZE);
+            let mut cursor = total;
+            let mut matched_count = 0usize;
+            let mut tail_pages = 0usize;
+            let mut pages_newest_first: Vec<Vec<LogEntry>> = Vec::new();
+
+            while cursor > head_covered
+                && matched_count < limit
+                && tail_pages < SYSLOG_FILTER_MAX_TAIL_PAGES
+            {
+                let chunk_start = cursor.saturating_sub(page_size).max(head_covered);
+                let chunk_limit = cursor - chunk_start;
+                let (page, _) = self
+                    .get_syslog_page(node, Some(chunk_start), chunk_limit, since, until, service)
+                    .await?;
+                let page_matches: Vec<LogEntry> = page.into_iter().filter(&predicate).collect();
+                matched_count += page_matches.len();
+                pages_newest_first.push(page_matches);
+                cursor = chunk_start;
+                tail_pages += 1;
+            }
+
+            if cursor <= head_covered && matched_count < limit {
+                let head_matches: Vec<LogEntry> =
+                    head_entries.into_iter().filter(&predicate).collect();
+                pages_newest_first.push(head_matches);
+            }
+
+            pages_newest_first.into_iter().rev().flatten().collect()
+        };
+
+        if matched.len() > limit {
+            matched.drain(..matched.len() - limit);
+        }
+        Ok(matched)
+    }
+
     pub async fn get_storages(&self, node: &str) -> Result<Vec<StorageEntry>> {
         let path = format!("nodes/{node}/storage");
         let mut items: Vec<StorageEntry> = self.request(Method::GET, &path, None).await?;
@@ -2686,15 +2754,41 @@ pub(crate) fn is_missing_guest_config_message(raw: &str) -> bool {
     is_missing_guest_config_message_lower(&extract_error_message(raw).to_ascii_lowercase())
 }
 
+fn is_ceph_unconfigured_message_lower(lower: &str) -> bool {
+    let trimmed = lower.trim();
+    lower.contains("binary not installed")
+        || trimmed == "not initialized"
+        || (lower.contains("ceph")
+            && (lower.contains("not installed")
+                || lower.contains("not initialized")
+                || lower.contains("not configured")))
+        || (lower.contains("/etc/pve/ceph.conf")
+            && (lower.contains("does not exist")
+                || lower.contains("no such file")
+                || lower.contains("not found")))
+}
+
 pub(crate) fn is_permanent_server_error_message(raw: &str) -> bool {
     let lower = extract_error_message(raw).to_ascii_lowercase();
     is_missing_guest_config_message_lower(&lower)
+        || is_ceph_unconfigured_message_lower(&lower)
         || lower.contains("guest agent is not running")
         || lower.contains("no qemu guest agent configured")
         || lower.contains("ct is not running")
         || lower.contains("ha groups have been migrated to rules")
         || ((lower.contains("vm ") || lower.contains("ct ") || lower.contains("container "))
             && lower.contains("is not running"))
+}
+
+pub(crate) fn is_ceph_not_installed_error(err: &PvectlError) -> bool {
+    matches!(
+        err,
+        PvectlError::Api {
+            status: 404 | 500 | 501,
+            message,
+            ..
+        } if is_ceph_unconfigured_message_lower(&extract_error_message(message).to_ascii_lowercase())
+    )
 }
 
 pub(crate) fn is_ha_groups_migrated_error(err: &PvectlError) -> bool {
@@ -2751,6 +2845,11 @@ mod tests {
             r#"{"data":null,"message":"VM 121 is not running\n"}"#,
             r#"{"data":null,"message":"Configuration file 'nodes/pve03/qemu-server/99999.conf' does not exist\n"}"#,
             r#"{"data":null,"message":"cannot index groups: ha groups have been migrated to rules\n"}"#,
+            r#"{"message":"binary not installed: /usr/bin/ceph-mon\n","data":null}"#,
+            r#"{"data":null,"message":"binary not installed: /usr/bin/ceph-mon\n"}"#,
+            r#"{"data":null,"message":"not initialized\n"}"#,
+            "Ceph is not initialized",
+            "Configuration file '/etc/pve/ceph.conf' does not exist",
         ] {
             assert!(
                 is_permanent_server_error_message(msg),
@@ -2770,5 +2869,44 @@ mod tests {
                 "expected retryable error for: {transient}"
             );
         }
+    }
+
+    #[test]
+    fn test_is_ceph_not_installed_error() {
+        for (status, msg) in [
+            (
+                500,
+                r#"{"message":"binary not installed: /usr/bin/ceph-mon\n","data":null}"#,
+            ),
+            (
+                500,
+                r#"{"data":null,"message":"binary not installed: /usr/bin/ceph-mon\n"}"#,
+            ),
+            (500, r#"{"data":null,"message":"not initialized\n"}"#),
+            (501, "Ceph is not installed"),
+            (500, "Ceph is not configured on this node"),
+            (404, "/etc/pve/ceph.conf: no such file or directory"),
+            (500, "/etc/pve/ceph.conf not found"),
+        ] {
+            let err = PvectlError::Api {
+                node: "pve01".to_string(),
+                status,
+                message: msg.to_string(),
+            };
+            assert!(
+                is_ceph_not_installed_error(&err),
+                "expected ceph-not-installed match for HTTP {status}: {msg}"
+            );
+        }
+
+        let unrelated = PvectlError::Api {
+            node: "pve01".to_string(),
+            status: 500,
+            message: r#"{"data":null,"message":"rados monitor timeout\n"}"#.to_string(),
+        };
+        assert!(!is_ceph_not_installed_error(&unrelated));
+
+        let non_api = PvectlError::Other("binary not installed".to_string());
+        assert!(!is_ceph_not_installed_error(&non_api));
     }
 }
