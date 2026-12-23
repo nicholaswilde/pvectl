@@ -1,16 +1,18 @@
 use std::io::Write;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local, Utc};
 use futures::future::join_all;
 use tokio::sync::Semaphore;
 
 use serde::Serialize;
 
 use crate::cli::{TaskStatusFilter, TasksArgs, TasksCommands};
+use crate::commands::node::resolve_journal_timestamp;
 use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_uptime, style_status, write_output};
+use crate::pve::client::TaskListParams;
 use crate::pve::models::{LogEntry, TaskEntry, TaskStatus};
 use crate::pve::MultiNodeCoordinator;
 
@@ -244,10 +246,64 @@ async fn run_list(args: TasksArgs, cfg: &ResolvedConfig, out: &mut dyn Write) ->
         Some(TaskStatusFilter::Error) => (true, None, Some("archive")),
     };
 
+    let now = Local::now();
+    let since_ts = args
+        .since
+        .as_deref()
+        .map(|s| resolve_journal_timestamp("--since", s, now))
+        .transpose()?;
+    let until_ts = args
+        .until
+        .as_deref()
+        .map(|u| resolve_journal_timestamp("--until", u, now))
+        .transpose()?;
+    if let (Some(s), Some(u)) = (since_ts, until_ts) {
+        if s > u {
+            return Err(PvectlError::InvalidInput(
+                "--since must not be after --until".to_string(),
+            ));
+        }
+    }
+    let type_filter = match args.task_type.as_deref() {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "--type must not be empty".to_string(),
+                ));
+            }
+            Some(trimmed.to_string())
+        }
+        None => None,
+    };
+    let user_filter = match args.user.as_deref() {
+        Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "--user must not be empty".to_string(),
+                ));
+            }
+            Some(trimmed.to_string())
+        }
+        None => None,
+    };
+
     let coord = MultiNodeCoordinator::from_config(cfg);
     let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
     let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
-    let limit = args.limit;
+    let params = TaskListParams {
+        limit: args.limit,
+        errors: api_errors,
+        status_filter: api_status_filter,
+        source: api_source,
+        since: since_ts,
+        until: until_ts,
+        type_filter: type_filter.as_deref(),
+        vmid: args.vmid,
+        user_filter: user_filter.as_deref(),
+    };
+    let params_ref = &params;
 
     let futures = nodes.into_iter().map(|node_cfg| {
         let sem = Arc::clone(&sem);
@@ -257,13 +313,7 @@ async fn run_list(args: TasksArgs, cfg: &ResolvedConfig, out: &mut dyn Write) ->
             let _permit = sem.acquire().await.ok();
             let client = coord.client_for_node(&node_cfg)?;
             client
-                .get_tasks(
-                    &node_cfg.name,
-                    limit,
-                    api_errors,
-                    api_status_filter,
-                    api_source,
-                )
+                .get_tasks_with_params(&node_cfg.name, params_ref)
                 .await
         }
     });

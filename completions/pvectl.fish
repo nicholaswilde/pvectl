@@ -93,6 +93,7 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l running -d 'Restr
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l fuzzy -d 'Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l stream -d 'Stream stdout/stderr directly to the terminal (single-target only; defaults timeout to 0 unless -t/--timeout is set)'
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -l stdin -d 'Forward stdin to the remote command (single-target only)'
+complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -s l -l login -d 'Run inside a login shell so profile PATH (e.g. /usr/local/bin, ~/.local/bin) and environment are loaded'
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand exec" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand push" -s m -l mode -l perms -d 'File mode in octal (defaults to local file permissions on Unix; e.g. 0755)' -r
@@ -1682,6 +1683,7 @@ json\t''
 plain\t''"
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -l concurrency -d 'Maximum concurrent node/guest requests' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -s t -l timeout -d 'Request/operation timeout in seconds (0 disables timeout)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -l all -d 'Fan out across all configured nodes concurrently'
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -s k -l insecure -d 'Accept self-signed Proxmox TLS certificates'
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from log" -s h -l help -d 'Print help'
 complete -c pvectl -n "__fish_pvectl_using_subcommand firewall; and __fish_seen_subcommand_from help" -f -a "rules" -d 'List, add, or delete firewall rules'
@@ -1934,6 +1936,11 @@ complete -c pvectl -n "__fish_pvectl_using_subcommand tasks; and not __fish_seen
 complete -c pvectl -n "__fish_pvectl_using_subcommand tasks; and not __fish_seen_subcommand_from status wait log stop help" -l status -d 'Filter tasks by status' -r -f -a "running\t''
 ok\t''
 error\t''"
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks; and not __fish_seen_subcommand_from status wait log stop help" -l since -d 'Start time as UNIX epoch seconds, \'now\', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks; and not __fish_seen_subcommand_from status wait log stop help" -l until -d 'End time as UNIX epoch seconds, \'now\', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks; and not __fish_seen_subcommand_from status wait log stop help" -l type -d 'Filter tasks by Proxmox task type (e.g. \'vzstart\', \'vzdump\'; forwarded as typefilter)' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks; and not __fish_seen_subcommand_from status wait log stop help" -l vmid -d 'Filter tasks by guest VMID' -r
+complete -c pvectl -n "__fish_pvectl_using_subcommand tasks; and not __fish_seen_subcommand_from status wait log stop help" -l user -d 'Filter tasks by Proxmox user (e.g. \'root@pam\'; forwarded as userfilter)' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand tasks; and not __fish_seen_subcommand_from status wait log stop help" -s C -l config -d 'Explicit configuration file path' -r -F
 complete -c pvectl -n "__fish_pvectl_using_subcommand tasks; and not __fish_seen_subcommand_from status wait log stop help" -s n -l node -d 'Filter or target a specific Proxmox node' -r
 complete -c pvectl -n "__fish_pvectl_using_subcommand tasks; and not __fish_seen_subcommand_from status wait log stop help" -s o -l output -d 'Output format' -r -f -a "table\t''

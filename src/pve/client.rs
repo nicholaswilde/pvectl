@@ -103,6 +103,20 @@ pub struct DownloadUrlOptions<'a> {
     pub checksum_algorithm: Option<&'a str>,
 }
 
+/// Query parameters for `GET /nodes/{node}/tasks`.
+#[derive(Debug, Clone, Default)]
+pub struct TaskListParams<'a> {
+    pub limit: usize,
+    pub errors: bool,
+    pub status_filter: Option<&'a str>,
+    pub source: Option<&'a str>,
+    pub since: Option<i64>,
+    pub until: Option<i64>,
+    pub type_filter: Option<&'a str>,
+    pub vmid: Option<u64>,
+    pub user_filter: Option<&'a str>,
+}
+
 /// Async Proxmox VE `/api2/json` REST API client.
 #[derive(Clone)]
 pub struct ProxmoxClient {
@@ -946,25 +960,36 @@ impl ProxmoxClient {
         self.request(Method::GET, &path, None).await
     }
 
-    pub async fn get_tasks(
+    /// Query parameters for `GET /nodes/{node}/tasks`.
+    pub async fn get_tasks_with_params(
         &self,
         node: &str,
-        limit: usize,
-        errors: bool,
-        status_filter: Option<&str>,
-        source: Option<&str>,
+        params: &TaskListParams<'_>,
     ) -> Result<Vec<TaskEntry>> {
-        let mut path = format!("nodes/{node}/tasks?limit={limit}");
-        if errors {
-            path.push_str("&errors=1");
+        let mut path = format!("nodes/{node}/tasks?limit={}", params.limit);
+        if params.errors {
+            append_query_param(&mut path, "errors", "1");
         }
-        if let Some(sf) = status_filter {
-            path.push_str("&statusfilter=");
-            path.push_str(&encode_path_segment(sf));
+        if let Some(sf) = params.status_filter {
+            append_query_param(&mut path, "statusfilter", sf);
         }
-        if let Some(src) = source {
-            path.push_str("&source=");
-            path.push_str(&encode_path_segment(src));
+        if let Some(src) = params.source {
+            append_query_param(&mut path, "source", src);
+        }
+        if let Some(since) = params.since {
+            append_query_param(&mut path, "since", &since.to_string());
+        }
+        if let Some(until) = params.until {
+            append_query_param(&mut path, "until", &until.to_string());
+        }
+        if let Some(tf) = params.type_filter {
+            append_query_param(&mut path, "typefilter", tf);
+        }
+        if let Some(vmid) = params.vmid {
+            append_query_param(&mut path, "vmid", &vmid.to_string());
+        }
+        if let Some(uf) = params.user_filter {
+            append_query_param(&mut path, "userfilter", uf);
         }
         let mut items: Vec<TaskEntry> = self.request(Method::GET, &path, None).await?;
         for item in &mut items {
@@ -973,6 +998,27 @@ impl ProxmoxClient {
             }
         }
         Ok(items)
+    }
+
+    pub async fn get_tasks(
+        &self,
+        node: &str,
+        limit: usize,
+        errors: bool,
+        status_filter: Option<&str>,
+        source: Option<&str>,
+    ) -> Result<Vec<TaskEntry>> {
+        self.get_tasks_with_params(
+            node,
+            &TaskListParams {
+                limit,
+                errors,
+                status_filter,
+                source,
+                ..Default::default()
+            },
+        )
+        .await
     }
 
     /// Poll `GET /nodes/{node}/tasks/{upid}/status` until stopped or `timeout_secs` elapses.

@@ -254,6 +254,10 @@ pub struct ExecArgs {
     #[arg(long)]
     pub stdin: bool,
 
+    /// Run inside a login shell so profile PATH (e.g. /usr/local/bin, ~/.local/bin) and environment are loaded
+    #[arg(short = 'l', long)]
+    pub login: bool,
+
     /// Command and arguments to execute inside guest(s) (or positional args when using --script)
     #[arg(last = true, required_unless_present = "script")]
     pub cmd: Vec<String>,
@@ -2859,6 +2863,26 @@ pub struct TasksArgs {
     #[arg(long)]
     pub errors: bool,
 
+    /// Start time as UNIX epoch seconds, 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
+    #[arg(long)]
+    pub since: Option<String>,
+
+    /// End time as UNIX epoch seconds, 'now', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD[ HH:MM:SS]
+    #[arg(long)]
+    pub until: Option<String>,
+
+    /// Filter tasks by Proxmox task type (e.g. 'vzstart', 'vzdump'; forwarded as typefilter)
+    #[arg(long = "type", value_name = "TYPE")]
+    pub task_type: Option<String>,
+
+    /// Filter tasks by guest VMID
+    #[arg(long)]
+    pub vmid: Option<u64>,
+
+    /// Filter tasks by Proxmox user (e.g. 'root@pam'; forwarded as userfilter)
+    #[arg(long)]
+    pub user: Option<String>,
+
     #[command(subcommand)]
     pub command: Option<TasksCommands>,
 }
@@ -3539,6 +3563,10 @@ pub struct FirewallLogArgs {
     /// Optional configured Proxmox node name (defaults to -n/--node or all nodes; conflicts with a different -n/--node)
     #[arg(id = "target_node", value_name = "NODE")]
     pub node: Option<String>,
+
+    /// Fan out across all configured nodes concurrently
+    #[arg(long)]
+    pub all: bool,
 
     /// Maximum log entries to return
     #[arg(long, default_value_t = 50, value_parser = parse_positive_usize)]
@@ -9218,6 +9246,7 @@ mod tests {
                 Commands::Firewall(FirewallArgs {
                     command: FirewallCommands::Log(FirewallLogArgs {
                         node: None,
+                        all: false,
                         limit: 50,
                         start: None,
                         since: None,
@@ -9248,6 +9277,7 @@ mod tests {
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Log(FirewallLogArgs {
                     node: None,
+                    all: false,
                     limit: 20,
                     start: Some(10),
                     since: Some(ref s),
@@ -9713,6 +9743,60 @@ mod tests {
                 Cli::try_parse_from(&argv).is_ok(),
                 "expected valid parse for {argv:?}"
             );
+        }
+    }
+
+    #[test]
+    fn test_issue_119_120_123_cli_parsing() {
+        // #119: firewall log --all
+        let fw_all = Cli::try_parse_from(["pvectl", "firewall", "log", "--all"]).unwrap();
+        assert!(matches!(
+            fw_all.command,
+            Commands::Firewall(FirewallArgs {
+                command: FirewallCommands::Log(FirewallLogArgs {
+                    node: None,
+                    all: true,
+                    limit: 50,
+                    start: None,
+                    since: None,
+                    until: None,
+                })
+            })
+        ));
+
+        // #120: tasks filter flags
+        let tasks = Cli::try_parse_from([
+            "pvectl", "tasks", "--since", "24h", "--until", "now", "--type", "vzdump", "--vmid",
+            "101", "--user", "root@pam",
+        ])
+        .unwrap();
+        assert!(matches!(
+            tasks.command,
+            Commands::Tasks(TasksArgs {
+                limit: 50,
+                status: None,
+                errors: false,
+                since: Some(ref s),
+                until: Some(ref u),
+                task_type: Some(ref ty),
+                vmid: Some(101),
+                user: Some(ref usr),
+                command: None,
+            }) if s == "24h" && u == "now" && ty == "vzdump" && usr == "root@pam"
+        ));
+
+        // #123: exec --login / -l
+        for argv in [
+            vec!["pvectl", "exec", "--login", "136", "--", "which", "foo"],
+            vec![
+                "pvectl", "exec", "-l", "--type", "lxc", "136", "--", "which", "foo",
+            ],
+        ] {
+            let cli = Cli::try_parse_from(&argv).unwrap();
+            assert!(matches!(
+                cli.command,
+                Commands::Exec(ExecArgs { login: true, .. })
+            ));
         }
     }
 }

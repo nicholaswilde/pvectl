@@ -253,6 +253,14 @@ struct FirewallLogLine {
 }
 
 async fn run_log(args: FirewallLogArgs, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
+    if args.all {
+        ensure_all_compatible(true, cfg)?;
+        if args.node.is_some() {
+            return Err(PvectlError::InvalidInput(
+                "cannot specify both node and --all".to_string(),
+            ));
+        }
+    }
     let now = Local::now();
     let since_ts = args
         .since

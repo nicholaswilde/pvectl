@@ -225,6 +225,7 @@ async fn run_exec(
         args.cwd.as_deref(),
         &envs,
         script_content.as_deref(),
+        false,
     )?;
 
     let targets: Vec<NodeConfig> = if args.all {
@@ -252,6 +253,7 @@ async fn run_exec(
                 &args.cmd,
                 args.cwd.as_deref(),
                 &envs,
+                false,
             )?;
             effective_cmd = GuestCommand {
                 argv: staged_argv,

@@ -14752,7 +14752,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__exec)
-            opts="-C -n -o -t -k -h --all --match --running --type --fuzzy --cwd --env --script --stream --stdin --config --node --output --concurrency --timeout --insecure --help"
+            opts="-l -C -n -o -t -k -h --all --match --running --type --fuzzy --cwd --env --script --stream --stdin --login --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -16884,7 +16884,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__firewall__subcmd__log)
-            opts="-C -n -o -t -k -h --limit --start --since --until --config --node --output --concurrency --timeout --insecure --help"
+            opts="-C -n -o -t -k -h --all --limit --start --since --until --config --node --output --concurrency --timeout --insecure --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -29922,7 +29922,7 @@ _pvectl() {
             return 0
             ;;
         pvectl__subcmd__tasks)
-            opts="-C -n -o -t -k -h --limit --status --errors --config --node --output --concurrency --timeout --insecure --help status wait log stop help"
+            opts="-C -n -o -t -k -h --limit --status --errors --since --until --type --vmid --user --config --node --output --concurrency --timeout --insecure --help status wait log stop help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -29934,6 +29934,26 @@ _pvectl() {
                     ;;
                 --status)
                     COMPREPLY=($(compgen -W "running ok error" -- "${cur}"))
+                    return 0
+                    ;;
+                --since)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --until)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --type)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --vmid)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --user)
+                    COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;
                 --config)

@@ -79,6 +79,8 @@ _arguments "${_arguments_options[@]}" : \
 '--fuzzy[Enable fuzzy target matching (case-, hyphen-, underscore-insensitive, and substring fallback)]' \
 '--stream[Stream stdout/stderr directly to the terminal (single-target only; defaults timeout to 0 unless -t/--timeout is set)]' \
 '--stdin[Forward stdin to the remote command (single-target only)]' \
+'-l[Run inside a login shell so profile PATH (e.g. /usr/local/bin, ~/.local/bin) and environment are loaded]' \
+'--login[Run inside a login shell so profile PATH (e.g. /usr/local/bin, ~/.local/bin) and environment are loaded]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -8634,6 +8636,7 @@ _arguments "${_arguments_options[@]}" : \
 '--concurrency=[Maximum concurrent node/guest requests]:CONCURRENCY:_default' \
 '-t+[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
 '--timeout=[Request/operation timeout in seconds (0 disables timeout)]:TIMEOUT:_default' \
+'--all[Fan out across all configured nodes concurrently]' \
 '-k[Accept self-signed Proxmox TLS certificates]' \
 '--insecure[Accept self-signed Proxmox TLS certificates]' \
 '-h[Print help]' \
@@ -10372,6 +10375,11 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--limit=[Maximum tasks to fetch per node]:LIMIT:_default' \
 '--status=[Filter tasks by status]:STATUS:(running ok error)' \
+'--since=[Start time as UNIX epoch seconds, '\''now'\'', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:SINCE:_default' \
+'--until=[End time as UNIX epoch seconds, '\''now'\'', relative duration (e.g. 0s, 30m, 1h, 2d), or YYYY-MM-DD\[ HH\:MM\:SS\]]:UNTIL:_default' \
+'--type=[Filter tasks by Proxmox task type (e.g. '\''vzstart'\'', '\''vzdump'\''; forwarded as typefilter)]:TYPE:_default' \
+'--vmid=[Filter tasks by guest VMID]:VMID:_default' \
+'--user=[Filter tasks by Proxmox user (e.g. '\''root@pam'\''; forwarded as userfilter)]:USER:_default' \
 '-C+[Explicit configuration file path]:CONFIG:_files' \
 '--config=[Explicit configuration file path]:CONFIG:_files' \
 '-n+[Filter or target a specific Proxmox node]:NODE:_default' \

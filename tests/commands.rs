@@ -1491,6 +1491,7 @@ async fn test_run_ct_exec_and_wake() {
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["uptime".into()],
             },
             None,
@@ -1508,6 +1509,7 @@ async fn test_run_ct_exec_and_wake() {
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["uptime".into()],
             },
             None,
@@ -1525,6 +1527,7 @@ async fn test_run_ct_exec_and_wake() {
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["uptime".into()],
             },
             None,
@@ -1542,6 +1545,7 @@ async fn test_run_ct_exec_and_wake() {
                 script: None,
                 stream: true,
                 stdin: false,
+                login: false,
                 cmd: vec!["uptime".into()],
             },
             None,
@@ -1559,6 +1563,7 @@ async fn test_run_ct_exec_and_wake() {
                 script: None,
                 stream: true,
                 stdin: false,
+                login: false,
                 cmd: vec!["uptime".into()],
             },
             None,
@@ -1576,6 +1581,7 @@ async fn test_run_ct_exec_and_wake() {
                 script: None,
                 stream: false,
                 stdin: true,
+                login: false,
                 cmd: vec!["cat".into()],
             },
             None,
@@ -1593,6 +1599,7 @@ async fn test_run_ct_exec_and_wake() {
                 script: None,
                 stream: false,
                 stdin: true,
+                login: false,
                 cmd: vec!["cat".into()],
             },
             None,
@@ -1610,6 +1617,7 @@ async fn test_run_ct_exec_and_wake() {
                 script: None,
                 stream: true,
                 stdin: false,
+                login: false,
                 cmd: vec!["uptime".into()],
             },
             Some(OutputFormat::Json),
@@ -1641,6 +1649,7 @@ async fn test_run_ct_exec_and_wake() {
                     script: None,
                     stream: false,
                     stdin: false,
+                    login: false,
                     cmd: vec!["uname".into(), "-a".into()],
                 }),
                 cfg_path.clone(),
@@ -1670,6 +1679,7 @@ async fn test_run_ct_exec_and_wake() {
                 script: None,
                 stream: true,
                 stdin: false,
+                login: false,
                 cmd: vec!["uname".into(), "-a".into()],
             }),
             cfg_path.clone(),
@@ -1697,6 +1707,7 @@ async fn test_run_ct_exec_and_wake() {
                     script: None,
                     stream: false,
                     stdin: false,
+                    login: false,
                     cmd: vec!["uname".into(), "-a".into()],
                 }),
                 cfg_path.clone(),
@@ -1759,6 +1770,7 @@ async fn test_run_ct_exec_and_wake() {
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["false".into()],
             }),
             err_cfg_path.clone(),
@@ -1786,6 +1798,7 @@ async fn test_run_ct_exec_and_wake() {
                 script: None,
                 stream: true,
                 stdin: false,
+                login: false,
                 cmd: vec!["false".into()],
             }),
             err_cfg_path.clone(),
@@ -2409,6 +2422,11 @@ async fn test_wait_polling_and_tasks_command() {
                     limit: 50,
                     status: None,
                     errors: false,
+                    since: None,
+                    until: None,
+                    task_type: None,
+                    vmid: None,
+                    user: None,
                     command: None,
                 }),
                 cfg_path.clone(),
@@ -2430,6 +2448,11 @@ async fn test_wait_polling_and_tasks_command() {
                 limit: 10,
                 status: Some(TaskStatusFilter::Running),
                 errors: false,
+                since: None,
+                until: None,
+                task_type: None,
+                vmid: None,
+                user: None,
                 command: None,
             },
             "00001001",
@@ -2440,6 +2463,11 @@ async fn test_wait_polling_and_tasks_command() {
                 limit: 10,
                 status: Some(TaskStatusFilter::Ok),
                 errors: false,
+                since: None,
+                until: None,
+                task_type: None,
+                vmid: None,
+                user: None,
                 command: None,
             },
             "00001002",
@@ -2450,6 +2478,11 @@ async fn test_wait_polling_and_tasks_command() {
                 limit: 10,
                 status: Some(TaskStatusFilter::Error),
                 errors: true,
+                since: None,
+                until: None,
+                task_type: None,
+                vmid: None,
+                user: None,
                 command: None,
             },
             "00001003",
@@ -2481,6 +2514,11 @@ async fn test_wait_polling_and_tasks_command() {
                 limit: 10,
                 status: Some(TaskStatusFilter::Ok),
                 errors: true,
+                since: None,
+                until: None,
+                task_type: None,
+                vmid: None,
+                user: None,
                 command: None,
             }),
             cfg_path,
@@ -2521,6 +2559,11 @@ async fn test_wait_polling_and_tasks_command() {
             limit: 50,
             status: None,
             errors: false,
+            since: None,
+            until: None,
+            task_type: None,
+            vmid: None,
+            user: None,
             command: None,
         },
         &multi_cfg,
@@ -4165,6 +4208,7 @@ async fn test_exec_ip_running_fuzzy_and_cluster_status() {
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["hostname".into()],
             }),
             cfg_path.clone(),
@@ -4193,6 +4237,7 @@ async fn test_exec_ip_running_fuzzy_and_cluster_status() {
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["hostname".into()],
             }),
             cfg_path.clone(),
@@ -4221,6 +4266,7 @@ async fn test_exec_ip_running_fuzzy_and_cluster_status() {
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["uptime".into()],
             }),
             cfg_path.clone(),
@@ -5271,6 +5317,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["uname".into(), "-a".into()],
             }),
             cfg_path.clone(),
@@ -5321,6 +5368,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
                 script: Some(script_path),
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["arg1".into()],
             }),
             cfg_path.clone(),
@@ -5347,6 +5395,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
             script: None,
             stream: false,
             stdin: false,
+            login: false,
             cmd: vec!["true".into()],
         },
         ExecArgs {
@@ -5361,6 +5410,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
             script: None,
             stream: false,
             stdin: false,
+            login: false,
             cmd: vec!["true".into()],
         },
         ExecArgs {
@@ -5375,6 +5425,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
             script: Some(dir.path().join("missing.sh")),
             stream: false,
             stdin: false,
+            login: false,
             cmd: vec![],
         },
     ] {
@@ -5452,6 +5503,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
                 script: None,
                 stream: true,
                 stdin: false,
+                login: false,
                 cmd: vec!["slow-build".into()],
             }),
             stream_cfg.clone(),
@@ -5515,6 +5567,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
             script: None,
             stream: true,
             stdin: false,
+            login: false,
             cmd: vec!["slow-build".into()],
         }),
         timeout_cfg,
@@ -6137,6 +6190,7 @@ async fn test_qemu_exec_probe_contract_raw_stdout_and_exit_codes() {
                     script: None,
                     stream: false,
                     stdin: false,
+                    login: false,
                     cmd: vec!["apt".into(), "list".into()],
                 }),
                 cfg_path.clone(),
@@ -6194,6 +6248,7 @@ async fn test_qemu_exec_probe_contract_raw_stdout_and_exit_codes() {
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["false".into()],
             }),
             cfg2,
@@ -6251,6 +6306,7 @@ async fn test_qemu_exec_probe_contract_raw_stdout_and_exit_codes() {
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["killme".into()],
             }),
             cfg3,
@@ -9762,6 +9818,7 @@ k3s = "pve04/201"
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["uname".into(), "-a".into()],
             }),
             cfg_path.clone(),
@@ -9790,6 +9847,7 @@ k3s = "pve04/201"
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["uname".into(), "-a".into()],
             }),
             cfg_path.clone(),
@@ -9818,6 +9876,7 @@ k3s = "pve04/201"
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["uname".into(), "-a".into()],
             }),
             cfg_path,
@@ -9880,6 +9939,7 @@ k3s = "pve04/201"
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
                 cmd: vec!["uname".into(), "-a".into()],
             }),
             cfg_path2,
@@ -11375,6 +11435,11 @@ async fn test_tier1_tasks_storage_agent_transfer_and_rrd_stats() {
                 limit: 50,
                 status: None,
                 errors: false,
+                since: None,
+                until: None,
+                task_type: None,
+                vmid: None,
+                user: None,
                 command: Some(TasksCommands::Status { upid: upid.into() }),
             }),
             cfg_path.clone(),
@@ -11396,6 +11461,11 @@ async fn test_tier1_tasks_storage_agent_transfer_and_rrd_stats() {
                 limit: 50,
                 status: None,
                 errors: false,
+                since: None,
+                until: None,
+                task_type: None,
+                vmid: None,
+                user: None,
                 command: Some(TasksCommands::Wait {
                     upid: upid.into(),
                     timeout: Some(5),
@@ -11419,6 +11489,11 @@ async fn test_tier1_tasks_storage_agent_transfer_and_rrd_stats() {
                 limit: 50,
                 status: None,
                 errors: false,
+                since: None,
+                until: None,
+                task_type: None,
+                vmid: None,
+                user: None,
                 command: Some(TasksCommands::Log {
                     upid: upid.into(),
                     limit: Some(10),
@@ -14568,6 +14643,11 @@ async fn test_tier4_commands_end_to_end() {
                 limit: 50,
                 status: None,
                 errors: false,
+                since: None,
+                until: None,
+                task_type: None,
+                vmid: None,
+                user: None,
                 command: Some(TasksCommands::Stop {
                     upid: "UPID:pve04:1:2:3:backup:101:root@pam:".into(),
                 }),
@@ -17174,6 +17254,11 @@ insecure = true
                     limit: 50,
                     status: None,
                     errors: false,
+                    since: None,
+                    until: None,
+                    task_type: None,
+                    vmid: None,
+                    user: None,
                     command: Some(task_cmd),
                 }),
                 cfg_path.clone(),
@@ -17526,6 +17611,7 @@ token_env = "{env_name}"
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Log(FirewallLogArgs {
                     node: None,
+                    all: false,
                     limit: 15,
                     start: Some(5),
                     since: Some("1700000000".into()),
@@ -17553,6 +17639,7 @@ token_env = "{env_name}"
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Log(FirewallLogArgs {
                     node: Some("pve01".into()),
+                    all: false,
                     limit: 15,
                     start: Some(5),
                     since: Some("1700000000".into()),
@@ -17578,6 +17665,7 @@ token_env = "{env_name}"
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Log(FirewallLogArgs {
                     node: None,
+                    all: false,
                     limit: 15,
                     start: Some(5),
                     since: Some("1700000000".into()),
@@ -17602,6 +17690,7 @@ token_env = "{env_name}"
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Log(FirewallLogArgs {
                     node: None,
+                    all: false,
                     limit: 50,
                     start: None,
                     since: Some("1700003600".into()),
@@ -17624,6 +17713,7 @@ token_env = "{env_name}"
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Log(FirewallLogArgs {
                     node: None,
+                    all: false,
                     limit: 50,
                     start: None,
                     since: Some("not-a-time".into()),
@@ -17665,6 +17755,7 @@ token_env = "{env_name}"
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Log(FirewallLogArgs {
                     node: None,
+                    all: false,
                     limit: 50,
                     start: None,
                     since: None,
@@ -17695,6 +17786,7 @@ token_env = "{env_name}"
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Log(FirewallLogArgs {
                     node: Some("pve02".into()),
+                    all: false,
                     limit: 50,
                     start: None,
                     since: None,
@@ -17737,6 +17829,7 @@ async fn test_firewall_log_no_content_renders_empty() {
         Commands::Firewall(FirewallArgs {
             command: FirewallCommands::Log(FirewallLogArgs {
                 node: Some("pve04".into()),
+                all: false,
                 limit: 3,
                 start: None,
                 since: None,
@@ -18864,6 +18957,7 @@ token_env = "{env_name}"
             Commands::Firewall(FirewallArgs {
                 command: FirewallCommands::Log(FirewallLogArgs {
                     node: Some("pve01".into()),
+                    all: false,
                     limit: 2,
                     start: None,
                     since: None,
@@ -20970,6 +21064,268 @@ token_env = "{env_name}"
     pvectl::run(cli_info, &mut out_info).await.unwrap();
     let parsed_info: serde_json::Value = serde_json::from_slice(&out_info).unwrap();
     assert_eq!(parsed_info[0]["n"], 100);
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_issue_119_firewall_log_all_fanout_and_conflicts() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_ISSUE_119_FW_LOG_ALL_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!pvectl=secret");
+    }
+
+    let s1 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/firewall/log"))
+        .and(query_param("limit", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 1,
+            "data": [{"n": 1, "t": "pve01 fw line"}]
+        })))
+        .mount(&s1)
+        .await;
+
+    let s2 = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve02/firewall/log"))
+        .and(query_param("limit", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total": 1,
+            "data": [{"n": 1, "t": "pve02 fw line"}]
+        })))
+        .mount(&s2)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "plain"
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{s1}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve02"
+api_url = "{s2}"
+token_env = "{env_name}"
+"#,
+            s1 = s1.uri(),
+            s2 = s2.uri(),
+        ),
+    )
+    .unwrap();
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    // --all plain output
+    let mut plain_out = Vec::new();
+    let cli = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "firewall", "log", "--all", "--since", "1h", "--limit", "2",
+        "-o", "plain",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut plain_out).await.unwrap();
+    let plain_text = String::from_utf8(plain_out).unwrap();
+    assert!(plain_text.contains("pve01 fw line"));
+    assert!(plain_text.contains("pve02 fw line"));
+
+    // --all json output
+    let mut json_out = Vec::new();
+    let cli = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "-o", "json", "firewall", "log", "--all", "--since", "1h",
+        "--limit", "2",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut json_out).await.unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&json_out).unwrap();
+    assert_eq!(parsed.as_array().unwrap().len(), 2);
+
+    // Reject --all with -n/--node or positional [NODE]
+    let cli_n = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "-n", "pve01", "firewall", "log", "--all",
+    ])
+    .unwrap();
+    let err_n = pvectl::run(cli_n, &mut Vec::new()).await.unwrap_err();
+    assert!(
+        matches!(err_n, PvectlError::InvalidInput(ref m) if m.contains("cannot specify both --node and --all")),
+        "unexpected error: {err_n}"
+    );
+
+    let cli_pos = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "firewall", "log", "pve01", "--all",
+    ])
+    .unwrap();
+    let err_pos = pvectl::run(cli_pos, &mut Vec::new()).await.unwrap_err();
+    assert!(
+        matches!(err_pos, PvectlError::InvalidInput(ref m) if m.contains("cannot specify both node and --all")),
+        "unexpected error: {err_pos}"
+    );
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_issue_120_tasks_filters_and_validation() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_ISSUE_120_TASKS_FILTERS_TOK";
+    unsafe {
+        std::env::set_var(env_name, "root@pam!pvectl=secret");
+    }
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/tasks"))
+        .and(query_param("limit", "10"))
+        .and(query_param("errors", "1"))
+        .and(query_param("source", "archive"))
+        .and(query_param("since", "1700000000"))
+        .and(query_param("until", "1700003600"))
+        .and(query_param("typefilter", "vzdump"))
+        .and(query_param("vmid", "101"))
+        .and(query_param("userfilter", "root@pam"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{
+                "upid": "UPID:pve01:1:2:3:vzdump:101:root@pam:",
+                "type": "vzdump",
+                "id": "101",
+                "user": "root@pam",
+                "status": "WARNINGS: 1",
+                "starttime": 1700001000,
+                "endtime": 1700001010
+            }]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"[defaults]
+output = "json"
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{uri}"
+token_env = "{env_name}"
+"#,
+            uri = server.uri(),
+        ),
+    )
+    .unwrap();
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    // 1. Explicit epoch + all filters forwarded
+    let mut out = Vec::new();
+    let cli = Cli::try_parse_from([
+        "pvectl",
+        "--config",
+        cfg_s,
+        "tasks",
+        "--limit",
+        "10",
+        "--errors",
+        "--since",
+        "1700000000",
+        "--until",
+        "1700003600",
+        "--type",
+        "vzdump",
+        "--vmid",
+        "101",
+        "--user",
+        "root@pam",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut out).await.unwrap();
+    let parsed: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(parsed.as_array().unwrap().len(), 1);
+    assert_eq!(parsed[0]["type"], "vzdump");
+
+    // 2. Relative durations / 0s / now accepted and forwarded as UNIX timestamps
+    let server_rel = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/tasks"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": []})))
+        .mount(&server_rel)
+        .await;
+    let cfg_rel = dir.path().join("rel.toml");
+    fs::write(
+        &cfg_rel,
+        format!(
+            r#"[defaults]
+output = "json"
+insecure = true
+
+[[nodes]]
+name = "pve01"
+api_url = "{uri}"
+token_env = "{env_name}"
+"#,
+            uri = server_rel.uri(),
+        ),
+    )
+    .unwrap();
+    let cfg_rel_s = cfg_rel.to_str().unwrap();
+
+    for (since, until) in [("0s", "now"), ("1h", "now"), ("now", "now")] {
+        let cli = Cli::try_parse_from([
+            "pvectl", "--config", cfg_rel_s, "tasks", "--since", since, "--until", until,
+        ])
+        .unwrap();
+        pvectl::run(cli, &mut Vec::new()).await.unwrap();
+    }
+    let received = server_rel.received_requests().await.unwrap();
+    assert_eq!(received.len(), 3);
+    for req in received {
+        let pairs: std::collections::HashMap<String, String> = req
+            .url
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        let s: i64 = pairs["since"].parse().expect("numeric since");
+        let u: i64 = pairs["until"].parse().expect("numeric until");
+        assert!(s <= u);
+    }
+
+    // 3. Validation errors
+    for bad in [
+        vec![
+            "pvectl",
+            "--config",
+            cfg_s,
+            "tasks",
+            "--since",
+            "1700003600",
+            "--until",
+            "1700000000",
+        ],
+        vec!["pvectl", "--config", cfg_s, "tasks", "--since=-5"],
+        vec!["pvectl", "--config", cfg_s, "tasks", "--until", "bad-time"],
+        vec!["pvectl", "--config", cfg_s, "tasks", "--type", ""],
+        vec!["pvectl", "--config", cfg_s, "tasks", "--user", "  "],
+    ] {
+        let cli = Cli::try_parse_from(&bad).unwrap();
+        let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+        assert!(
+            matches!(err, PvectlError::InvalidInput(_)),
+            "expected InvalidInput for {bad:?}, got {err}"
+        );
+    }
 
     unsafe {
         std::env::remove_var(env_name);

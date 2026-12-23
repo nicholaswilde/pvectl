@@ -4025,3 +4025,57 @@ async fn test_get_syslog_filtered_paginates_backward_and_preserves_order() {
     assert_eq!(res_single.len(), 1);
     assert_eq!(res_single[0].n, 2);
 }
+
+#[tokio::test]
+async fn test_issue_120_get_tasks_with_params() {
+    use pvectl::pve::client::TaskListParams;
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("limit", "10"))
+        .and(query_param("errors", "1"))
+        .and(query_param("source", "archive"))
+        .and(query_param("since", "1700000000"))
+        .and(query_param("until", "1700003600"))
+        .and(query_param("typefilter", "vzdump"))
+        .and(query_param("vmid", "101"))
+        .and(query_param("userfilter", "root@pam"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{
+                "upid": "UPID:pve04:00001001:00000001:67521000:vzdump:101:root@pam:",
+                "type": "vzdump",
+                "id": "101",
+                "user": "root@pam",
+                "status": "WARNINGS: 1",
+                "starttime": 1700001000,
+                "endtime": 1700001060
+            }]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let tasks = ProxmoxClient::new("pve04", &server.uri(), true, 5)
+        .unwrap()
+        .with_api_token("PVEAPIToken=root@pam!pvectl=secret")
+        .get_tasks_with_params(
+            "pve04",
+            &TaskListParams {
+                limit: 10,
+                errors: true,
+                status_filter: None,
+                source: Some("archive"),
+                since: Some(1700000000),
+                until: Some(1700003600),
+                type_filter: Some("vzdump"),
+                vmid: Some(101),
+                user_filter: Some("root@pam"),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].node, "pve04");
+    assert_eq!(tasks[0].task_type, "vzdump");
+}

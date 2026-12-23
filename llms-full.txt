@@ -63,7 +63,7 @@ pvectl [GLOBAL FLAGS] <COMMAND>
 ### Inventory, Execution & Transfers
 
 - `pvectl ls [--type lxc|vm|node] [--status running|stopped]`: Aggregate nodes, LXC containers, and QEMU VMs across configured nodes concurrently (surfaces matching `[aliases]` when configured).
-- `pvectl exec [TARGET] [--all] [--match <GLOB>] [--running] [--type lxc|vm] [--fuzzy] [--cwd <DIR>] [--env <KEY=VAL>] [--script <FILE>] [--stream] [--stdin] -- <CMD...>`: Execute commands or local scripts on a single guest or fan out in parallel (`ssh ... pct exec` for LXC; `/agent/exec` with SSH fallback for QEMU). `--stream` uses an unbounded default timeout unless `-t`/`--timeout` is set.
+- `pvectl exec [TARGET] [--all] [--match <GLOB>] [--running] [--type lxc|vm] [--fuzzy] [--cwd <DIR>] [--env <KEY=VAL>] [--script <FILE>] [--stream] [--stdin] [-l|--login] -- <CMD...>`: Execute commands or local scripts on a single guest or fan out in parallel (`ssh ... pct exec` for LXC; `/agent/exec` with SSH fallback for QEMU). `--login` runs inside a login shell so profile `PATH` (e.g. `/usr/local/bin`, `~/.local/bin`) is loaded. `--stream` uses an unbounded default timeout unless `-t`/`--timeout` is set.
 - `pvectl push <LOCAL> <TARGET:REMOTE> [-m|--mode <OCTAL>] [--mkdir] [-r|--recursive] [--running] [--type lxc|vm] [--fuzzy] [--agent]`: Copy local file(s) or directories into a guest (`--agent` for SSH-free QEMU guest-agent writes).
 - `pvectl pull <TARGET:REMOTE> <LOCAL> [-r|--recursive] [--running] [--type lxc|vm] [--fuzzy] [--agent]`: Copy a file or directory from a guest to the local machine (`--agent` for SSH-free QEMU guest-agent reads).
 - `pvectl ip <TARGET> [--type lxc|vm] [--ipv6] [--running] [--fuzzy]`: Resolve and print a guest's primary non-loopback IPv4 or IPv6 address.
@@ -183,7 +183,7 @@ Cluster-scoped commands automatically fail over across configured nodes with std
   - `pvectl firewall groups ls [--all]` / `create <NAME> [--comment]` / `rm <NAME> -f|--force|--yes` and `groups rules <GROUP> ls [--all]|add|rm <POS> -f|--force|--yes`.
   - `pvectl firewall options get [--all]` / `set [--enable] [--policy-in] [--policy-out] [--policy-forward] [--log-ratelimit] [--log-level-in] [--log-level-out] [--dhcp] [--ndp] [--radv] [--macfilter] [--ipfilter] [--ebtables] [--delete] [--set]`.
   - `pvectl firewall ipset ls [--all]` / `create <NAME> [--comment]` / `rm <NAME> -f|--force|--yes [--force-referenced]` / `entries <NAME> [--all]` / `add-entry <NAME> <CIDR> [--nomatch] [--comment]` / `rm-entry <NAME> <CIDR> -f|--force|--yes`.
-  - `pvectl firewall log [NODE] [--limit <N>] [--start <N>] [--since <TIME>] [--until <TIME>]`: Read node firewall log entries across all configured nodes (or a single node via `[NODE]` / `-n`) (`GET /nodes/{node}/firewall/log`; alias `logs`). `--since`/`--until` accept UNIX epoch seconds, `now`, relative durations (e.g. `0s`, `30m`, `1h`, `2d`), or `YYYY-MM-DD[ HH:MM:SS]`.
+  - `pvectl firewall log [NODE] [--all] [--limit <N>] [--start <N>] [--since <TIME>] [--until <TIME>]`: Read node firewall log entries across all configured nodes (or a single node via `[NODE]` / `-n`; `--all` rejects `-n`/`[NODE]`) (`GET /nodes/{node}/firewall/log`; alias `logs`). `--since`/`--until` accept UNIX epoch seconds, `now`, relative durations (e.g. `0s`, `30m`, `1h`, `2d`), or `YYYY-MM-DD[ HH:MM:SS]`.
 - **SDN (`sdn`)**:
   - `pvectl sdn zones ls [--all]` / `create <ZONE> --type <TYPE> [--bridge] [--mtu] [--nodes] [--tag] [--ipam] [--dns] [--dnszone] [--extra]` / `rm <ZONE> -f|--force|--yes`.
   - `pvectl sdn vnets ls [--all]` / `create <VNET> --zone <ZONE> [--alias] [--tag] [--vlanaware] [--extra]` / `rm <VNET> -f|--force|--yes`.
@@ -203,7 +203,7 @@ Cluster-scoped commands automatically fail over across configured nodes with std
 - `pvectl snap rollback <TARGET> <NAME> -f|--force|--yes [--wait]`: Roll back a guest to a snapshot.
 - `pvectl snap del <TARGET> <NAME> -f|--force|--yes [--wait]` (aliases `delete`, `rm`): Delete a snapshot.
 - `pvectl logs [--level err|warn|info] [--service <TAG>] [--limit <N>] [--since <SINCE>] [--until <UNTIL>]`: Fetch and filter node syslog entries (defaults to `--since 1h`; supports `now`, `0s`/relative durations, `YYYY-MM-DD[ HH:MM:SS]`; pass `--since all` for full history—omits `since` and may time out on large journals, so prefer a bounded window or increase `-t`/`--timeout`).
-- `pvectl tasks [--limit <N>] [--status running|ok|error] [--errors]`: List recent, running, or failed node tasks across configured nodes.
+- `pvectl tasks [--limit <N>] [--status running|ok|error] [--errors] [--since <TIME>] [--until <TIME>] [--type <TYPE>] [--vmid <ID>] [--user <USER>]`: List recent, running, or failed node tasks across configured nodes (`--since`/`--until` accept UNIX epoch seconds, `now`, relative durations like `0s`/`30m`/`1h`/`2d`, or `YYYY-MM-DD[ HH:MM:SS]`).
 - `pvectl tasks status <UPID>` / `wait <UPID> [--timeout <SECS>]` / `log <UPID> [--limit <N>]` / `stop <UPID>`: Inspect, wait for, read log output of, or cancel a task UPID.
 - `pvectl storage [--content <TYPE>] [--active]`: Inspect node storage pools, status, and capacity across configured nodes.
 - `pvectl storage defs [--all]`: List cluster storage definitions (`--all` aggregates across independent clusters and standalone nodes).
