@@ -21331,3 +21331,213 @@ token_env = "{env_name}"
         std::env::remove_var(env_name);
     }
 }
+
+#[tokio::test]
+async fn test_issue_128_ceph_read_commands_failover_across_multi_node() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_ISSUE_128_TOK";
+    unsafe {
+        std::env::set_var(env_name, "PVEAPIToken=root@pam!pvectl=tok123");
+    }
+
+    let pve01 = MockServer::start().await;
+    let pve02 = MockServer::start().await;
+
+    for ep in ["pool", "osd", "mon"] {
+        Mock::given(method("GET"))
+            .and(path(format!("/api2/json/nodes/pve01/ceph/{ep}")))
+            .respond_with(
+                ResponseTemplate::new(503).set_body_json(json!({ "message": "node unavailable" })),
+            )
+            .mount(&pve01)
+            .await;
+    }
+
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve02/ceph/pool"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{
+                "pool_name": "rbd",
+                "pool": 1,
+                "size": 3,
+                "min_size": 2,
+                "pg_num": 128,
+                "bytes_used": 1024,
+                "percent_used": 1.0,
+                "crush_rule_name": "replicated_rule"
+            }]
+        })))
+        .mount(&pve02)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve02/ceph/osd"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": {
+                "flags": "noout",
+                "root": {
+                    "type": "root",
+                    "children": [{
+                        "type": "osd",
+                        "id": 0,
+                        "name": "osd.0",
+                        "host": "pve02",
+                        "status": "up",
+                        "in": 1
+                    }]
+                }
+            }
+        })))
+        .mount(&pve02)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve02/ceph/mon"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{
+                "name": "pve02",
+                "host": "pve02",
+                "addr": "192.0.2.20:6789",
+                "state": "running",
+                "quorum": 1,
+                "rank": 0
+            }]
+        })))
+        .mount(&pve02)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[defaults]
+output = "json"
+timeout_secs = 5
+
+[[nodes]]
+name = "pve01"
+api_url = "{}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve02"
+api_url = "{}"
+token_env = "{env_name}"
+"#,
+            pve01.uri(),
+            pve02.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    // Unpinned read-only Ceph commands fail over from pve01 (503) to pve02 (200).
+    for (argv, expect_node) in [
+        (
+            vec!["pvectl", "--config", cfg_s, "ceph", "pools", "ls"],
+            true,
+        ),
+        (vec!["pvectl", "--config", cfg_s, "ceph", "pools"], true),
+        (vec!["pvectl", "--config", cfg_s, "ceph", "monitors"], true),
+        (vec!["pvectl", "--config", cfg_s, "ceph", "osds"], false),
+    ] {
+        let mut buf = Vec::new();
+        let cli = Cli::try_parse_from(&argv).unwrap();
+        pvectl::run(cli, &mut buf).await.unwrap();
+        let parsed: serde_json::Value = serde_json::from_slice(&buf).unwrap();
+        if expect_node {
+            assert_eq!(parsed[0]["node"], "pve02", "unexpected output for {argv:?}");
+        } else {
+            assert_eq!(parsed["node"], "pve02", "unexpected output for {argv:?}");
+        }
+    }
+
+    // Pinned calls (positional or -n/--node) must NOT fail over.
+    for argv in [
+        vec!["pvectl", "--config", cfg_s, "ceph", "pools", "ls", "pve01"],
+        vec!["pvectl", "--config", cfg_s, "-n", "pve01", "ceph", "osds"],
+    ] {
+        let cli = Cli::try_parse_from(&argv).unwrap();
+        let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+        assert!(
+            err.to_string().contains("pve01") && err.to_string().contains("503"),
+            "expected pinned pve01 HTTP 503 error for {argv:?}, got: {err}"
+        );
+    }
+
+    // Conflicting -n/--node and positional node return InvalidInput.
+    let cli = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "-n", "pve01", "ceph", "monitors", "pve02",
+    ])
+    .unwrap();
+    let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+    assert!(
+        matches!(err, PvectlError::InvalidInput(_))
+            && err.to_string().contains("conflicting node targets"),
+        "unexpected error: {err}"
+    );
+
+    // Non-failover HTTP 500 "not installed" stops immediately without failing over to pve02.
+    let pve01_nc = MockServer::start().await;
+    let pve02_nc = MockServer::start().await;
+    for ep in ["pool", "osd", "mon"] {
+        Mock::given(method("GET"))
+            .and(path(format!("/api2/json/nodes/pve01/ceph/{ep}")))
+            .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+                "message": "binary not installed: /usr/bin/ceph-mon\n",
+                "data": null
+            })))
+            .mount(&pve01_nc)
+            .await;
+        Mock::given(method("GET"))
+            .and(path(format!("/api2/json/nodes/pve02/ceph/{ep}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+            .expect(0)
+            .mount(&pve02_nc)
+            .await;
+    }
+
+    let cfg_nc = dir.path().join("pvectl-noceph.toml");
+    fs::write(
+        &cfg_nc,
+        format!(
+            r#"
+[defaults]
+output = "json"
+timeout_secs = 5
+
+[[nodes]]
+name = "pve01"
+api_url = "{}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve02"
+api_url = "{}"
+token_env = "{env_name}"
+"#,
+            pve01_nc.uri(),
+            pve02_nc.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_nc_s = cfg_nc.to_str().unwrap();
+
+    for argv in [
+        vec!["pvectl", "--config", cfg_nc_s, "ceph", "pools", "ls"],
+        vec!["pvectl", "--config", cfg_nc_s, "ceph", "osds"],
+        vec!["pvectl", "--config", cfg_nc_s, "ceph", "monitors"],
+    ] {
+        let cli = Cli::try_parse_from(&argv).unwrap();
+        let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "Ceph is not installed or configured on node 'pve01'",
+            "unexpected error for {argv:?}"
+        );
+    }
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}

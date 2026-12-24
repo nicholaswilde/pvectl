@@ -7,11 +7,11 @@ use crate::cli::{CephArgs, CephCommands, CephPoolCreateArgs, CephPoolRmArgs, Cep
 use crate::commands::node::{
     insert_extra_json_pairs, opt_text, resolve_node_filter, resolve_single_node,
 };
-use crate::commands::run_cluster_op;
-use crate::config::{select_nodes, OutputFormat, ResolvedConfig};
+use crate::commands::{emit_warnings, run_cluster_op};
+use crate::config::{select_nodes, NodeConfig, OutputFormat, ResolvedConfig};
 use crate::error::{PvectlError, Result};
 use crate::output::{format_bytes, style_status, write_output};
-use crate::pve::client::is_ceph_not_installed_error;
+use crate::pve::client::{is_ceph_not_installed_error, ProxmoxClient};
 use crate::pve::models::{CephOsd, CephOsdsReport};
 use crate::pve::MultiNodeCoordinator;
 
@@ -73,6 +73,22 @@ async fn fetch_ceph_status(
             Ok((raw, "/cluster/ceph/status".to_string()))
         }
     }
+}
+
+async fn run_ceph_read_op<T, F, Fut>(
+    node_arg: Option<&str>,
+    cfg: &ResolvedConfig,
+    op: F,
+) -> Result<(T, NodeConfig)>
+where
+    F: FnMut(ProxmoxClient, NodeConfig) -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let target_node = resolve_node_filter(cfg, node_arg)?;
+    let coord = MultiNodeCoordinator::from_config(cfg);
+    let (val, node_cfg, _, warnings) = coord.run_with_failover(cfg, target_node, op).await?;
+    emit_warnings(&warnings);
+    Ok((val, node_cfg))
 }
 
 fn format_ceph_summary_row(summary: &Value, format: OutputFormat) -> Vec<String> {
@@ -194,8 +210,10 @@ async fn run_status(node: Option<&str>, cfg: &ResolvedConfig, out: &mut dyn Writ
 }
 
 async fn run_pools_ls(node: Option<&str>, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let (node_cfg, client) = resolve_single_node(cfg, node)?;
-    let mut pools = client.get_ceph_pools(&node_cfg.name).await?;
+    let (mut pools, _) = run_ceph_read_op(node, cfg, |client, node_cfg| async move {
+        client.get_ceph_pools(&node_cfg.name).await
+    })
+    .await?;
     pools.sort_by(|a, b| a.pool_name.cmp(&b.pool_name));
     let rows: Vec<Vec<String>> = pools
         .iter()
@@ -369,8 +387,10 @@ async fn run_pools_rm(
 }
 
 async fn run_osds(node: Option<&str>, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let (node_cfg, client) = resolve_single_node(cfg, node)?;
-    let raw = client.get_ceph_osds(&node_cfg.name).await?;
+    let (raw, node_cfg) = run_ceph_read_op(node, cfg, |client, node_cfg| async move {
+        client.get_ceph_osds(&node_cfg.name).await
+    })
+    .await?;
     let mut report = flatten_ceph_osds(&node_cfg.name, &raw)?;
     report.osds.sort_by_key(|o| o.id.unwrap_or(i64::MAX));
     let rows: Vec<Vec<String>> = report
@@ -421,8 +441,10 @@ async fn run_osds(node: Option<&str>, cfg: &ResolvedConfig, out: &mut dyn Write)
 }
 
 async fn run_monitors(node: Option<&str>, cfg: &ResolvedConfig, out: &mut dyn Write) -> Result<()> {
-    let (node_cfg, client) = resolve_single_node(cfg, node)?;
-    let mut mons = client.get_ceph_monitors(&node_cfg.name).await?;
+    let (mut mons, _) = run_ceph_read_op(node, cfg, |client, node_cfg| async move {
+        client.get_ceph_monitors(&node_cfg.name).await
+    })
+    .await?;
     mons.sort_by(|a, b| a.name.cmp(&b.name));
     let rows: Vec<Vec<String>> = mons
         .iter()

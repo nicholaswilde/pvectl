@@ -16,6 +16,16 @@ fn parse_positive_usize(s: &str) -> std::result::Result<usize, String> {
     Ok(n)
 }
 
+fn parse_vmid(s: &str) -> std::result::Result<u64, String> {
+    let n = s
+        .parse::<u64>()
+        .map_err(|_| format!("invalid integer '{s}': VMID must be in 100..=999999999"))?;
+    if !(100..=999_999_999).contains(&n) {
+        return Err("VMID must be in 100..=999999999".to_string());
+    }
+    Ok(n)
+}
+
 /// Fast, agent-friendly CLI for Proxmox VE.
 #[derive(Parser, Debug, Clone)]
 #[command(name = "pvectl")]
@@ -534,6 +544,7 @@ pub type CtBackupArgs = GuestBackupArgs;
 #[derive(Args, Debug, Clone)]
 pub struct CtRestoreArgs {
     /// Destination container VMID
+    #[arg(value_parser = parse_vmid)]
     pub vmid: u64,
 
     /// Backup archive volume ID or path (e.g. local:backup/vzdump-lxc-101-...tar.zst)
@@ -770,7 +781,7 @@ pub struct VmCreateArgs {
     pub name: String,
 
     /// Explicit VMID (auto-allocated via cluster/nextid if omitted)
-    #[arg(long)]
+    #[arg(long, value_parser = parse_vmid)]
     pub vmid: Option<u64>,
 
     /// Memory in MiB
@@ -834,6 +845,7 @@ pub struct VmCreateArgs {
 #[derive(Args, Debug, Clone)]
 pub struct VmRestoreArgs {
     /// Destination VMID
+    #[arg(value_parser = parse_vmid)]
     pub vmid: u64,
 
     /// Backup archive volume ID or path (e.g. local:backup/vzdump-qemu-201-...vma.zst)
@@ -2640,7 +2652,7 @@ pub struct GuestCloneArgs {
     pub name: Option<String>,
 
     /// VMID for the cloned guest (auto-allocated via cluster/nextid if omitted)
-    #[arg(long)]
+    #[arg(long, value_parser = parse_vmid)]
     pub newid: Option<u64>,
 
     /// Target Proxmox node for the clone
@@ -2685,7 +2697,7 @@ pub struct CtCreateArgs {
     pub hostname: String,
 
     /// Explicit container VMID (auto-allocated via cluster/nextid if omitted)
-    #[arg(long)]
+    #[arg(long, value_parser = parse_vmid)]
     pub vmid: Option<u64>,
 
     /// Template volid or partial match (auto-resolves newest matching volid; defaults to lxc_defaults.template_match)
@@ -2876,7 +2888,7 @@ pub struct TasksArgs {
     pub task_type: Option<String>,
 
     /// Filter tasks by guest VMID
-    #[arg(long)]
+    #[arg(long, value_parser = parse_vmid)]
     pub vmid: Option<u64>,
 
     /// Filter tasks by Proxmox user (e.g. 'root@pam'; forwarded as userfilter)
@@ -3137,7 +3149,7 @@ pub struct TemplatesRefreshArgs {
     pub dest: Option<String>,
 
     /// Explicit temporary builder VMID (auto-allocated via cluster/nextid if omitted)
-    #[arg(long, conflicts_with = "all")]
+    #[arg(long, conflicts_with = "all", value_parser = parse_vmid)]
     pub vmid: Option<u64>,
 
     /// Builder container rootfs storage pool (defaults to lxc_defaults.storage)
@@ -4558,7 +4570,7 @@ pub struct StoragePruneBackupsArgs {
     pub keep_yearly: Option<u64>,
 
     /// Restrict pruning to a specific VMID
-    #[arg(long)]
+    #[arg(long, value_parser = parse_vmid)]
     pub vmid: Option<u64>,
 
     /// Restrict pruning to guest type (`qemu` or `lxc`)
@@ -4926,7 +4938,7 @@ pub struct VmMoveDiskArgs {
     pub format: Option<String>,
 
     /// Optional target VMID to reassign the disk to
-    #[arg(long = "target-vmid")]
+    #[arg(long = "target-vmid", value_parser = parse_vmid)]
     pub target_vmid: Option<u64>,
 
     /// Optional target disk slot on `--target-vmid`
@@ -4956,7 +4968,7 @@ pub struct CtMoveVolumeArgs {
     pub delete: bool,
 
     /// Optional target container VMID to reassign the volume to
-    #[arg(long = "target-vmid")]
+    #[arg(long = "target-vmid", value_parser = parse_vmid)]
     pub target_vmid: Option<u64>,
 
     /// Optional target volume slot on `--target-vmid`
@@ -9797,6 +9809,72 @@ mod tests {
                 cli.command,
                 Commands::Exec(ExecArgs { login: true, .. })
             ));
+        }
+    }
+
+    #[test]
+    fn test_issue_126_validates_proxmox_vmid_range() {
+        fn make_argvs(v: &str) -> Vec<Vec<&str>> {
+            vec![
+                vec!["pvectl", "tasks", "--vmid", v],
+                vec!["pvectl", "ct", "create", "web", "--vmid", v],
+                vec![
+                    "pvectl",
+                    "ct",
+                    "restore",
+                    v,
+                    "local:backup/vzdump-lxc-100.tar.zst",
+                ],
+                vec!["pvectl", "vm", "create", "web", "--vmid", v],
+                vec![
+                    "pvectl",
+                    "vm",
+                    "restore",
+                    v,
+                    "local:backup/vzdump-qemu-100.vma.zst",
+                ],
+                vec!["pvectl", "storage", "prune-backups", "local", "--vmid", v],
+                vec!["pvectl", "templates", "refresh", "--vmid", v],
+                vec!["pvectl", "ct", "clone", "100", "--newid", v],
+                vec!["pvectl", "vm", "clone", "100", "--newid", v],
+                vec![
+                    "pvectl",
+                    "vm",
+                    "move-disk",
+                    "100",
+                    "scsi0",
+                    "--target-vmid",
+                    v,
+                ],
+                vec![
+                    "pvectl",
+                    "ct",
+                    "move-volume",
+                    "100",
+                    "rootfs",
+                    "--target-vmid",
+                    v,
+                ],
+            ]
+        }
+
+        for bad in ["0", "99", "1000000000", "abc"] {
+            for argv in make_argvs(bad) {
+                let err = Cli::try_parse_from(&argv).unwrap_err().to_string();
+                assert!(
+                    err.contains("100..=999999999"),
+                    "expected '100..=999999999' error for {argv:?}, got: {err}"
+                );
+            }
+        }
+
+        for good in ["100", "999999999"] {
+            for argv in make_argvs(good) {
+                assert!(
+                    Cli::try_parse_from(&argv).is_ok(),
+                    "expected valid parse for {argv:?}"
+                );
+            }
         }
     }
 }
