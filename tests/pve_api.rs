@@ -4034,6 +4034,7 @@ async fn test_issue_120_get_tasks_with_params() {
     Mock::given(method("GET"))
         .and(path("/api2/json/nodes/pve04/tasks"))
         .and(query_param("limit", "10"))
+        .and(query_param("start", "50"))
         .and(query_param("errors", "1"))
         .and(query_param("source", "archive"))
         .and(query_param("since", "1700000000"))
@@ -4063,6 +4064,7 @@ async fn test_issue_120_get_tasks_with_params() {
             "pve04",
             &TaskListParams {
                 limit: 10,
+                start: Some(50),
                 errors: true,
                 status_filter: None,
                 source: Some("archive"),

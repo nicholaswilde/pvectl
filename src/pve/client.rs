@@ -107,6 +107,7 @@ pub struct DownloadUrlOptions<'a> {
 #[derive(Debug, Clone, Default)]
 pub struct TaskListParams<'a> {
     pub limit: usize,
+    pub start: Option<u64>,
     pub errors: bool,
     pub status_filter: Option<&'a str>,
     pub source: Option<&'a str>,
@@ -967,6 +968,9 @@ impl ProxmoxClient {
         params: &TaskListParams<'_>,
     ) -> Result<Vec<TaskEntry>> {
         let mut path = format!("nodes/{node}/tasks?limit={}", params.limit);
+        if let Some(start) = params.start {
+            append_query_param(&mut path, "start", &start.to_string());
+        }
         if params.errors {
             append_query_param(&mut path, "errors", "1");
         }

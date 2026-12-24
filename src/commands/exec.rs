@@ -100,11 +100,40 @@ fn append_script_cleanup_traps(lines: &mut Vec<String>) {
     lines.push("trap 'rm -f \"$_pvectl_tmp\"; exit 129' HUP".to_string());
 }
 
+fn validate_extra_paths(extra_paths: &[String]) -> Result<()> {
+    for p in extra_paths {
+        if p.is_empty() {
+            return Err(PvectlError::InvalidInput(
+                "--path cannot be empty".to_string(),
+            ));
+        }
+        if p.contains('\0') {
+            return Err(PvectlError::InvalidInput(
+                "--path cannot contain NUL bytes".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn format_path_prepend(extra_paths: &[String]) -> Option<String> {
+    if extra_paths.is_empty() {
+        return None;
+    }
+    let prefix = extra_paths
+        .iter()
+        .map(|p| shell_escape(p))
+        .collect::<Vec<_>>()
+        .join(":");
+    Some(format!("export PATH={prefix}\"${{PATH:+:$PATH}}\""))
+}
+
 fn append_script_exec_lines(
     lines: &mut Vec<String>,
     has_shebang: bool,
     cwd: Option<&str>,
     envs: &[(String, String)],
+    extra_paths: &[String],
     redirect_dev_null: bool,
 ) {
     if let Some(dir) = cwd {
@@ -116,6 +145,9 @@ fn append_script_exec_lines(
             .map(|(k, v)| format!("{k}={}", shell_escape(v)))
             .collect();
         lines.push(format!("export {} || exit 1", assignments.join(" ")));
+    }
+    if let Some(path_export) = format_path_prepend(extra_paths) {
+        lines.push(format!("{path_export} || exit 1"));
     }
     let suffix = if redirect_dev_null { " </dev/null" } else { "" };
     if has_shebang {
@@ -168,6 +200,7 @@ pub fn build_staged_script_exec_command(
     cmd: &[String],
     cwd: Option<&str>,
     envs: &[(String, String)],
+    extra_paths: &[String],
     login: bool,
 ) -> Result<Vec<String>> {
     if cwd == Some("") {
@@ -175,6 +208,7 @@ pub fn build_staged_script_exec_command(
             "--cwd cannot be empty".to_string(),
         ));
     }
+    validate_extra_paths(extra_paths)?;
     if remote_path.trim().is_empty() {
         return Err(PvectlError::InvalidInput(
             "staged script path cannot be empty".to_string(),
@@ -182,16 +216,17 @@ pub fn build_staged_script_exec_command(
     }
     let mut lines = vec![format!("_pvectl_tmp={}", shell_escape(remote_path))];
     append_script_cleanup_traps(&mut lines);
-    append_script_exec_lines(&mut lines, has_shebang, cwd, envs, false);
+    append_script_exec_lines(&mut lines, has_shebang, cwd, envs, extra_paths, false);
 
     Ok(wrap_shell_argv(lines.join("\n"), cmd, login))
 }
 
-/// Construct the guest command, wrapping in `sh -c` (or login shell when `login` is true) when `--cwd`, `--env`, `--script`, or `--login` is used.
+/// Construct the guest command, wrapping in `sh -c` (or login shell when `login` is true) when `--cwd`, `--env`, `--path`, `--script`, or `--login` is used.
 pub fn build_guest_command(
     cmd: &[String],
     cwd: Option<&str>,
     envs: &[(String, String)],
+    extra_paths: &[String],
     script_content: Option<&str>,
     login: bool,
 ) -> Result<GuestCommand> {
@@ -200,6 +235,7 @@ pub fn build_guest_command(
             "--cwd cannot be empty".to_string(),
         ));
     }
+    validate_extra_paths(extra_paths)?;
 
     if let Some(raw_script) = script_content {
         let normalized = normalize_script_content(raw_script)?;
@@ -211,7 +247,7 @@ pub fn build_guest_command(
         if has_shebang {
             lines.push("chmod 0700 \"$_pvectl_tmp\" || exit 1".to_string());
         }
-        append_script_exec_lines(&mut lines, has_shebang, cwd, envs, true);
+        append_script_exec_lines(&mut lines, has_shebang, cwd, envs, extra_paths, true);
 
         return Ok(GuestCommand {
             argv: wrap_shell_argv(lines.join("\n"), cmd, login),
@@ -225,7 +261,7 @@ pub fn build_guest_command(
         ));
     }
 
-    if cwd.is_none() && envs.is_empty() && !login {
+    if cwd.is_none() && envs.is_empty() && extra_paths.is_empty() && !login {
         return Ok(GuestCommand {
             argv: cmd.to_vec(),
             stdin_payload: None,
@@ -242,6 +278,9 @@ pub fn build_guest_command(
             .map(|(k, v)| format!("{k}={}", shell_escape(v)))
             .collect();
         parts.push(format!("export {}", assignments.join(" ")));
+    }
+    if let Some(path_export) = format_path_prepend(extra_paths) {
+        parts.push(path_export);
     }
     parts.push("exec \"$@\"".to_string());
 
@@ -302,6 +341,7 @@ pub async fn run(
         &args.cmd,
         args.cwd.as_deref(),
         &envs,
+        &args.path,
         script_content.as_deref(),
         args.login,
     )?;
@@ -419,6 +459,7 @@ pub async fn run(
                 &args.cmd,
                 args.cwd.as_deref(),
                 &envs,
+                &args.path,
                 args.login,
             )?;
             effective_cmd = GuestCommand {
@@ -896,9 +937,10 @@ mod tests {
 
     #[test]
     fn test_build_guest_command_variants() {
-        // Passthrough when no cwd/env/script/login
+        // Passthrough when no cwd/env/path/script/login
         let plain =
-            build_guest_command(&["uname".into(), "-a".into()], None, &[], None, false).unwrap();
+            build_guest_command(&["uname".into(), "-a".into()], None, &[], &[], None, false)
+                .unwrap();
         assert_eq!(
             plain,
             GuestCommand {
@@ -909,7 +951,8 @@ mod tests {
 
         // --login wraps plain command in login shell (bash -lc with sh -lc fallback)
         let login_plain =
-            build_guest_command(&["which".into(), "foo".into()], None, &[], None, true).unwrap();
+            build_guest_command(&["which".into(), "foo".into()], None, &[], &[], None, true)
+                .unwrap();
         assert_eq!(&login_plain.argv[..2], &["sh", "-c"]);
         assert!(login_plain.argv[2].contains("exec bash -lc"));
         assert!(login_plain.argv[2].contains("exec sh -lc"));
@@ -920,7 +963,8 @@ mod tests {
 
         // --cwd only
         let cwd_only =
-            build_guest_command(&["ls".into()], Some("/opt/my app"), &[], None, false).unwrap();
+            build_guest_command(&["ls".into()], Some("/opt/my app"), &[], &[], None, false)
+                .unwrap();
         assert_eq!(
             cwd_only,
             GuestCommand {
@@ -937,7 +981,7 @@ mod tests {
 
         // --env only
         let envs = vec![("FOO".into(), "bar baz".into())];
-        let env_only = build_guest_command(&["env".into()], None, &envs, None, false).unwrap();
+        let env_only = build_guest_command(&["env".into()], None, &envs, &[], None, false).unwrap();
         assert_eq!(
             env_only,
             GuestCommand {
@@ -952,8 +996,34 @@ mod tests {
             }
         );
 
+        // --path only (single and multiple, with spaces/quotes)
+        let single_path = vec!["/root/.cargo/bin".to_string()];
+        let path_only =
+            build_guest_command(&["cargo".into()], None, &[], &single_path, None, false).unwrap();
+        assert_eq!(
+            path_only,
+            GuestCommand {
+                argv: vec![
+                    "sh".into(),
+                    "-c".into(),
+                    "export PATH=/root/.cargo/bin\"${PATH:+:$PATH}\" && exec \"$@\"".into(),
+                    "pvectl".into(),
+                    "cargo".into(),
+                ],
+                stdin_payload: None,
+            }
+        );
+        let multi_path = vec!["/opt/my bin's".to_string(), "/root/.cargo/bin".to_string()];
+        let paths_multi =
+            build_guest_command(&["cargo".into()], None, &[], &multi_path, None, false).unwrap();
+        assert_eq!(
+            paths_multi.argv[2],
+            "export PATH='/opt/my bin'\"'\"'s':/root/.cargo/bin\"${PATH:+:$PATH}\" && exec \"$@\""
+        );
+
         // --cwd + --env combined
-        let both = build_guest_command(&["pwd".into()], Some("/srv"), &envs, None, false).unwrap();
+        let both =
+            build_guest_command(&["pwd".into()], Some("/srv"), &envs, &[], None, false).unwrap();
         assert_eq!(
             both,
             GuestCommand {
@@ -968,12 +1038,19 @@ mod tests {
             }
         );
 
-        // --login + --cwd + --env executes cwd/env inside login shell after profile load
-        let login_both =
-            build_guest_command(&["pwd".into()], Some("/srv"), &envs, None, true).unwrap();
+        // --login + --cwd + --env + --path executes inside login shell after profile load
+        let login_both = build_guest_command(
+            &["pwd".into()],
+            Some("/srv"),
+            &envs,
+            &single_path,
+            None,
+            true,
+        )
+        .unwrap();
         assert_eq!(
             login_both.argv[4],
-            "cd -- /srv && export FOO='bar baz' && exec \"$@\""
+            "cd -- /srv && export FOO='bar baz' && export PATH=/root/.cargo/bin\"${PATH:+:$PATH}\" && exec \"$@\""
         );
         assert_eq!(&login_both.argv[5..], &["pwd"]);
 
@@ -982,6 +1059,7 @@ mod tests {
             &["arg1".into()],
             Some("/tmp"),
             &envs,
+            &[],
             Some("echo \"$1\""),
             false,
         )
@@ -996,14 +1074,16 @@ mod tests {
 
         // --script with --login wraps script runner in login shell
         let script_login =
-            build_guest_command(&["arg1".into()], None, &[], Some("echo \"$1\""), true).unwrap();
+            build_guest_command(&["arg1".into()], None, &[], &[], Some("echo \"$1\""), true)
+                .unwrap();
         assert!(script_login.argv[2].contains("exec bash -lc"));
         assert!(script_login.argv[4].contains("cat > \"$_pvectl_tmp\" || exit 1"));
         assert_eq!(&script_login.argv[5..], &["arg1"]);
 
         // --script with CRLF shebang normalizes CRLF, uses chmod + direct exec, keeps body out of argv
         let script_shebang =
-            build_guest_command(&[], None, &[], Some("#!/bin/sh\r\necho hi\r\n"), false).unwrap();
+            build_guest_command(&[], None, &[], &[], Some("#!/bin/sh\r\necho hi\r\n"), false)
+                .unwrap();
         assert!(script_shebang.argv[2].contains("chmod 0700 \"$_pvectl_tmp\" || exit 1"));
         assert!(script_shebang.argv[2].contains("\"$_pvectl_tmp\" \"$@\" </dev/null"));
         assert!(!script_shebang.argv[2].contains("exec \"$_pvectl_tmp\""));
@@ -1013,24 +1093,42 @@ mod tests {
             Some("#!/bin/sh\necho hi\n")
         );
 
-        // Staged script with --login wraps in login shell
+        // Staged script with --login and --path wraps in login shell
         let staged_login = build_staged_script_exec_command(
             "/tmp/pvectl-script.abc",
             true,
             &["x".into()],
             None,
             &[],
+            &single_path,
             true,
         )
         .unwrap();
         assert!(staged_login[2].contains("exec bash -lc"));
         assert!(staged_login[4].contains("_pvectl_tmp=/tmp/pvectl-script.abc"));
+        assert!(
+            staged_login[4].contains("export PATH=/root/.cargo/bin\"${PATH:+:$PATH}\" || exit 1")
+        );
         assert_eq!(&staged_login[5..], &["x"]);
 
         // Error cases
-        assert!(build_guest_command(&["ls".into()], Some(""), &[], None, false).is_err());
-        assert!(build_guest_command(&[], None, &[], None, false).is_err());
-        assert!(build_guest_command(&[], None, &[], Some("a\0b"), false).is_err());
+        assert!(build_guest_command(&["ls".into()], Some(""), &[], &[], None, false).is_err());
+        assert!(build_guest_command(&[], None, &[], &[], None, false).is_err());
+        assert!(build_guest_command(&[], None, &[], &[], Some("a\0b"), false).is_err());
+        assert!(build_guest_command(&["ls".into()], None, &[], &["".into()], None, false).is_err());
+        assert!(
+            build_guest_command(&["ls".into()], None, &[], &["/a\0b".into()], None, false).is_err()
+        );
+        assert!(build_staged_script_exec_command(
+            "/tmp/pvectl-script.abc",
+            true,
+            &[],
+            None,
+            &[],
+            &["".into()],
+            false,
+        )
+        .is_err());
     }
 
     #[cfg(unix)]
@@ -1092,6 +1190,7 @@ mod tests {
             ],
             Some(target_str),
             &envs,
+            &[],
             None,
             false,
         )
@@ -1114,6 +1213,7 @@ mod tests {
             &["hello world".into()],
             Some(target_str),
             &envs,
+            &[],
             Some(&script),
             false,
         )
@@ -1137,8 +1237,15 @@ mod tests {
             "#!/bin/sh\r\nprintf '%s' \"$0\" > {m}\r\nprintf '%s' \"$1\"\r\n",
             m = shell_escape(marker2_str)
         );
-        let shebang_built =
-            build_guest_command(&["pos1".into()], None, &[], Some(&shebang_script), false).unwrap();
+        let shebang_built = build_guest_command(
+            &["pos1".into()],
+            None,
+            &[],
+            &[],
+            Some(&shebang_script),
+            false,
+        )
+        .unwrap();
         let out2 = run_guest_cmd_with_sh(&shebang_built, None);
         assert!(out2.status.success(), "{:?}", out2);
         assert_eq!(String::from_utf8_lossy(&out2.stdout), "pos1");
@@ -1152,7 +1259,7 @@ mod tests {
         let padding = "# ".to_string() + &"x".repeat(220 * 1024) + "\n";
         let big_script = format!("#!/bin/sh\n{padding}printf '%s' \"big-$1\"\n");
         let big_built =
-            build_guest_command(&["ok".into()], None, &[], Some(&big_script), false).unwrap();
+            build_guest_command(&["ok".into()], None, &[], &[], Some(&big_script), false).unwrap();
         let total_argv_bytes: usize = big_built.argv.iter().map(String::len).sum();
         assert!(
             total_argv_bytes < 1024,
@@ -1182,7 +1289,8 @@ mod tests {
         assert!(!staged_path.is_empty());
 
         let exec_staged_argv =
-            build_staged_script_exec_command(&staged_path, true, &[], None, &[], false).unwrap();
+            build_staged_script_exec_command(&staged_path, true, &[], None, &[], &[], false)
+                .unwrap();
         let exec_staged = GuestCommand {
             argv: exec_staged_argv,
             stdin_payload: None,
@@ -1262,6 +1370,7 @@ mod tests {
             &["pvectl-login-probe".into(), "it's $var ok".into()],
             None,
             &[],
+            &[],
             None,
             true,
         )
@@ -1280,6 +1389,7 @@ mod tests {
             &["pvectl-login-probe".into(), "arg2".into()],
             Some(work_dir.to_str().unwrap()),
             &envs,
+            &[],
             None,
             true,
         )
@@ -1296,6 +1406,7 @@ mod tests {
             &["script-arg".into()],
             None,
             &[],
+            &[],
             Some("pvectl-login-probe \"$1\"\nexit 17\n"),
             true,
         )
@@ -1306,6 +1417,88 @@ mod tests {
             String::from_utf8_lossy(&out3.stdout).ends_with("|from-profile|script-arg"),
             "stdout was {:?}",
             String::from_utf8_lossy(&out3.stdout)
+        );
+
+        // 4. --login + --path finds BOTH ~/.profile binary and ~/.bashrc-only extra binary
+        let extra_bin = dir.path().join("cargo bin's");
+        std::fs::create_dir_all(&extra_bin).unwrap();
+        let extra_tool = extra_bin.join("pvectl-extra-probe");
+        std::fs::write(&extra_tool, "#!/bin/sh\nprintf 'extra:%s' \"$1\"\n").unwrap();
+        let mut extra_perms = std::fs::metadata(&extra_tool).unwrap().permissions();
+        extra_perms.set_mode(0o755);
+        std::fs::set_permissions(&extra_tool, extra_perms).unwrap();
+        let extra_paths = vec![extra_bin.to_str().unwrap().to_string()];
+
+        let cmd4 = build_guest_command(
+            &[
+                "sh".into(),
+                "-c".into(),
+                "pvectl-login-probe p1 && printf ' ' && pvectl-extra-probe p2".into(),
+            ],
+            None,
+            &[],
+            &extra_paths,
+            None,
+            true,
+        )
+        .unwrap();
+        let out4 = run_login(&cmd4);
+        assert!(out4.status.success(), "{:?}", out4);
+        let stdout4 = String::from_utf8_lossy(&out4.stdout);
+        assert!(
+            stdout4.contains("|from-profile|p1 extra:p2"),
+            "stdout was {stdout4:?}"
+        );
+
+        // 5. --script with --login and --path finds both binaries
+        let cmd5 = build_guest_command(
+            &["sp2".into()],
+            None,
+            &[],
+            &extra_paths,
+            Some("pvectl-login-probe p1\nprintf ' '\npvectl-extra-probe \"$1\"\n"),
+            true,
+        )
+        .unwrap();
+        let out5 = run_login(&cmd5);
+        assert!(out5.status.success(), "{:?}", out5);
+        let stdout5 = String::from_utf8_lossy(&out5.stdout);
+        assert!(
+            stdout5.contains("|from-profile|p1 extra:sp2"),
+            "stdout was {stdout5:?}"
+        );
+
+        // 6. Staged script with --login and --path finds extra binary
+        let staged_script =
+            "#!/bin/sh\npvectl-login-probe p1\nprintf ' '\npvectl-extra-probe \"$1\"\n";
+        let stage_cmd = GuestCommand {
+            argv: build_stage_script_command(true),
+            stdin_payload: Some(staged_script.to_string()),
+        };
+        let stage_out = run_guest_cmd_with_sh(&stage_cmd, None);
+        assert!(stage_out.status.success(), "{:?}", stage_out);
+        let staged_path = String::from_utf8_lossy(&stage_out.stdout)
+            .trim()
+            .to_string();
+        let exec_staged = GuestCommand {
+            argv: build_staged_script_exec_command(
+                &staged_path,
+                true,
+                &["st2".into()],
+                None,
+                &[],
+                &extra_paths,
+                true,
+            )
+            .unwrap(),
+            stdin_payload: None,
+        };
+        let out6 = run_login(&exec_staged);
+        assert!(out6.status.success(), "{:?}", out6);
+        let stdout6 = String::from_utf8_lossy(&out6.stdout);
+        assert!(
+            stdout6.contains("|from-profile|p1 extra:st2"),
+            "stdout was {stdout6:?}"
         );
     }
 

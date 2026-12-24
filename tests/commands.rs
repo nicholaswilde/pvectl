@@ -1492,6 +1492,7 @@ async fn test_run_ct_exec_and_wake() {
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["uptime".into()],
             },
             None,
@@ -1510,6 +1511,7 @@ async fn test_run_ct_exec_and_wake() {
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["uptime".into()],
             },
             None,
@@ -1528,6 +1530,7 @@ async fn test_run_ct_exec_and_wake() {
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["uptime".into()],
             },
             None,
@@ -1546,6 +1549,7 @@ async fn test_run_ct_exec_and_wake() {
                 stream: true,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["uptime".into()],
             },
             None,
@@ -1564,6 +1568,7 @@ async fn test_run_ct_exec_and_wake() {
                 stream: true,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["uptime".into()],
             },
             None,
@@ -1582,6 +1587,7 @@ async fn test_run_ct_exec_and_wake() {
                 stream: false,
                 stdin: true,
                 login: false,
+                path: vec![],
                 cmd: vec!["cat".into()],
             },
             None,
@@ -1600,6 +1606,7 @@ async fn test_run_ct_exec_and_wake() {
                 stream: false,
                 stdin: true,
                 login: false,
+                path: vec![],
                 cmd: vec!["cat".into()],
             },
             None,
@@ -1618,6 +1625,7 @@ async fn test_run_ct_exec_and_wake() {
                 stream: true,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["uptime".into()],
             },
             Some(OutputFormat::Json),
@@ -1650,6 +1658,7 @@ async fn test_run_ct_exec_and_wake() {
                     stream: false,
                     stdin: false,
                     login: false,
+                    path: vec![],
                     cmd: vec!["uname".into(), "-a".into()],
                 }),
                 cfg_path.clone(),
@@ -1680,6 +1689,7 @@ async fn test_run_ct_exec_and_wake() {
                 stream: true,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["uname".into(), "-a".into()],
             }),
             cfg_path.clone(),
@@ -1708,6 +1718,7 @@ async fn test_run_ct_exec_and_wake() {
                     stream: false,
                     stdin: false,
                     login: false,
+                    path: vec![],
                     cmd: vec!["uname".into(), "-a".into()],
                 }),
                 cfg_path.clone(),
@@ -1771,6 +1782,7 @@ async fn test_run_ct_exec_and_wake() {
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["false".into()],
             }),
             err_cfg_path.clone(),
@@ -1799,6 +1811,7 @@ async fn test_run_ct_exec_and_wake() {
                 stream: true,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["false".into()],
             }),
             err_cfg_path.clone(),
@@ -2420,12 +2433,14 @@ async fn test_wait_polling_and_tasks_command() {
             sample_cli(
                 Commands::Tasks(TasksArgs {
                     limit: 50,
+                    start: None,
                     status: None,
                     errors: false,
                     since: None,
                     until: None,
                     task_type: None,
                     vmid: None,
+                    guest: None,
                     user: None,
                     command: None,
                 }),
@@ -2446,12 +2461,14 @@ async fn test_wait_polling_and_tasks_command() {
         (
             TasksArgs {
                 limit: 10,
+                start: None,
                 status: Some(TaskStatusFilter::Running),
                 errors: false,
                 since: None,
                 until: None,
                 task_type: None,
                 vmid: None,
+                guest: None,
                 user: None,
                 command: None,
             },
@@ -2461,12 +2478,14 @@ async fn test_wait_polling_and_tasks_command() {
         (
             TasksArgs {
                 limit: 10,
+                start: None,
                 status: Some(TaskStatusFilter::Ok),
                 errors: false,
                 since: None,
                 until: None,
                 task_type: None,
                 vmid: None,
+                guest: None,
                 user: None,
                 command: None,
             },
@@ -2476,12 +2495,14 @@ async fn test_wait_polling_and_tasks_command() {
         (
             TasksArgs {
                 limit: 10,
+                start: None,
                 status: Some(TaskStatusFilter::Error),
                 errors: true,
                 since: None,
                 until: None,
                 task_type: None,
                 vmid: None,
+                guest: None,
                 user: None,
                 command: None,
             },
@@ -2512,12 +2533,14 @@ async fn test_wait_polling_and_tasks_command() {
         sample_cli(
             Commands::Tasks(TasksArgs {
                 limit: 10,
+                start: None,
                 status: Some(TaskStatusFilter::Ok),
                 errors: true,
                 since: None,
                 until: None,
                 task_type: None,
                 vmid: None,
+                guest: None,
                 user: None,
                 command: None,
             }),
@@ -2557,12 +2580,14 @@ async fn test_wait_polling_and_tasks_command() {
     pvectl::commands::tasks::run(
         TasksArgs {
             limit: 50,
+            start: None,
             status: None,
             errors: false,
             since: None,
             until: None,
             task_type: None,
             vmid: None,
+            guest: None,
             user: None,
             command: None,
         },
@@ -4209,6 +4234,7 @@ async fn test_exec_ip_running_fuzzy_and_cluster_status() {
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["hostname".into()],
             }),
             cfg_path.clone(),
@@ -4238,6 +4264,7 @@ async fn test_exec_ip_running_fuzzy_and_cluster_status() {
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["hostname".into()],
             }),
             cfg_path.clone(),
@@ -4267,6 +4294,7 @@ async fn test_exec_ip_running_fuzzy_and_cluster_status() {
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["uptime".into()],
             }),
             cfg_path.clone(),
@@ -5318,6 +5346,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["uname".into(), "-a".into()],
             }),
             cfg_path.clone(),
@@ -5369,6 +5398,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["arg1".into()],
             }),
             cfg_path.clone(),
@@ -5396,6 +5426,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
             stream: false,
             stdin: false,
             login: false,
+            path: vec![],
             cmd: vec!["true".into()],
         },
         ExecArgs {
@@ -5411,6 +5442,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
             stream: false,
             stdin: false,
             login: false,
+            path: vec![],
             cmd: vec!["true".into()],
         },
         ExecArgs {
@@ -5426,6 +5458,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
             stream: false,
             stdin: false,
             login: false,
+            path: vec![],
             cmd: vec![],
         },
     ] {
@@ -5504,6 +5537,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
                 stream: true,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["slow-build".into()],
             }),
             stream_cfg.clone(),
@@ -5568,6 +5602,7 @@ async fn test_exec_cwd_env_script_and_stream_timeout() {
             stream: true,
             stdin: false,
             login: false,
+            path: vec![],
             cmd: vec!["slow-build".into()],
         }),
         timeout_cfg,
@@ -6191,6 +6226,7 @@ async fn test_qemu_exec_probe_contract_raw_stdout_and_exit_codes() {
                     stream: false,
                     stdin: false,
                     login: false,
+                    path: vec![],
                     cmd: vec!["apt".into(), "list".into()],
                 }),
                 cfg_path.clone(),
@@ -6249,6 +6285,7 @@ async fn test_qemu_exec_probe_contract_raw_stdout_and_exit_codes() {
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["false".into()],
             }),
             cfg2,
@@ -6307,6 +6344,7 @@ async fn test_qemu_exec_probe_contract_raw_stdout_and_exit_codes() {
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["killme".into()],
             }),
             cfg3,
@@ -9819,6 +9857,7 @@ k3s = "pve04/201"
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["uname".into(), "-a".into()],
             }),
             cfg_path.clone(),
@@ -9848,6 +9887,7 @@ k3s = "pve04/201"
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["uname".into(), "-a".into()],
             }),
             cfg_path.clone(),
@@ -9877,6 +9917,7 @@ k3s = "pve04/201"
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["uname".into(), "-a".into()],
             }),
             cfg_path,
@@ -9940,6 +9981,7 @@ k3s = "pve04/201"
                 stream: false,
                 stdin: false,
                 login: false,
+                path: vec![],
                 cmd: vec!["uname".into(), "-a".into()],
             }),
             cfg_path2,
@@ -11433,12 +11475,14 @@ async fn test_tier1_tasks_storage_agent_transfer_and_rrd_stats() {
         sample_cli(
             Commands::Tasks(TasksArgs {
                 limit: 50,
+                start: None,
                 status: None,
                 errors: false,
                 since: None,
                 until: None,
                 task_type: None,
                 vmid: None,
+                guest: None,
                 user: None,
                 command: Some(TasksCommands::Status { upid: upid.into() }),
             }),
@@ -11459,12 +11503,14 @@ async fn test_tier1_tasks_storage_agent_transfer_and_rrd_stats() {
         sample_cli(
             Commands::Tasks(TasksArgs {
                 limit: 50,
+                start: None,
                 status: None,
                 errors: false,
                 since: None,
                 until: None,
                 task_type: None,
                 vmid: None,
+                guest: None,
                 user: None,
                 command: Some(TasksCommands::Wait {
                     upid: upid.into(),
@@ -11487,12 +11533,14 @@ async fn test_tier1_tasks_storage_agent_transfer_and_rrd_stats() {
         sample_cli(
             Commands::Tasks(TasksArgs {
                 limit: 50,
+                start: None,
                 status: None,
                 errors: false,
                 since: None,
                 until: None,
                 task_type: None,
                 vmid: None,
+                guest: None,
                 user: None,
                 command: Some(TasksCommands::Log {
                     upid: upid.into(),
@@ -14641,12 +14689,14 @@ async fn test_tier4_commands_end_to_end() {
         sample_cli(
             Commands::Tasks(TasksArgs {
                 limit: 50,
+                start: None,
                 status: None,
                 errors: false,
                 since: None,
                 until: None,
                 task_type: None,
                 vmid: None,
+                guest: None,
                 user: None,
                 command: Some(TasksCommands::Stop {
                     upid: "UPID:pve04:1:2:3:backup:101:root@pam:".into(),
@@ -15878,6 +15928,8 @@ token_env = "{env_name}"
                 script: None,
                 stream: false,
                 stdin: false,
+                login: false,
+                path: vec![],
                 cmd: vec!["uname".into()],
             }),
         }),
@@ -17252,12 +17304,14 @@ insecure = true
             sample_cli(
                 Commands::Tasks(TasksArgs {
                     limit: 50,
+                    start: None,
                     status: None,
                     errors: false,
                     since: None,
                     until: None,
                     task_type: None,
                     vmid: None,
+                    guest: None,
                     user: None,
                     command: Some(task_cmd),
                 }),
@@ -21536,6 +21590,254 @@ token_env = "{env_name}"
             "unexpected error for {argv:?}"
         );
     }
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_issue_125_127_node_exec_login_and_path_validation() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_ISSUE_125_127_TOK";
+    unsafe {
+        std::env::set_var(env_name, "PVEAPIToken=root@pam!pvectl=tok123");
+    }
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[defaults]
+output = "plain"
+timeout_secs = 5
+
+[[nodes]]
+name = "pve01"
+api_url = "http://127.0.0.1:9"
+token_env = "{env_name}"
+"#
+        ),
+    )
+    .unwrap();
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    for argv in [
+        vec![
+            "pvectl", "--config", cfg_s, "node", "exec", "-l", "--path", "", "pve01", "--", "uname",
+        ],
+        vec![
+            "pvectl", "--config", cfg_s, "exec", "-l", "--path", "", "101", "--", "uname",
+        ],
+    ] {
+        let cli = Cli::try_parse_from(&argv).unwrap();
+        let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+        assert!(
+            matches!(err, PvectlError::InvalidInput(_))
+                && err.to_string().contains("--path cannot be empty"),
+            "unexpected error for {argv:?}: {err}"
+        );
+    }
+
+    // Valid node exec -l --path passes validation and fails only on unreachable SSH/host
+    let cli = Cli::try_parse_from([
+        "pvectl",
+        "--config",
+        cfg_s,
+        "node",
+        "exec",
+        "-l",
+        "--path",
+        "/root/.cargo/bin",
+        "pve01",
+        "--",
+        "cargo",
+    ])
+    .unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Node(NodeArgs {
+            command: NodeCommands::Exec(NodeExecArgs {
+                login: true,
+                ref path,
+                ..
+            })
+        }) if path == &vec!["/root/.cargo/bin".to_string()]
+    ));
+
+    unsafe {
+        std::env::remove_var(env_name);
+    }
+}
+
+#[tokio::test]
+async fn test_issue_124_tasks_start_pagination_and_guest_resolution() {
+    use clap::Parser;
+    let env_name = "PVECTL_TEST_ISSUE_124_TOK";
+    unsafe {
+        std::env::set_var(env_name, "PVEAPIToken=root@pam!pvectl=tok123");
+    }
+
+    let pve01 = MockServer::start().await;
+    let pve04 = MockServer::start().await;
+
+    // Guest discovery mocks: colliding VMID 100 on both nodes (db on pve01, web01 on pve04).
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "vmid": 100, "name": "db", "status": "running" }]
+        })))
+        .mount(&pve01)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&pve01)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/lxc"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{ "vmid": 100, "name": "web01", "status": "running" }]
+        })))
+        .mount(&pve04)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/qemu"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .mount(&pve04)
+        .await;
+
+    // Mock for tasks --start 25 --limit 10 on both nodes.
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/tasks"))
+        .and(query_param("limit", "10"))
+        .and(query_param("start", "25"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .expect(1)
+        .mount(&pve01)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("limit", "10"))
+        .and(query_param("start", "25"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{
+                "upid": "UPID:pve04:00001001:00000001:67521000:vzstart:100:root@pam:",
+                "type": "vzstart",
+                "id": "100",
+                "user": "root@pam",
+                "status": "OK",
+                "starttime": 1700001000,
+                "endtime": 1700001005
+            }]
+        })))
+        .expect(1)
+        .mount(&pve04)
+        .await;
+
+    // Guest-scoped mocks: ONLY pve04 tasks endpoint should be hit (3 times: web01, alias web, -n pve04 100).
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve01/tasks"))
+        .and(query_param("vmid", "100"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [] })))
+        .expect(0)
+        .mount(&pve01)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api2/json/nodes/pve04/tasks"))
+        .and(query_param("vmid", "100"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [{
+                "upid": "UPID:pve04:00001002:00000001:67521000:vzstart:100:root@pam:",
+                "type": "vzstart",
+                "id": "100",
+                "user": "root@pam",
+                "status": "OK",
+                "starttime": 1700002000,
+                "endtime": 1700002005
+            }]
+        })))
+        .expect(3)
+        .mount(&pve04)
+        .await;
+
+    let dir = tempdir().unwrap();
+    let cfg_path = dir.path().join("pvectl.toml");
+    fs::write(
+        &cfg_path,
+        format!(
+            r#"
+[defaults]
+output = "json"
+timeout_secs = 5
+
+[aliases]
+web = "pve04/100"
+
+[[nodes]]
+name = "pve01"
+api_url = "{}"
+token_env = "{env_name}"
+
+[[nodes]]
+name = "pve04"
+api_url = "{}"
+token_env = "{env_name}"
+"#,
+            pve01.uri(),
+            pve04.uri()
+        ),
+    )
+    .unwrap();
+    let cfg_s = cfg_path.to_str().unwrap();
+
+    // 1. --start pagination
+    let mut buf = Vec::new();
+    let cli = Cli::try_parse_from([
+        "pvectl", "--config", cfg_s, "tasks", "--limit", "10", "--start", "25",
+    ])
+    .unwrap();
+    pvectl::run(cli, &mut buf).await.unwrap();
+    let paged: serde_json::Value = serde_json::from_slice(&buf).unwrap();
+    assert_eq!(paged.as_array().unwrap().len(), 1);
+    assert_eq!(paged[0]["node"], "pve04");
+
+    // 2. --guest hostname, alias, and node-scoped colliding VMID
+    for argv in [
+        vec!["pvectl", "--config", cfg_s, "tasks", "--guest", "web01"],
+        vec!["pvectl", "--config", cfg_s, "tasks", "--guest", "web"],
+        vec![
+            "pvectl", "--config", cfg_s, "-n", "pve04", "tasks", "--guest", "100",
+        ],
+    ] {
+        let mut out = Vec::new();
+        let cli = Cli::try_parse_from(&argv).unwrap();
+        pvectl::run(cli, &mut out).await.unwrap();
+        let rows: serde_json::Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(rows.as_array().unwrap().len(), 1, "unexpected for {argv:?}");
+        assert_eq!(rows[0]["node"], "pve04");
+        assert_eq!(rows[0]["id"], "100");
+    }
+
+    // 3. Unscoped colliding VMID returns AmbiguousTarget
+    let cli =
+        Cli::try_parse_from(["pvectl", "--config", cfg_s, "tasks", "--guest", "100"]).unwrap();
+    let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+    assert!(
+        matches!(err, PvectlError::AmbiguousTarget { .. }),
+        "expected AmbiguousTarget, got: {err:?}"
+    );
+
+    // 4. Empty/whitespace --guest returns InvalidInput
+    let cli =
+        Cli::try_parse_from(["pvectl", "--config", cfg_s, "tasks", "--guest", "   "]).unwrap();
+    let err = pvectl::run(cli, &mut Vec::new()).await.unwrap_err();
+    assert!(
+        matches!(err, PvectlError::InvalidInput(_)),
+        "expected InvalidInput, got: {err:?}"
+    );
 
     unsafe {
         std::env::remove_var(env_name);

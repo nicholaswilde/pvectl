@@ -289,18 +289,45 @@ async fn run_list(args: TasksArgs, cfg: &ResolvedConfig, out: &mut dyn Write) ->
         None => None,
     };
 
+    if args.guest.is_some() && args.vmid.is_some() {
+        return Err(PvectlError::InvalidInput(
+            "--guest cannot be combined with --vmid".to_string(),
+        ));
+    }
+
     let coord = MultiNodeCoordinator::from_config(cfg);
-    let nodes = select_nodes(cfg, cfg.default_node.as_deref())?;
+    let (nodes, effective_vmid): (Vec<NodeConfig>, Option<u64>) = match args.guest.as_deref() {
+        Some(raw) => {
+            let target = raw.trim();
+            if target.is_empty() {
+                return Err(PvectlError::InvalidInput(
+                    "--guest must not be empty".to_string(),
+                ));
+            }
+            let (guest, node_cfg, _) = coord
+                .resolve_guest(cfg, target, cfg.default_node.as_deref())
+                .await?;
+            (vec![node_cfg], Some(guest.vmid))
+        }
+        None => (
+            select_nodes(cfg, cfg.default_node.as_deref())?
+                .into_iter()
+                .cloned()
+                .collect(),
+            args.vmid,
+        ),
+    };
     let sem = Arc::new(Semaphore::new(cfg.concurrency.max(1)));
     let params = TaskListParams {
         limit: args.limit,
+        start: args.start,
         errors: api_errors,
         status_filter: api_status_filter,
         source: api_source,
         since: since_ts,
         until: until_ts,
         type_filter: type_filter.as_deref(),
-        vmid: args.vmid,
+        vmid: effective_vmid,
         user_filter: user_filter.as_deref(),
     };
     let params_ref = &params;

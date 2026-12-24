@@ -264,9 +264,13 @@ pub struct ExecArgs {
     #[arg(long)]
     pub stdin: bool,
 
-    /// Run inside a login shell so profile PATH (e.g. /usr/local/bin, ~/.local/bin) and environment are loaded
+    /// Run inside a login shell (bash -lc / sh -lc) so /etc/profile and ~/.profile PATH/env are loaded (non-interactive; does not source interactive ~/.bashrc entries—use --path or export in ~/.profile)
     #[arg(short = 'l', long)]
     pub login: bool,
+
+    /// Prepend directory to PATH inside the guest (repeatable; useful for ~/.bashrc-only tool paths like /root/.cargo/bin)
+    #[arg(long = "path", value_name = "DIR")]
+    pub path: Vec<String>,
 
     /// Command and arguments to execute inside guest(s) (or positional args when using --script)
     #[arg(last = true, required_unless_present = "script")]
@@ -1171,6 +1175,14 @@ pub struct NodeExecArgs {
     /// Forward stdin to the remote command (single-target only)
     #[arg(long)]
     pub stdin: bool,
+
+    /// Run inside a login shell (bash -lc / sh -lc) so /etc/profile and ~/.profile PATH/env are loaded (non-interactive; does not source interactive ~/.bashrc entries)
+    #[arg(short = 'l', long)]
+    pub login: bool,
+
+    /// Prepend directory to PATH on the Proxmox host (repeatable; useful for ~/.bashrc-only tool paths like /root/.cargo/bin)
+    #[arg(long = "path", value_name = "DIR")]
+    pub path: Vec<String>,
 
     /// Command and arguments to execute on the Proxmox host(s) (or positional args when using --script)
     #[arg(last = true, required_unless_present = "script")]
@@ -2867,6 +2879,10 @@ pub struct TasksArgs {
     #[arg(long, default_value_t = 50, value_parser = parse_positive_usize)]
     pub limit: usize,
 
+    /// Starting task offset for pagination (0-based; forwarded as start)
+    #[arg(long)]
+    pub start: Option<u64>,
+
     /// Filter tasks by status
     #[arg(long, value_enum)]
     pub status: Option<TaskStatusFilter>,
@@ -2890,6 +2906,10 @@ pub struct TasksArgs {
     /// Filter tasks by guest VMID
     #[arg(long, value_parser = parse_vmid)]
     pub vmid: Option<u64>,
+
+    /// Filter tasks by guest hostname, VMID, or alias (auto-scopes to its owning node)
+    #[arg(long, value_name = "TARGET", conflicts_with = "vmid")]
+    pub guest: Option<String>,
 
     /// Filter tasks by Proxmox user (e.g. 'root@pam'; forwarded as userfilter)
     #[arg(long)]
@@ -9786,12 +9806,14 @@ mod tests {
             tasks.command,
             Commands::Tasks(TasksArgs {
                 limit: 50,
+                start: None,
                 status: None,
                 errors: false,
                 since: Some(ref s),
                 until: Some(ref u),
                 task_type: Some(ref ty),
                 vmid: Some(101),
+                guest: None,
                 user: Some(ref usr),
                 command: None,
             }) if s == "24h" && u == "now" && ty == "vzdump" && usr == "root@pam"
@@ -9876,5 +9898,99 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_issues_124_125_127_cli_parsing() {
+        // #125: node exec -l / --login
+        let ne_short =
+            Cli::try_parse_from(["pvectl", "node", "exec", "-l", "pve01", "--", "uname"]).unwrap();
+        assert!(matches!(
+            ne_short.command,
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Exec(NodeExecArgs {
+                    login: true,
+                    ref path,
+                    ..
+                })
+            }) if path.is_empty()
+        ));
+
+        // #125 & #127: node exec --login --path (repeatable) --all
+        let ne_path = Cli::try_parse_from([
+            "pvectl",
+            "node",
+            "exec",
+            "--login",
+            "--path",
+            "/root/.cargo/bin",
+            "--path",
+            "/opt/bin",
+            "--all",
+            "--",
+            "cargo",
+            "--version",
+        ])
+        .unwrap();
+        assert!(matches!(
+            ne_path.command,
+            Commands::Node(NodeArgs {
+                command: NodeCommands::Exec(NodeExecArgs {
+                    all: true,
+                    login: true,
+                    ref path,
+                    ..
+                })
+            }) if path == &vec!["/root/.cargo/bin".to_string(), "/opt/bin".to_string()]
+        ));
+
+        // #127: exec -l --path
+        let ex_path = Cli::try_parse_from([
+            "pvectl",
+            "exec",
+            "-l",
+            "--path",
+            "/root/.cargo/bin",
+            "112",
+            "--",
+            "cargo",
+            "--version",
+        ])
+        .unwrap();
+        assert!(matches!(
+            ex_path.command,
+            Commands::Exec(ExecArgs {
+                login: true,
+                ref path,
+                ..
+            }) if path == &vec!["/root/.cargo/bin".to_string()]
+        ));
+
+        // #124: tasks --start and --guest
+        let t_start = Cli::try_parse_from(["pvectl", "tasks", "--start", "0"]).unwrap();
+        assert!(matches!(
+            t_start.command,
+            Commands::Tasks(TasksArgs {
+                start: Some(0),
+                guest: None,
+                ..
+            })
+        ));
+
+        let t_guest =
+            Cli::try_parse_from(["pvectl", "tasks", "--start", "50", "--guest", "web01"]).unwrap();
+        assert!(matches!(
+            t_guest.command,
+            Commands::Tasks(TasksArgs {
+                start: Some(50),
+                guest: Some(ref g),
+                vmid: None,
+                ..
+            }) if g == "web01"
+        ));
+
+        assert!(
+            Cli::try_parse_from(["pvectl", "tasks", "--guest", "web01", "--vmid", "100"]).is_err()
+        );
     }
 }
